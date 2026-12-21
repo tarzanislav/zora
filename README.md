@@ -1,0 +1,52 @@
+# ZORA
+
+Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chceš zmeniť, ZORA to nastaví a overí.
+
+> **Vo vývoji, zatiaľ nepoužívať.** ZORA dnes iba otvorí okno s názvom a verziou. Na počítači nič nemení a žiadna verzia ešte nevyšla.
+
+## Čo má vedieť
+
+- Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
+- Každé nastavenie prejde štyrmi krokmi: **zisti → ukáž → nastav → over**. Pôvodný stav sa uloží, aby sa dal vrátiť.
+- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu.
+- Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
+
+## Súkromie
+
+ZORA nemá zbierať ani odosielať žiadne údaje. Heslá sa nebudú ukladať do profilov ani do záznamov. Po internete bude iba zisťovať, či vyšla nová verzia.
+
+Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky obrazovky. Stráži to vlastná kontrola pri každej zmene.
+
+## Licencia
+
+ZORA je pod licenciou [Apache 2.0](LICENSE). Zrozumiteľne (platí text licencie, nie toto zhrnutie):
+
+- Program môžeš zadarmo používať, kopírovať, meniť a šíriť, aj v práci a v podnikaní.
+- Pri šírení prilož licenciu, zachovaj súbor `NOTICE` a označ súbory, ktoré si zmenil.
+- **Bez záruky.** Program je poskytnutý taký, aký je. Autori nezodpovedajú za škody, ktoré jeho použitím vzniknú.
+- Meno **ZORA** smú niesť iba nezmenené oficiálne verzie z tohto repozitára. Upravenú verziu vydaj pod iným menom; môžeš uviesť, že vychádza zo ZORY.
+
+Použité knižnice sú v [docs/kniznice.md](docs/kniznice.md).
+
+## Pre vývojárov
+
+Treba Rust (verziu určuje `rust-toolchain.toml`) a vo Windows nástroje Visual Studio Build Tools pre C++. Node.js ani Tauri CLI netreba.
+
+```
+cargo build --release     zostaví target/release/Zora.exe
+cargo test --workspace    skúšky
+cargo xtask all           súkromie a katalóg
+```
+
+| Priečinok | Obsah |
+|---|---|
+| `catalog/` | katalóg nastavení |
+| `crates/zora-core` | jadro nezávislé od systému: katalóg a jeho overenie |
+| `crates/zora-win` | jediné miesto s volaniami Windows (zatiaľ prázdne) |
+| `crates/zora-helper` | skrytá časť s právami správcu (zatiaľ prázdne) |
+| `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
+| `crates/zora-cli` | textový režim (zatiaľ prázdne) |
+| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript) |
+| `xtask/` | vlastné kontroly |
+
+Bezpečnostnú chybu nahlás podľa [SECURITY.md](SECURITY.md). Zmeny sú v [docs/zmeny.md](docs/zmeny.md).

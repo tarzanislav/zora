@@ -1,0 +1,310 @@
+//! Overenie katalógu. Chráni pred preklepom aj pred nastavením, ktoré by počítaču ublížilo.
+
+use std::collections::HashMap;
+use std::fmt;
+
+use super::model::{
+    CatalogFile, Hive, Operation, PowerOperation, RegistryData, RegistryOperation, Scope,
+    ServiceOperation, Setting, TimeZoneOperation,
+};
+
+/// Chyba v katalógu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problem {
+    /// Súbor katalógu.
+    pub file: String,
+    /// Označenie nastavenia, ak je známe.
+    pub setting: Option<String>,
+    /// Riadok v súbore, ak je známy.
+    pub line: Option<usize>,
+    /// Čo je zle.
+    pub message: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.file)?;
+        if let Some(line) = self.line {
+            write!(f, ":{line}")?;
+        }
+        if let Some(setting) = &self.setting {
+            write!(f, " [{setting}]")?;
+        }
+        write!(f, ": {}", self.message)
+    }
+}
+
+impl std::error::Error for Problem {}
+
+/// Weby, na ktoré smie odkazovať zdroj nastavenia.
+const SOURCE_HOSTS: &[&str] = &["learn.microsoft.com", "support.microsoft.com"];
+
+/// Prvá zostava Windows 11.
+const FIRST_WINDOWS_11_BUILD: u32 = 22000;
+/// Horná hranica odhalí preklep; skutočné zostavy majú päť číslic.
+const LAST_PLAUSIBLE_BUILD: u32 = 99999;
+
+const MAX_NAME: usize = 80;
+const MAX_TEXT: usize = 800;
+
+/// Kľúče, pod ktoré smie zapisovať nastavenie počítača.
+const COMPUTER_KEYS: &[&str] = &[
+    r"SOFTWARE\Policies\Microsoft",
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+    r"SYSTEM\CurrentControlSet\Control",
+];
+/// Kľúče, pod ktoré smie zapisovať nastavenie konta.
+const ACCOUNT_KEYS: &[&str] = &[
+    r"Software\Policies\Microsoft",
+    r"Software\Microsoft\Windows\CurrentVersion",
+    r"Control Panel",
+    r"AppEvents",
+];
+/// Kľúče vyhradené pre politiky (počítač aj konto).
+const POLICY_KEYS: &[&str] = &[
+    r"SOFTWARE\Policies\Microsoft",
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",
+];
+/// Výnimky z povolených kľúčov: automatické spúšťanie programov a overovanie prihlásenia.
+/// Zápisom sem by sa z nastavovača stal nástroj na spustenie cudzieho programu.
+const FORBIDDEN_KEYS: &[&str] = &[
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run",
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce",
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run",
+    r"SYSTEM\CurrentControlSet\Control\Lsa",
+    r"SYSTEM\CurrentControlSet\Control\SafeBoot",
+];
+
+/// Overí prečítané súbory ako jeden celok a vráti všetky chyby naraz.
+pub fn validate(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
+    let mut problems = Vec::new();
+    let mut seen: HashMap<&str, &str> = HashMap::new();
+    for (file, catalog) in files {
+        if catalog.settings.is_empty() {
+            problems.push(Problem {
+                file: (*file).to_owned(),
+                setting: None,
+                line: None,
+                message: "súbor neobsahuje žiadne nastavenie".to_owned(),
+            });
+        }
+        for setting in &catalog.settings {
+            let mut messages = Vec::new();
+            if let Some(first) = seen.insert(&setting.id, file) {
+                messages.push(format!("označenie sa opakuje, prvýkrát je v {first}"));
+            }
+            check_setting(setting, &mut messages);
+            problems.extend(messages.into_iter().map(|message| Problem {
+                file: (*file).to_owned(),
+                setting: Some(setting.id.clone()),
+                line: None,
+                message,
+            }));
+        }
+    }
+    problems
+}
+
+fn check_setting(setting: &Setting, out: &mut Vec<String>) {
+    if !is_valid_id(&setting.id) {
+        out.push(
+            "označenie má mať tvar skupina.nazov z malých písmen bez diakritiky, číslic a spojovníkov"
+                .to_owned(),
+        );
+    }
+    check_text("názov", &setting.name, MAX_NAME, out);
+    check_text("popis", &setting.description, MAX_TEXT, out);
+    check_text("vedľajší účinok", &setting.side_effect, MAX_TEXT, out);
+    if !is_valid_source(&setting.source) {
+        out.push(format!(
+            "zdroj musí byť https stránka na {}",
+            SOURCE_HOSTS.join(" alebo ")
+        ));
+    }
+    if setting.editions.is_empty() {
+        out.push("chýba edícia Windows".to_owned());
+    }
+    for (index, edition) in setting.editions.iter().enumerate() {
+        if setting.editions[..index].contains(edition) {
+            out.push(format!("edícia {edition:?} je uvedená dvakrát"));
+        }
+    }
+    if !(FIRST_WINDOWS_11_BUILD..=LAST_PLAUSIBLE_BUILD).contains(&setting.min_build) {
+        out.push(format!("zostava {} nie je Windows 11", setting.min_build));
+    }
+    if setting.operations.is_empty() {
+        out.push("chýba operácia".to_owned());
+    }
+    for (index, operation) in setting.operations.iter().enumerate() {
+        if setting.operations[..index].contains(operation) {
+            out.push("tá istá operácia je uvedená dvakrát".to_owned());
+        }
+        check_operation(setting.scope, operation, out);
+    }
+}
+
+fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
+    // Služby, napájanie, pásmo aj všetky dnešné zvláštne úkony patria celému počítaču. Konto ich
+    // nemôže meniť, lebo jeho časť beží bez práv správcu.
+    let computer_only = !matches!(operation, Operation::Registry(_) | Operation::Policy(_));
+    if computer_only && scope != Scope::Computer {
+        out.push("túto operáciu možno použiť iba pre počítač, nie pre konto".to_owned());
+    }
+    match operation {
+        Operation::Registry(registry) => check_registry(scope, registry, out),
+        Operation::Policy(registry) => {
+            check_registry(scope, registry, out);
+            if !POLICY_KEYS.iter().any(|p| is_under(&registry.key, p)) {
+                out.push("politika musí byť v časti registra vyhradenej pre politiky".to_owned());
+            }
+        }
+        Operation::Service(service) => check_service(service, out),
+        Operation::Power(power) => check_power(power, out),
+        Operation::TimeZone(zone) => check_time_zone(zone, out),
+        Operation::Special(_) => {}
+    }
+}
+
+fn check_registry(scope: Scope, registry: &RegistryOperation, out: &mut Vec<String>) {
+    let (hive, allowed) = match scope {
+        Scope::Computer => (Hive::LocalMachine, COMPUTER_KEYS),
+        Scope::Account => (Hive::CurrentUser, ACCOUNT_KEYS),
+    };
+    if registry.hive != hive {
+        out.push(match scope {
+            Scope::Computer => "nastavenie počítača smie zapisovať iba do HKLM".to_owned(),
+            Scope::Account => "nastavenie konta smie zapisovať iba do HKCU".to_owned(),
+        });
+    }
+    if !is_valid_key(&registry.key) {
+        out.push("kľúč registra má nesprávny tvar".to_owned());
+    }
+    if !allowed.iter().any(|p| is_under(&registry.key, p)) {
+        out.push("kľúč registra nie je medzi povolenými".to_owned());
+    }
+    if FORBIDDEN_KEYS.iter().any(|p| is_under(&registry.key, p)) {
+        out.push("tento kľúč registra je zakázaný z bezpečnostných dôvodov".to_owned());
+    }
+    if registry.value.is_empty() || registry.value.trim() != registry.value {
+        out.push("názov hodnoty registra je prázdny alebo má na kraji medzeru".to_owned());
+    }
+    let text = match &registry.data {
+        RegistryData::String(text) | RegistryData::ExpandString(text) => text.as_str(),
+        RegistryData::Dword(_) | RegistryData::Qword(_) => "",
+    };
+    if has_control(&registry.value) || has_control(text) {
+        out.push("hodnota registra obsahuje riadiaci znak".to_owned());
+    }
+    if touches_webview2(&registry.key) || touches_webview2(&registry.value) {
+        out.push(WEBVIEW2_MESSAGE.to_owned());
+    }
+}
+
+const WEBVIEW2_MESSAGE: &str = "nastavenie zasahuje do Edge WebView2 alebo jeho aktualizácií; potrebuje ho okno ZORY aj Windows";
+
+/// Chráni sa aj celý EdgeUpdate: jeho politiky vedia zablokovať inštaláciu či aktualizáciu WebView2.
+fn touches_webview2(text: &str) -> bool {
+    let text = text.to_ascii_lowercase();
+    text.contains("webview") || text.contains("edgeupdate")
+}
+
+fn check_service(service: &ServiceOperation, out: &mut Vec<String>) {
+    let ok = !service.name.is_empty()
+        && service
+            .name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    if !ok {
+        out.push("názov služby má nesprávny tvar".to_owned());
+    }
+    if touches_webview2(&service.name) {
+        out.push(WEBVIEW2_MESSAGE.to_owned());
+    }
+}
+
+fn check_power(power: &PowerOperation, out: &mut Vec<String>) {
+    if !is_guid(&power.subgroup) || !is_guid(&power.setting) {
+        out.push("skupina aj nastavenie napájania musia byť GUID malými písmenami".to_owned());
+    }
+    if power.ac.is_none() && power.dc.is_none() {
+        out.push("napájanie nemá určenú žiadnu hodnotu".to_owned());
+    }
+}
+
+fn check_time_zone(zone: &TimeZoneOperation, out: &mut Vec<String>) {
+    let ok = !zone.id.is_empty()
+        && zone.id.trim() == zone.id
+        && zone.id.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '+' | '(' | ')' | '_')
+        });
+    if !ok {
+        out.push("označenie časového pásma má nesprávny tvar".to_owned());
+    }
+}
+
+fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<String>) {
+    if text.is_empty() || text.trim() != text {
+        out.push(format!("{what} je prázdny alebo má na kraji medzeru"));
+    }
+    if text.chars().count() > max {
+        out.push(format!("{what} je dlhší ako {max} znakov"));
+    }
+    if has_control(text) {
+        out.push(format!("{what} obsahuje riadiaci znak"));
+    }
+}
+
+fn has_control(text: &str) -> bool {
+    text.chars().any(char::is_control)
+}
+
+fn is_valid_id(id: &str) -> bool {
+    let parts: Vec<&str> = id.split('.').collect();
+    parts.len() == 2
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        })
+}
+
+/// Porovnáva sa celý názov servera, takže neprejde ani `learn.microsoft.com.example.org`,
+/// ani `learn.microsoft.com@example.org`, ani iný port.
+fn is_valid_source(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
+    let Some((host, path)) = rest.split_once('/') else {
+        return false;
+    };
+    SOURCE_HOSTS.contains(&host)
+        && !path.is_empty()
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_graphic() && !matches!(b, b'\\' | b'"' | b'<' | b'>'))
+}
+
+fn is_valid_key(key: &str) -> bool {
+    key.split('\\')
+        .all(|part| !part.is_empty() && part.trim() == part && !part.contains('/'))
+        && !has_control(key)
+}
+
+/// Či je kľúč `prefix` alebo niečo pod ním. Register nerozlišuje veľké a malé písmená.
+fn is_under(key: &str, prefix: &str) -> bool {
+    let mut parts = key.split('\\');
+    prefix
+        .split('\\')
+        .all(|p| parts.next().is_some_and(|k| k.eq_ignore_ascii_case(p)))
+}
+
+fn is_guid(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('-').collect();
+    parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
+        && parts
+            .iter()
+            .all(|p| p.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}

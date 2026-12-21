@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Okno smie volať iba vlastné príkazy ZORY: žiadne súbory, príkazový riadok ani sieť.",
+  "windows": ["main"],
+  "permissions": ["allow-app-info"]
+}

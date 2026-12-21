@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "settings": [
+    {
+      "id": "pocitac.casove-pasmo",
+      "name": "Časové pásmo stredoeurópske",
+      "description": "Nastaví počítaču stredoeurópske časové pásmo (Central Europe Standard Time, UTC+01:00). Hodiny, záznamy a úlohy podľa času potom ukazujú správny miestny čas.",
+      "side_effect": "Ak bolo nastavené iné pásmo, zobrazený čas sa hneď posunie. Samotný čas počítača sa nemení.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "source": "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/default-time-zones",
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [{ "time-zone": { "id": "Central Europe Standard Time" } }]
+    }
+  ]
+}

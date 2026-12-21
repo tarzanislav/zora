@@ -1,0 +1,25 @@
+# Knižnice
+
+Čo sa dá rozumne napísať vlastnými silami, píšeme sami. Hotovú knižnicu použijeme iba tam, kde by vlastný kód bol horší alebo nebezpečnejší. Každá má voľnú licenciu a presnú verziu v `Cargo.lock`; stráži to `cargo-deny` podľa `deny.toml`.
+
+## Priame knižnice
+
+| Knižnica | Kde | Načo je | Licencia | Prečo nie vlastný kód |
+|---|---|---|---|---|
+| `tauri` | `app` | okno programu cez WebView2, ktorý je súčasťou Windows 11 | MIT alebo Apache-2.0 | Okno, spojenie so stránkou a jej uzavretie do prísnych pravidiel je rozsiahly kód citlivý na bezpečnosť. |
+| `tauri-build` | `app`, iba pri zostavení | oprávnenia okna, ikona a údaje o súbore `Zora.exe` | MIT alebo Apache-2.0 | Patrí k `tauri`, bez nej sa okno nezostaví. |
+| `serde` | `zora-core`, `app` | prevod údajov na typy; neznáme pole je chyba | MIT alebo Apache-2.0 | Bežný základ v Ruste, `tauri` ju používa tiež, takže nič nepribudne. |
+| `serde_json` | `zora-core` | čítanie katalógu vo formáte JSON | MIT alebo Apache-2.0 | Vlastné čítanie JSON by bolo ďalšie miesto na chyby; aj túto používa `tauri`. |
+
+Ostatné knižnice v `Cargo.lock` si priniesli tieto štyri.
+
+## Čo je vlastné
+
+- kontrola súkromia vrátane hľadania adries, ciest a hesiel (bez knižnice na regulárne výrazy);
+- čítanie formátu PE pri kontrole `Zora.exe`;
+- overenie katalógu;
+- ikona a skript, ktorý ju kreslí.
+
+## Nová knižnica
+
+Pridaj ju do `Cargo.toml` v koreni a do tabuľky vyššie. Ak má licenciu mimo zoznamu v `deny.toml`, najprv treba rozhodnutie; výnimka bez dôvodu sa neprijíma.

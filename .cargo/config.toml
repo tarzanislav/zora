@@ -1,0 +1,22 @@
+[alias]
+xtask = "run --quiet --locked --package xtask --"
+
+# Zora.exe sa spúšťa z USB kľúča a zo zdieľaného priečinka, kam môže niekto podstrčiť knižnicu.
+#  - crt-static: knižnica jazyka C je vnútri programu, na PC netreba nič doinštalovať;
+#  - DEPENDENTLOADFLAG 0x800: Windows hľadá knižnice programu iba v System32, nie vedľa neho;
+#  - control-flow-guard: ochrana proti zneužitiu nepriamych volaní.
+# Premenná prostredia RUSTFLAGS tieto riadky potichu nahradí. Preto výsledný súbor vždy
+# kontroluje `cargo xtask verify-exe`.
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-C", "control-flow-guard=yes",
+    "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "-C", "control-flow-guard=yes",
+    "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+]

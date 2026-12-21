@@ -1,0 +1,100 @@
+//! Kontroly ZORY. Spúšťajú sa príkazom `cargo xtask <kontrola>`, rovnako u vývojára aj na GitHube.
+
+mod catalog;
+mod pe;
+mod privacy;
+mod report;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use report::Finding;
+
+const HELP: &str = "\
+Použitie: cargo xtask <kontrola>
+
+  privacy             únik osobných a sieťových údajov, zakázané súbory
+  catalog             správnosť katalógu nastavení
+  verify-exe <cesta>  ochrany zostaveného súboru Zora.exe
+  all [cesta]         všetko naraz; Zora.exe iba vtedy, keď je uvedená cesta
+
+Súkromný zoznam zakázaných slov (jedno na riadok) sa použije, keď je cesta k nemu v premennej
+prostredia ZORA_FORBIDDEN_WORDS. Slová zo zoznamu sa nikdy nevypíšu.";
+
+/// Výsledok kontroly: nájdené chyby a veta o tom, čo sa skontrolovalo.
+pub struct Outcome {
+    findings: Vec<Finding>,
+    summary: String,
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let root = repository_root();
+    let ok = match args[..] {
+        ["privacy"] => run("privacy", privacy::check(&root)),
+        ["catalog"] => run("catalog", catalog::check(&root)),
+        ["verify-exe", path] => run("verify-exe", pe::check(Path::new(path))),
+        ["all"] => {
+            let ok = run_repository_checks(&root);
+            println!("verify-exe: preskočené, cesta k Zora.exe nebola uvedená");
+            ok
+        }
+        ["all", path] => {
+            // bez skráteného vyhodnotenia: ukázať sa majú chyby všetkých kontrol
+            let repository = run_repository_checks(&root);
+            run("verify-exe", pe::check(Path::new(path))) && repository
+        }
+        ["help" | "--help" | "-h"] => {
+            println!("{HELP}");
+            true
+        }
+        _ => {
+            eprintln!("{HELP}");
+            false
+        }
+    };
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run_repository_checks(root: &Path) -> bool {
+    let privacy = run("privacy", privacy::check(root));
+    run("catalog", catalog::check(root)) && privacy
+}
+
+/// Vypíše výsledok. Kontrola, ktorá sa nedala dokončiť, je neúspešná.
+fn run(name: &str, result: Result<Outcome, String>) -> bool {
+    match result {
+        Ok(outcome) => {
+            for finding in &outcome.findings {
+                finding.print();
+            }
+            if outcome.findings.is_empty() {
+                println!("{name}: v poriadku – {}", outcome.summary);
+                true
+            } else {
+                println!(
+                    "{name}: počet chýb {} – {}",
+                    outcome.findings.len(),
+                    outcome.summary
+                );
+                false
+            }
+        }
+        Err(message) => {
+            Finding::general(format!("{name}: kontrola sa nedala dokončiť: {message}")).print();
+            false
+        }
+    }
+}
+
+fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask je v koreni repozitára")
+        .to_path_buf()
+}

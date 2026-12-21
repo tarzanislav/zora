@@ -1,0 +1,16 @@
+//! Pripraví okno: oprávnenia jeho príkazov a údaje, ktoré Windows ukazuje o súbore `Zora.exe`.
+
+/// Jediné príkazy, ktoré smie okno volať. Povoľuje ich `capabilities/main.json`.
+const COMMANDS: &[&str] = &["app_info"];
+
+fn main() {
+    let attributes = tauri_build::Attributes::new()
+        .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS))
+        .windows_attributes(
+            tauri_build::WindowsAttributes::new().app_manifest(include_str!("zora.manifest")),
+        );
+    println!("cargo::rerun-if-changed=zora.manifest");
+    if let Err(error) = tauri_build::try_build(attributes) {
+        panic!("príprava okna zlyhala: {error:#}");
+    }
+}

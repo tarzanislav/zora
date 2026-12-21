@@ -1,0 +1,44 @@
+/* Dočasný vzhľad. Konečný vyberie používateľ z makety. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#fbf7f2, #17151f);
+  --text: light-dark(#2a2438, #f1ecf7);
+  --muted: light-dark(#625a73, #b6adc6);
+  --dawn: light-dark(#b8431f, #ffb066);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--page);
+  color: var(--text);
+  font: 18px/1.5 "Segoe UI", system-ui, sans-serif;
+  text-align: center;
+}
+
+h1 {
+  margin: 0;
+  color: var(--dawn);
+  font-size: 56px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.08em;
+  /* vyrovná medzeru za posledným písmenom, aby bol názov presne v strede */
+  margin-right: -0.08em;
+}
+
+p {
+  margin: 16px 0 0;
+}
+
+.version {
+  margin-top: 4px;
+  color: var(--muted);
+}
