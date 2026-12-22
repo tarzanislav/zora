@@ -79,6 +79,8 @@ fn window_has_only_known_commands() {
         "profiles",
         "load_profile",
         "save_profile",
+        "computer",
+        "restart",
     ];
     let list = BUILD.split_once("COMMANDS: &[&str] = &[").unwrap().1;
     let list = list
@@ -97,7 +99,7 @@ fn window_has_only_known_commands() {
     assert_eq!(allowed, expected);
     assert!(!CAPABILITY.contains("core:") && !CAPABILITY.contains("default"));
     assert_eq!(MAIN.matches("#[tauri::command").count(), commands.len());
-    // Vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh a či beh
+    // Reštart, vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh a či beh
     // uzavrieť. Pri profile stačí názov a jedno z dvoch miest, pri ukladaní overovaný `Draft`.
     for (command, inputs) in [
         ("last", 0),
@@ -107,6 +109,8 @@ fn window_has_only_known_commands() {
         ("profiles", 0),
         ("load_profile", 2),
         ("save_profile", 1),
+        ("computer", 0),
+        ("restart", 0),
     ] {
         let start = MAIN.find(&format!("fn {command}(")).unwrap();
         let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
@@ -158,6 +162,23 @@ fn every_look_is_offered_and_needs_nothing_from_outside() {
 
 const REFUSED: &str = "práva správcu neboli potvrdené, na počítači sa nič nezmenilo";
 const ZONE: &str = "pocitac.casove-pasmo";
+
+/// Prehľad počítača, do ktorého sa dostalo meno konta aj počítača.
+fn about() -> zora_core::computer::Computer {
+    use zora_core::computer::{Computer, Device};
+    Computer {
+        windows: support::Computer::default().windows().ok(),
+        maker: Some("Výrobca".to_owned()),
+        model: Some("Eva-PC".to_owned()),
+        memory: Some(4 << 30),
+        solid: Some(false),
+        devices: Some(vec![Device {
+            name: Some("Karta Eva".to_owned()),
+            problem: 28,
+        }]),
+        ..Computer::default()
+    }
+}
 
 /// Vymyslený počítač Eva-PC s kontom Eva, na ktorom beží okno aj skrytá časť.
 struct Bench {
@@ -217,6 +238,7 @@ impl Bench {
                 (self.data.0.display().to_string(), "%LOCALAPPDATA%"),
             ]),
             now: [2026, 12, 22, 9, 5, 7],
+            about,
             intro: Vec::new(),
             problems: Vec::new(),
             unattended: false,
@@ -338,10 +360,10 @@ fn whole_run_reports_progress_summary_and_log() {
         [
             "Počet volieb – zmenené: 3, netýka sa tohto počítača: 1.",
             "Až po reštarte počítača sa prejaví: Vypnúť Pomoc na diaľku.",
-            "Keď budeš mať uloženú prácu, reštartuj počítač. ZORA to neurobí."
+            "Keď budeš mať uloženú prácu, reštartuj počítač."
         ]
     );
-    assert!(summary.restart && summary.retry.is_empty());
+    assert!(summary.restart == Some("Treba reštart") && summary.retry.is_empty());
 
     assert_eq!(bench.asked(), 1);
     let progress = bench.progress.borrow();
@@ -357,7 +379,10 @@ fn whole_run_reports_progress_summary_and_log() {
 
     let text = bench.log(&summary);
     for part in [
-        "nastavenie vybraných volieb (4)\r\nZačiatok: 22. 12. 2026 9:05:07\r\nWindows 11 Pro, zostava 26200\r\n",
+        "nastavenie vybraných volieb (4)\r\nZačiatok: 22. 12. 2026 9:05:07\r\nWindows: 11 Pro, zostava 26200\r\n",
+        "\r\nVýrobca a model: Výrobca, <počítač>\r\nDruh: nezistené\r\n",
+        "\r\nZariadenia s chybou: 1 – Karta <konto> (bez ovládača)\r\n",
+        "\r\nSlabší počítač: 4 GB pamäte, pevný disk; pomôže mu voľba „Bez priehľadnosti“.\r\n\r\n1/4 ",
         "1/4 Časové pásmo stredoeurópske [pocitac.casove-pasmo]\r\n    Netýka sa: ",
         "Povolenie na zmenu počítača: áno (po 0,",
         "3/4 Vypnúť Pomoc na diaľku [pocitac.pomoc-na-dialku]\r\n    Zmenené (0,",
@@ -393,6 +418,57 @@ fn nothing_to_change_never_asks_for_rights() {
 }
 
 #[test]
+fn new_sign_in_is_told_apart_from_a_restart() {
+    let bench = Bench::new("prihlasenie");
+    let summary = bench
+        .set(bench.session(), &["konto.hladanie-bez-webu"])
+        .unwrap();
+    assert_eq!(summary.restart, Some("Treba nové prihlásenie"));
+    let line = "Keď budeš mať uloženú prácu, odhlás sa a znova prihlás alebo reštartuj počítač.";
+    assert!(
+        summary.lines.iter().any(|l| l == line),
+        "{:?}",
+        summary.lines
+    );
+}
+
+/// Reštart smie prísť iba po behu, ktorý ho potrebuje, a nikdy počas práce.
+#[test]
+fn restart_is_refused_until_a_run_needs_it() {
+    let work = Work::default();
+    let asked = std::cell::Cell::new(0);
+    let restart = || {
+        work.allow_restart(|| {
+            asked.set(asked.get() + 1);
+            Ok(())
+        })
+    };
+    let channel = Channel::new(|_| Ok(()));
+    let run = |needed: Option<&'static str>| {
+        let busy = work.begin(&channel).unwrap();
+        assert!(restart().is_err());
+        let summary = Summary {
+            restart: needed,
+            ..Summary::default()
+        };
+        work.finish(Ok(summary)).unwrap();
+        assert!(restart().is_err());
+        drop(busy);
+    };
+    assert!(restart().is_err());
+    run(None);
+    assert!(restart().is_err());
+    run(Some("Treba reštart"));
+    assert_eq!((restart(), asked.get()), (Ok(()), 1));
+    // Ďalší beh, ktorý ho už nepotrebuje alebo sa ani nezačal, ponuku zruší.
+    run(None);
+    assert!(restart().is_err());
+    run(Some("Treba reštart"));
+    drop(work.begin(&channel).unwrap());
+    assert_eq!((restart().is_err(), asked.get()), (true, 1));
+}
+
+#[test]
 fn refused_rights_are_an_ordinary_result() {
     let bench = Bench::new("uac");
     let summary = bench.set(bench.refused(), &[HELP, EXTENSIONS]).unwrap();
@@ -403,7 +479,7 @@ fn refused_rights_are_an_ordinary_result() {
     );
     assert_eq!(summary.rows[0].reason.as_deref(), Some(REFUSED));
     assert_eq!(summary.retry, [HELP]);
-    assert!(!summary.restart);
+    assert_eq!(summary.restart, None);
     let text = bench.log(&summary);
     assert!(
         text.contains("Povolenie na zmenu počítača: nie (po 0,"),
@@ -466,7 +542,7 @@ fn names_are_changed_and_undone_without_reaching_the_log() {
     let typed = [(GROUP, Some(group)), (NAME, Some(name))];
     let summary = bench.set_texts(bench.session(), &typed).unwrap();
     assert_eq!(summary.title, "Hotovo");
-    assert!(summary.restart);
+    assert!(summary.restart.is_some());
     // v okne vidno z čoho na čo
     let change = &summary.rows[1].changes[0];
     assert_eq!((&*change.from, &*change.to), (old_name, name));
@@ -515,9 +591,15 @@ fn name_returned_before_a_restart_needs_no_restart() {
     let mut bench = Bench::new("nazvy-restart");
     bench.computer = Computer::with_names("Dielna-7", "POVODNA");
     let typed = [(NAME, Some("PC-01"))];
-    assert!(bench.set_texts(bench.session(), &typed).unwrap().restart);
+    assert!(
+        bench
+            .set_texts(bench.session(), &typed)
+            .unwrap()
+            .restart
+            .is_some()
+    );
     let summary = bench.undo(bench.session());
-    assert_eq!((summary.title, summary.restart), ("Hotovo", false));
+    assert_eq!((summary.title, summary.restart), ("Hotovo", None));
     assert_eq!(summary.lines, ["Počet volieb – vrátené: 1."]);
 
     // Iná vrátená voľba si reštart žiada ďalej, a keď sa medzitým reštartovalo, tak aj názov.
@@ -525,11 +607,11 @@ fn name_returned_before_a_restart_needs_no_restart() {
     bench.set_texts(bench.session(), &typed).unwrap();
     let summary = bench.undo(bench.session());
     let line = "Až po reštarte počítača sa prejaví: Vypnúť Pomoc na diaľku.";
-    assert!(summary.restart && summary.lines.iter().any(|l| l == line));
+    assert!(summary.restart.is_some() && summary.lines.iter().any(|l| l == line));
     bench.set_texts(bench.session(), &typed[..1]).unwrap();
     bench.computer = Computer::with_names("PC-01", "POVODNA");
     let summary = bench.undo(bench.session());
-    assert!(summary.restart && summary.lines[1].ends_with(": Názov počítača."));
+    assert!(summary.restart.is_some() && summary.lines[1].ends_with(": Názov počítača."));
 }
 
 #[test]

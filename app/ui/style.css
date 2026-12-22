@@ -638,6 +638,18 @@ footer {
   flex: 1;
 }
 
+/* V úzkom okne sa tlačidlá súhrnu radšej zalomia, než by stlačili text. */
+@media (max-width: 1000px) {
+  [data-mode="summary"] footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  [data-mode="summary"] .summary {
+    flex-basis: 220px;
+  }
+}
+
 .summary span,
 .summary p + p {
   color: var(--muted);

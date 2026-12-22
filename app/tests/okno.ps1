@@ -132,6 +132,17 @@ try {
         foreach ($text in $pasmo.DisplayName, $nove.DisplayName) { Over ((Texty) -contains $text) "v popise pásma chýba $text" }
     }
 
+    # ---- prehľad počítača; údaje porovnáva s nezávislým zdrojom skúška v zora-win ----
+    $hodiny = [Diagnostics.Stopwatch]::StartNew()
+    Stlac (Tlacidlo '^O počítači$')
+    $zaver = Pockaj 'prehľad počítača' { MaText '^(Slabší|Bežný|Výkonný) počítač: ' } 10
+    $oPocitaci = $hodiny.ElapsedMilliseconds
+    $procesor = ((Get-CimInstance Win32_Processor | Select-Object -First 1).Name -replace '\s+', ' ').Trim()
+    $null = Pockaj 'procesor v prehľade' { MaText "^$([regex]::Escape($procesor))" } 10
+    $nezistene = @(Texty | Where-Object { $_ -eq 'nezistené' }).Count
+    Stlac (Tlacidlo '^O počítači$')
+    $null = Pockaj 'zavretý prehľad' { -not (MaText '^(Slabší|Bežný|Výkonný) počítač: ') } 10
+
     # ---- výber a Iba ukáž ----
     if ($windows11) {
         $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
@@ -200,7 +211,7 @@ if ($po -ne $pred) {
     Write-Output "::error::okno zmenilo počítač: $($rozdiel -join '; ')"
     exit 1
 }
-Write-Output "::notice title=Okno::stav volieb vidno za $prvy ms, pri druhom spustení za $druhy_ ms; pamäť $spolu MB ($sama MB Zora.exe, zvyšok $($rodina.Count - 1) procesov WebView2); v pokoji $praca ms práce procesora za 10 s; počítač je bez zmeny"
+Write-Output "::notice title=Okno::stav volieb vidno za $prvy ms, pri druhom spustení za $druhy_ ms; pamäť $spolu MB ($sama MB Zora.exe, zvyšok $($rodina.Count - 1) procesov WebView2); v pokoji $praca ms práce procesora za 10 s; prehľad počítača vidno za $oPocitaci ms ($zaver Nezistených údajov: $nezistene); počítač je bez zmeny"
 Write-Output "::notice title=Vzhľady::Svetlá v oknách, Dlaždice aj Obzor ukazujú tie isté voľby v rovnakom stave, naposledy prepnuté $ako"
 Write-Output "::notice title=Voľby v okne::$prehlad. $suhrn$(if ($upozornenie) { " Upozornenie: $upozornenie" })"
 exit 0

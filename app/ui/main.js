@@ -12,12 +12,14 @@ const byId = (id) => document.getElementById(id);
 const settings = new Map();
 const groups = [];
 let picked;
-/** Čo okno ukazuje: choice, preview, confirm, confirm-undo, confirm-close, work alebo summary. */
+/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -restart. */
 let mode = "choice";
 /** Voľby v náhľade alebo v potvrdení tak, ako sa pošlú programu. */
 let previewed = [];
 /** Voľby, ktoré má zmysel skúsiť po skončení znova. */
 let retry = [];
+/** Ako dopadla posledná práca. */
+let summary;
 /** Čo povedať pred uzavretím behu a čo sa z neho vrátiť nepodarilo. */
 let unreturned = { lines: [], rows: [] };
 /** Kedy sa potvrdenie ukázalo. */
@@ -371,15 +373,17 @@ const leftOut = (finding) => (finding?.left_out ?? []).map((why) => ended(`Čas�
 
 /** V ktorom stave okna vidno ktoré tlačidlo. */
 const buttons = {
+  "about-computer": ["choice"],
   again: ["choice"],
   undo: ["choice", "summary"],
   "show-log": ["summary"],
   show: ["choice"],
   close: ["summary"],
-  back: ["preview", "confirm", "confirm-undo", "confirm-close", "summary"],
+  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-restart", "summary"],
   retry: ["summary"],
+  restart: ["summary"],
   run: ["choice", "preview"],
-  confirm: ["confirm", "confirm-undo", "confirm-close"],
+  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-restart"],
 };
 
 function setMode(next) {
@@ -389,6 +393,7 @@ function setMode(next) {
   byId("choice").hidden = !choice;
   byId("sheet").hidden = choice;
   for (const [id, modes] of Object.entries(buttons)) byId(id).hidden = !modes.includes(mode);
+  byId("back").textContent = mode === "confirm-restart" ? "Späť na súhrn" : "Späť na výber";
   byId("progress").hidden = mode !== "work";
   byId("sheet-alert").textContent = "";
   refresh();
@@ -533,6 +538,30 @@ function askClose() {
   asked = performance.now();
 }
 
+function askRestart() {
+  const lines = [
+    "Najprv si ulož rozrobenú prácu a zavri programy.",
+    "Nič sa nezatvorí násilím. Keď niektorý program čaká na uloženie, Windows to ukáže a reštart sa dá zrušiť.",
+  ];
+  drawSheet("Naozaj reštartovať počítač?", lines, BEFORE, []);
+  byId("confirm").textContent = "Reštartovať počítač";
+  setMode("confirm-restart");
+  asked = performance.now();
+}
+
+async function restart() {
+  busy = true;
+  let answer = "Windows dostal žiadosť o reštart. Ak čaká na niektorý program, ulož v ňom prácu.";
+  try {
+    await invoke("restart");
+  } catch (error) {
+    answer = `Počítač sa nereštartuje. ${error}`;
+  }
+  busy = false;
+  showSummary();
+  byId("sheet-alert").textContent = answer;
+}
+
 // ---- práca ----
 
 /** Vykoná potvrdenú prácu. Kým beží, program okno nezavrie a druhú nezačne. */
@@ -554,7 +583,6 @@ async function work() {
   const channel = new Channel();
   // Hlásenie môže dobehnúť aj po konci práce, vtedy už súhrn neprekreslí.
   channel.onmessage = (message) => mode === "work" && progress(message);
-  let summary;
   try {
     summary = undoing
       ? await invoke("undo", { close, progress: channel })
@@ -564,17 +592,22 @@ async function work() {
   }
   busy = false;
   byId("step").textContent = "";
+  showSummary();
+}
+
+function showSummary() {
   retry = summary.retry;
   unreturned = { lines: summary.close, rows: summary.rows.filter(({ kind }) => kind === "failed") };
   drawSheet(summary.title, [...summary.lines, ...summary.log], BEFORE, summary.rows);
   problem = summary.restart ? "Časť zmien sa prejaví až po ňom." : "";
   raiseSun(1);
-  for (const row of summary.rows) markDone(row);
   setMode("summary");
+  for (const row of summary.rows) markDone(row);
   byId("retry").hidden = !retry.length;
   byId("close").hidden = !summary.close.length;
+  byId("restart").hidden = !summary.restart;
   byId("show-log").hidden = !summary.log.length;
-  byId("count").textContent = summary.restart ? "Treba reštart" : summary.title;
+  byId("count").textContent = summary.restart ?? summary.title;
 }
 
 function progress(message) {
@@ -824,11 +857,13 @@ byId("retry").addEventListener("click", () => {
 window.addEventListener("pagehide", () => takePassword());
 byId("undo").addEventListener("click", askUndo);
 byId("close").addEventListener("click", askClose);
+byId("restart").addEventListener("click", askRestart);
 
 // Druhé kliknutie dvojkliku na predošlé tlačidlo potvrdením nie je. Kto číta, klikne neskôr.
 byId("confirm").addEventListener("click", (event) => {
   if (busy || event.detail > 1 || performance.now() - asked < 700) return;
-  work();
+  if (mode === "confirm-restart") restart();
+  else work();
 });
 
 byId("show-log").addEventListener("click", async () => {
@@ -839,8 +874,24 @@ byId("show-log").addEventListener("click", async () => {
   }
 });
 
+byId("computer").addEventListener("beforetoggle", async ({ newState }) => {
+  if (newState !== "open") return;
+  const [text, rows] = [byId("computer-text"), byId("computer-rows")];
+  text.textContent = "Zisťuje sa…";
+  try {
+    const about = await invoke("computer");
+    text.textContent = about.verdict;
+    const parts = about.rows.flatMap(([name, value]) => [element("dt", "", name), element("dd", "", value)]);
+    rows.replaceChildren(...parts);
+  } catch (error) {
+    text.textContent = `Prehľad sa nepodarilo zistiť. ${error}`;
+  }
+});
+
 function goBack() {
   if (mode === "choice" || busy) return;
+  // Súhrn s ponukou reštartu sa nemá stratiť.
+  if (mode === "confirm-restart") return showSummary();
   const worked = ["summary", "confirm-close"].includes(mode);
   problem = "";
   raiseSun(0);

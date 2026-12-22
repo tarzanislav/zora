@@ -12,6 +12,8 @@
     "allow-show-log",
     "allow-profiles",
     "allow-load-profile",
-    "allow-save-profile"
+    "allow-save-profile",
+    "allow-computer",
+    "allow-restart"
   ]
 }

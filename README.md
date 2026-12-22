@@ -9,7 +9,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
 2. Vyber voľby. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
-4. V súhrne je, ako každá voľba dopadla a kde je záznam. „Vrátiť zmeny“ vráti posledný beh.
+4. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho; „O počítači“ ukáže, čo je to za počítač. „Vrátiť zmeny“ vráti posledný beh.
 
 5. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
 
@@ -44,7 +44,7 @@ Prvý príkaz iba napíše do záznamu, čo by sa zmenilo. Druhý to nastaví be
 
 Pod prihláseným kontom je záznam v priečinku `logy` vedľa programu, ak sa tam dá zapisovať, a v `%LOCALAPPDATA%\Zora`. S právami správcu ZORA do týchto priečinkov nezapisuje, výsledok posledného behu ukáže `reg query HKLM\SOFTWARE\Zora /v PoslednyBeh`.
 
-Beh vrátiš na danom počítači v okne cez „Vrátiť zmeny“, aj ten s právami správcu. Sieťový disk sa bez otázok nepripája a reštart ZORA neurobí nikdy.
+Beh vrátiš na danom počítači v okne cez „Vrátiť zmeny“, aj ten s právami správcu. Sieťový disk sa bez otázok nepripája a počítač sa bez otázok nereštartuje nikdy, záznam iba povie, že to treba.
 
 ## Čo má vedieť
 

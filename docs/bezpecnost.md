@@ -111,7 +111,7 @@ Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skorš
 
 ## Čo smie stránka okna
 
-Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto deväť príkazov, iné povolenie nemá:
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto jedenásť príkazov, iné povolenie nemá:
 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
@@ -124,11 +124,14 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `profiles` | nič | vypíše názvy profilov na dvoch miestach |
 | `load_profile` | názov profilu a ktoré z dvoch miest | prečíta a overí ho, výber zmení až stránka |
 | `save_profile` | názov, miesto, vzhľad a výber | uloží ho; existujúci prepíše iba po potvrdení |
+| `computer` | nič | zistí prehľad počítača, iba číta |
+| `restart` | nič | požiada Windows o bežný reštart, ak ho potrebuje posledný beh a nič nebeží |
 
 - Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta, a rovnako písmeno, cesta v sieti a meno. Inú cestu, adresu, príkaz ani hodnotu stránka poslať nevie.
 - `apply` a `undo` posielajú priebeh kanálom, ktorý si stránka vytvorí pri volaní. Všeobecné udalosti Tauri povolené nie sú.
 - Naraz beží jedna práca a okno sa počas nej nezavrie. Druhé okno toho istého konta zastaví zámok `praca.lock`; zanikne aj s programom, ktorý spadol.
 - Potvrdenie: zameranie na tlačidle, ktoré mení, nikdy nie je. Prvých 0,7 sekundy a pri dvojkliku neplatí a podržaný Enter sa nepočíta.
+- **Reštart** sa prijme iba po behu tohto okna, ktorého zmeny ho potrebujú; ďalší beh ponuku zruší. ZORA ho nepýta sama, programy násilím nezatvára a človek ho musí potvrdiť. Beh bez otázok reštartovať nevie, iba to oznámi.
 - Otázka UAC patrí oknu ZORY, takže neostane schovaná za ním.
 
 ## Profil
@@ -175,6 +178,14 @@ V záznamoch na vrátenie je pôvodný aj nový názov počítača, pracovnej sk
 Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta, počítača a pracovnej skupiny, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Pri zmene názvu, aj názvu disku, je v ňom iba „názov počítača: <pôvodný> → <nový>“. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
 
 Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
+
+## Prehľad počítača
+
+„O počítači“ a začiatok záznamu ukazujú vydanie Windows, výrobcu, model, druh počítača, batériu, procesor, pamäť, disk s Windows, Modern Standby, zariadenia s chybou a či sa čaká na reštart.
+
+- Číta sa cez funkcie Windows a register pod prihláseným kontom, bez práv správcu a bez iných programov. Nič sa podľa neho nemení.
+- Sériové čísla, adresy ani mená sa nečítajú. Pri zariadení sa berie názov z ovládača, nie ten, ktorý mu dal človek; celý prehľad navyše prejde tým istým čistením ako ostatný záznam. Výrobca a model v zázname sú.
+- Výsledok krátkeho behu v `HKLM` prehľad neobsahuje.
 
 ## Čo ZORA ochrániť nevie
 

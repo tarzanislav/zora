@@ -71,6 +71,12 @@
       <p id="profile-text" role="status"></p>
     </section>
 
+    <section id="computer" popover aria-labelledby="computer-name">
+      <h2 id="computer-name">O počítači</h2>
+      <p id="computer-text" role="status"></p>
+      <dl id="computer-rows"></dl>
+    </section>
+
     <main>
       <div id="choice">
         <nav id="groups" aria-label="Skupiny volieb"></nav>
@@ -103,6 +109,7 @@
       <div class="summary">
         <p role="status"><strong id="count"></strong> <span id="note"></span></p>
       </div>
+      <button type="button" id="about-computer" class="quiet" popovertarget="computer">O počítači</button>
       <button type="button" id="again" class="quiet">Zistiť znova</button>
       <button type="button" id="undo" class="quiet">Vrátiť zmeny</button>
       <button type="button" id="show-log" class="quiet">Otvoriť priečinok so záznamom</button>
@@ -110,6 +117,7 @@
       <button type="button" id="show" class="button">Iba ukáž</button>
       <button type="button" id="back" class="button">Späť na výber</button>
       <button type="button" id="retry" class="button">Skúsiť znova</button>
+      <button type="button" id="restart" class="button main">Reštartovať teraz</button>
       <button type="button" id="run" class="button main">Spustiť vybrané</button>
       <button type="button" id="confirm" class="button main"></button>
     </footer>

@@ -178,6 +178,7 @@ try {
     $text = Zaznam $profil
     $plne = StavPocitaca
     Over ($kod -eq '0') "beh bez otázok skončil s kódom ${kod}: $text"
+    Over ($text -match 'reštartuj počítač\. ZORA to bez otázok neurobí\.' -and $text -match '(?m)^Procesor: ') "v zázname chýba reštart alebo prehľad počítača: $text"
     foreach ($riadok in 'skupina = SKUPINA', 'pasmo = Central Europe Standard Time', 'pomoc = DWord 0', 'pripony skryte = DWord 0', 'efekty = 0 0 0') { Over ($plne -match "(?m)^$riadok") "po behu neplatí ${riadok}: $(Rozdiel $pred $plne)" }
     foreach ($stav in $pred, $plne) { $null = $stav -match '(?m)^prehravanie = .*$'; if ($prehravanie) { Rovnake $prehravanie $Matches[0] 'zmenila sa voľba, ktorá v profile nie je' }; $prehravanie = $Matches[0] }
     Over ((Zaznam $vedla) -eq $text -and $text.Contains('Bez otázok podľa profilu „Zora“')) "kópia záznamu vedľa programu: $text"
@@ -211,7 +212,7 @@ try {
     $kod = AkoSpravca '--bez-otazok Zora'
     $text = Vysledok
     $teraz = StavPocitaca
-    Over ($kod -eq 6 -and $text -match 'kód 6' -and $text -match 'Vynechané – ZORA beží s právami správcu.*konto\.pripony-suborov') "správca: kód $kod, $text"
+    Over ($kod -eq 6 -and $text -match 'kód 6' -and $text -match 'ZORA to bez otázok neurobí' -and $text -match 'Vynechané – ZORA beží s právami správcu.*konto\.pripony-suborov') "správca: kód $kod, $text"
     Rovnake (Cast $plne $false) (Cast $teraz $false) 'správca nenastavil počítač rovnako ako beh pod kontom'
     Rovnake (Cast $pred $true) (Cast $teraz $true) 'správca zmenil konto'
     $kod = AkoSpravca '--bez-otazok Zora'

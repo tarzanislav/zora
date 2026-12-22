@@ -134,7 +134,8 @@ fn network_drive_is_saved_without_a_password() {
     assert_eq!(bench.save(wanted), Ok(done(&[])));
     let text = fs::read_to_string(bench.beside.0.join("Zora.json")).unwrap();
     assert!(
-        text.contains(r#""cesta": "\\\\server\\adresar","#) && text.contains(r#""meno": "meno-konta""#)
+        text.contains(r#""cesta": "\\\\server\\adresar","#)
+            && text.contains(r#""meno": "meno-konta""#)
     );
     assert!(!text.to_lowercase().contains("hesl") && !text.to_lowercase().contains("passw"));
     let opened = load(&bench.host(), Shelf::Program, "Zora", &bench.catalog).unwrap();
@@ -256,6 +257,7 @@ fn links_are_never_followed() {
     assert_eq!(bench.shared.count(), 1);
 }
 
+const ONLY_TOLD: &str = "reštartuj počítač. ZORA to bez otázok neurobí.";
 const BOTH: &str =
     r#"{"format":1,"volby":[{"id":"pocitac.pomoc-na-dialku"},{"id":"konto.pripony-suborov"}]}"#;
 
@@ -278,6 +280,12 @@ fn unattended_run_sets_everything_and_says_it_with_zero() {
     assert!(
         text.contains("Bez otázok podľa profilu „Zora“\r\n") && text.contains("\r\nHotovo\r\n")
     );
+    // Reštart sa iba oznámi, tento režim ho ani nevie spustiť.
+    assert!(
+        text.contains(ONLY_TOLD) && text.contains("\r\nSlabší počítač: "),
+        "{text}"
+    );
+    assert!(!include_str!("../unattended.rs").contains("restart"));
     // druhý beh ani ukážka už nemajú čo meniť
     for mode in ["--bez-otazok", "--iba-ukaz"] {
         let (code, text) = bench.unattended(bench.refused(), &[mode, "Zora"], false);
@@ -356,7 +364,8 @@ fn window_offers_to_undo_a_run_without_an_account_record() {
     let bench = Bench::new("vratenie-spravcu");
     bench.profile("Zora", BOTH);
     let args = ["--bez-otazok", "Zora"];
-    assert_eq!(bench.unattended(bench.elevated(), &args, true).0, 6);
+    let (code, result) = bench.unattended(bench.elevated(), &args, true);
+    assert!(code == 6 && result.contains(ONLY_TOLD), "{result}");
     let plan = bench.plan();
     assert_eq!(plan.confirm, Some("Vrátiť zmeny"));
     assert_eq!(plan.rows.len(), 1);

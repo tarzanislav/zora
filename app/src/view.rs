@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use serde::Serialize;
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::Choice;
+use zora_core::computer::Computer;
 use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
 use zora_core::drive::{Field, Form, Letter, free_letters};
 use zora_core::names::{Named, before_restart, clash};
@@ -64,6 +65,22 @@ struct FieldView {
     example: String,
     /// Či text patrí iba jednému počítaču, takže do spoločného profilu nepatrí.
     unique: bool,
+}
+
+/// Prehľad počítača: záver jednou vetou a riadky s názvom a hodnotou.
+#[derive(Debug, Clone, Serialize)]
+pub struct About {
+    verdict: String,
+    rows: Vec<(&'static str, String)>,
+}
+
+impl From<&Computer> for About {
+    fn from(computer: &Computer) -> Self {
+        Self {
+            verdict: computer.verdict(),
+            rows: computer.rows(),
+        }
+    }
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -514,16 +531,6 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
         }
     }
     findings
-}
-
-/// Počet so slovom v správnom tvare: pre jednu, dve až štyri a ostatné.
-pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
-    let word = match n {
-        1 => one,
-        2..=4 => few,
-        _ => many,
-    };
-    format!("{n} {word}")
 }
 
 #[cfg(test)]

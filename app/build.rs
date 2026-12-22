@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "profiles",
     "load_profile",
     "save_profile",
+    "computer",
+    "restart",
 ];
 
 fn main() {

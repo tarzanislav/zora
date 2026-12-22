@@ -152,6 +152,9 @@ try {
     Over ($nastaveniaPo -match '^Off( Off)*$') "Nastavenia po zmene ukazujú $nastaveniaPo, predtým $nastaveniaPred"
     Over ((StavPocitaca) -eq $po) "pohľad do okien Windows niečo zmenil, skúška je chybná: $(Rozdiel $po (StavPocitaca))"
     $textNastavenia = Log 'Hotovo'
+    foreach ($cast in '(?m)^Windows: 11 ', '(?m)^Procesor: ', '(?m)^(Slabší|Bežný|Výkonný) počítač: ') { Over ($textNastavenia -match $cast) "v zázname chýba prehľad počítača: $textNastavenia" }
+    # Iba či sa ponúka. Stlačiť ho skúška nesmie, reštart by ju ukončil.
+    $null = Tlacidlo '^Reštartovať teraz$'
     Over (@(Zaznamy).Count -eq 1 -and @(ZaznamyKonta).Count -eq 1) 'má byť jeden záznam na vrátenie pre počítač a jeden pre konto'
     $dobre.Add("nastavenie: $sucet $suhrn")
     $dobre.Add("overených hodnôt a služieb katalógu: $($ciel.Count); prepínače v Nastaveniach: $nastaveniaPred → $nastaveniaPo")
@@ -170,7 +173,7 @@ try {
     Stlac (Tlacidlo '^Spustiť vybrané$')
     Nadpis 'Netreba zmeniť nič' 30
     Over ([bool] (MaText '^Čaká na reštart')) 'okno nehovorí, že názov čaká na reštart'
-    Over (-not (Prvky $druhy::Button | Where-Object { $_.Current.Name -match '^Nastaviť|^Skúsiť|^Spustiť' })) 'druhý beh ponúka zmenu'
+    Over (-not (Prvky $druhy::Button | Where-Object { $_.Current.Name -match '^Nastaviť|^Skúsiť|^Spustiť|^Reštartovať' })) 'druhý beh ponúka zmenu'
     Over ((StavPocitaca) -eq $po) 'druhý beh niečo zmenil'
 
     # ---- vrátenie ----

@@ -29,7 +29,7 @@ use zora_core::secret::Secret;
 use profiles::{Draft, Listed, Opened, Saved, Shelf};
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
-use view::{Finding, Overview};
+use view::{About, Finding, Overview};
 
 /// Čo okno práve robí.
 #[derive(Default)]
@@ -38,6 +38,8 @@ struct Work {
     progress: Mutex<Option<Channel<Progress>>>,
     /// Posledný záznam pre človeka.
     log: Mutex<Option<PathBuf>>,
+    /// Či posledný beh potrebuje reštart. Bez toho sa reštartovať nedá.
+    restart: Mutex<bool>,
 }
 
 /// Prácu ukončí, aj keby skončila inak, než sa čakalo.
@@ -62,6 +64,7 @@ impl Work {
             return Err("ZORA ešte pracuje. Počkaj, kým skončí.".to_owned());
         }
         *current = Some(progress.clone());
+        *open(&self.restart) = false;
         Ok(Busy(self))
     }
 
@@ -77,7 +80,18 @@ impl Work {
     fn finish(&self, summary: Result<Summary, String>) -> Result<Summary, String> {
         let summary = summary?;
         open(&self.log).clone_from(&summary.file);
+        *open(&self.restart) = summary.restart.is_some();
         Ok(summary)
+    }
+
+    /// Reštartuje cez `act`, ak si to posledný beh žiada a nič nebeží. Kým sa o tom rozhoduje, nová
+    /// práca sa nezačne.
+    fn allow_restart(&self, act: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        let working = open(&self.progress);
+        if working.is_some() || !*open(&self.restart) {
+            return Err("Reštart teraz netreba.".to_owned());
+        }
+        act()
     }
 }
 
@@ -200,6 +214,28 @@ fn save_profile(
     })?
 }
 
+/// Prehľad počítača. Iba číta.
+#[tauri::command(async)]
+fn computer() -> About {
+    About::from(&program::computer())
+}
+
+/// Reštartuje počítač po behu, ktorý to potrebuje. Stránka sa predtým opýta človeka.
+#[tauri::command(async)]
+fn restart(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+) -> Result<(), String> {
+    work.allow_restart(|| {
+        program.with(&catalog, 0, |_, host| {
+            // Iné okno ZORY môže práve pracovať.
+            let _lock = run::lock(host)?;
+            program::restart()
+        })?
+    })
+}
+
 #[cfg(windows)]
 fn show(file: &std::path::Path) -> Result<(), String> {
     zora_win::shell::show_file(file).map_err(|error| error.to_string())
@@ -292,7 +328,9 @@ fn main() -> ExitCode {
             show_log,
             profiles,
             load_profile,
-            save_profile
+            save_profile,
+            computer,
+            restart
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event

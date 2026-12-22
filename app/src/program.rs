@@ -1,6 +1,7 @@
 //! Spojenie okna s počítačom. Mimo Windows sa okno dá preložiť, ale nič nevie zistiť ani zmeniť.
 
 use zora_core::catalog::{Catalog, Setting};
+use zora_core::computer::Computer;
 use zora_core::drive::{Form, fill};
 use zora_core::secret::Secret;
 use zora_helper::Session;
@@ -80,6 +81,7 @@ impl Program {
             beside: self.0.program_folder().map(ToOwned::to_owned),
             computer,
             now: local_time(None).unwrap_or_default(),
+            about: computer,
             intro: Vec::new(),
             problems: Vec::new(),
             unattended: false,
@@ -103,6 +105,28 @@ pub fn with_drive(
     #[cfg(not(windows))]
     drop(drive);
     Ok(())
+}
+
+/// Prehľad počítača, zakaždým čerstvý. Trvá menej než desatinu sekundy, ale vlákno okna naň nečaká.
+#[cfg(windows)]
+pub fn computer() -> Computer {
+    zora_win::computer::read()
+}
+
+#[cfg(not(windows))]
+pub fn computer() -> Computer {
+    Computer::default()
+}
+
+/// Požiada Windows o bežný reštart.
+#[cfg(windows)]
+pub fn restart() -> Result<(), String> {
+    zora_win::shutdown::restart().map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+pub fn restart() -> Result<(), String> {
+    Err("Reštartovať vie ZORA iba vo Windows.".to_owned())
 }
 
 /// Čo by v zázname prezradilo človeka alebo počítač.

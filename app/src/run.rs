@@ -11,16 +11,17 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use zora_core::catalog::{Restart, Scope, Setting};
-use zora_core::describe::{Private, Words, takes_effect};
+use zora_core::computer::Computer;
+use zora_core::describe::{Private, Words, count, takes_effect};
 use zora_core::drive::{Connection, Login};
 use zora_core::names::{Name, Named, current, is_active};
 use zora_core::state::{Place, State};
-use zora_core::system::{Reading, System};
+use zora_core::system::Reading;
 use zora_helper::Session;
 use zora_helper::protocol::{Reply, SetReport, SetResult, UndoResult};
 
 use crate::log::{Hidden, Log, Saved, file_name, unchanged_name};
-use crate::view::{Finding, Kind, count, preview, set_finding, undo_findings};
+use crate::view::{Finding, Kind, preview, set_finding, undo_findings};
 
 /// Čo beh potrebuje od počítača okrem [`Session`].
 #[derive(Clone)]
@@ -38,6 +39,8 @@ pub struct Host<'a> {
     pub hidden: Hidden,
     /// Dnešný miestny čas.
     pub now: [u16; 6],
+    /// Zistí prehľad počítača, ktorým sa záznam začína.
+    pub about: fn() -> Computer,
     /// Riadky na začiatok záznamu.
     pub intro: Vec<String>,
     /// Čo sa z výberu vynechalo ešte pred behom. Beh potom nie je celý.
@@ -70,8 +73,8 @@ pub struct Summary {
     pub title: &'static str,
     pub lines: Vec<String>,
     pub rows: Vec<Finding>,
-    /// Či sa niečo prejaví až po reštarte počítača.
-    pub restart: bool,
+    /// Čo ešte treba, aby platilo všetko; `None` znamená, že nič. Reštart postačí vždy.
+    pub restart: Option<&'static str>,
     /// Označenia volieb, ktoré má zmysel skúsiť znova.
     pub retry: Vec<String>,
     /// Čo povedať človeku, než uzavrie beh, z ktorého sa niečo vrátiť nepodarilo. Inak prázdne.
@@ -337,7 +340,7 @@ pub fn undo_plan(
 
 /// Dve okná toho istého konta sa nesmú prepletať: druhé dostane zrozumiteľné odmietnutie. Zámok
 /// zanikne aj s programom, ktorý spadol.
-fn lock(host: &Host<'_>) -> Result<Option<File>, String> {
+pub fn lock(host: &Host<'_>) -> Result<Option<File>, String> {
     // Bez priečinka konta sa mení iba počítač a tam sú behy oddelené záznamami.
     let Some(data) = &host.data else {
         return Ok(None);
@@ -462,7 +465,14 @@ impl<'a> Run<'a> {
         run.log.line(&format!(
             "Začiatok: {day}. {month}. {year} {hour}:{minute:02}:{second:02}"
         ));
-        run.write(&windows(host.words.system));
+        // Bez priečinka konta sa záznam nikam nezapíše.
+        if host.data.is_some() {
+            let computer = (host.about)();
+            for (name, value) in computer.rows() {
+                run.write(&format!("{name}: {value}"));
+            }
+            run.log.line(&computer.verdict());
+        }
         for line in &host.intro {
             run.write(line);
         }
@@ -565,7 +575,12 @@ impl<'a> Run<'a> {
     }
 
     fn finish(mut self, problems: Vec<String>) -> Summary {
-        let mut summary = summarize(self.rows.clone(), self.undo, self.words);
+        let mut summary = summarize(
+            self.rows.clone(),
+            self.undo,
+            self.host.unattended,
+            self.words,
+        );
         if self.shown {
             summary.title = SHOWN;
         }
@@ -622,7 +637,7 @@ const CLOSED: &str = "Beh je uzavretý";
 const ASKS: &str = "Windows sa pri tom opýta na povolenie.";
 
 /// Zoradí výsledky tak, aby to, čo si žiada pozornosť, bolo prvé, a povie ich spolu slovami.
-fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
+fn summarize(mut rows: Vec<Finding>, undo: bool, unattended: bool, words: Words<'_>) -> Summary {
     let amount = |kind| rows.iter().filter(|row| row.kind == kind).count();
     let changed = amount(Kind::Changed);
     let missed = amount(Kind::Failed) + amount(Kind::Skipped) + amount(Kind::Unknown);
@@ -658,7 +673,7 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
     }
 
     let mut later: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    let mut restart = false;
+    let mut needs = Vec::new();
     for row in rows.iter().filter(|row| row.kind == Kind::Changed) {
         let Some(setting) = words.catalog.iter().find(|setting| setting.id == row.id) else {
             continue;
@@ -666,14 +681,28 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
         let waits = !is_active(words.system, setting);
         if let Some(when) = takes_effect(setting.restart).filter(|_| waits) {
             later.entry(when).or_default().push(&setting.name);
-            restart |= setting.restart == Restart::Computer;
+            needs.push(setting.restart);
         }
     }
     for (when, names) in later {
         lines.push(format!("Až {when} sa prejaví: {}.", names.join(", ")));
     }
-    if restart {
-        lines.push("Keď budeš mať uloženú prácu, reštartuj počítač. ZORA to neurobí.".to_owned());
+    // Reštart počítača nahradí aj nové prihlásenie.
+    let need = if needs.contains(&Restart::Computer) {
+        Some(("Treba reštart", "reštartuj počítač"))
+    } else if needs.contains(&Restart::SignOut) {
+        let how = "odhlás sa a znova prihlás alebo reštartuj počítač";
+        Some(("Treba nové prihlásenie", how))
+    } else {
+        None
+    };
+    if let Some((_, how)) = need {
+        let alone = if unattended {
+            " ZORA to bez otázok neurobí."
+        } else {
+            ""
+        };
+        lines.push(format!("Keď budeš mať uloženú prácu, {how}.{alone}"));
     }
 
     let retry =
@@ -695,21 +724,9 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
         title,
         lines,
         rows,
-        restart,
+        restart: need.map(|(short, _)| short),
         retry,
         ..Summary::default()
-    }
-}
-
-fn windows(system: &dyn System) -> String {
-    match system.windows() {
-        Ok(windows) => {
-            let edition = windows.edition.map(|edition| edition.to_string());
-            let edition = edition.as_deref().unwrap_or("neznámej edície");
-            let version = if windows.build >= 22000 { "11 " } else { "" };
-            format!("Windows {version}{edition}, zostava {}", windows.build)
-        }
-        Err(error) => format!("Verzia Windows je neznáma: {error}"),
     }
 }
 
