@@ -134,13 +134,14 @@ try {
 
     # ---- prehľad počítača; údaje porovnáva s nezávislým zdrojom skúška v zora-win ----
     $hodiny = [Diagnostics.Stopwatch]::StartNew()
-    Stlac (Tlacidlo '^O počítači$')
+    $ponuka = (Tlacidlo '^O počítači$').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $ponuka.Expand()
     $zaver = Pockaj 'prehľad počítača' { MaText '^(Slabší|Bežný|Výkonný) počítač: ' } 10
     $oPocitaci = $hodiny.ElapsedMilliseconds
     $procesor = ((Get-CimInstance Win32_Processor | Select-Object -First 1).Name -replace '\s+', ' ').Trim()
     $null = Pockaj 'procesor v prehľade' { MaText "^$([regex]::Escape($procesor))" } 10
     $nezistene = @(Texty | Where-Object { $_ -eq 'nezistené' }).Count
-    Stlac (Tlacidlo '^O počítači$')
+    $ponuka.Collapse()
     $null = Pockaj 'zavretý prehľad' { -not (MaText '^(Slabší|Bežný|Výkonný) počítač: ') } 10
 
     # ---- výber a Iba ukáž ----
