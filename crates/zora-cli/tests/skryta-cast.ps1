@@ -299,7 +299,8 @@ function IbaSystemove([string] $subor) {
     Over ($script:nacitala.Count -gt 5 -and -not $cudzie) "na konci práce má načítané: $($cudzie -join ', ')"
 }
 
-$katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings }
+# Sieťový disk potrebuje server a heslo, má vlastnú skúšku app/tests/disk.ps1.
+$katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings } | Where-Object id -NE 'konto.sietovy-disk'
 $texty = @{ 'pocitac.skupina' = 'SKUPINA'; 'pocitac.nazov' = 'PC-01'; 'pocitac.nazov-disku' = 'WIN11' }
 $vsetky = @{ set = @($katalog | Where-Object scope -EQ 'computer' | ForEach-Object { [ordered]@{ id = $_.id; text = $texty[$_.id] } }) } | ConvertTo-Json -Depth 4 -Compress
 
