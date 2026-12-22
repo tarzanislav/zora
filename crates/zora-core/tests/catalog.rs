@@ -77,19 +77,38 @@ fn embedded_catalog_is_valid() {
         ids,
         [
             "pocitac.casove-pasmo",
+            "pocitac.nazov-disku",
             "pocitac.skupina",
             "pocitac.nazov",
             "pocitac.obrazovka-spanok",
             "pocitac.veko-tlacidlo",
             "pocitac.edge-na-pozadi",
+            "pocitac.edge-bez-uvodu",
+            "pocitac.edge-bez-doplnkov",
             "pocitac.automaticke-prehravanie",
             "pocitac.pomoc-na-dialku",
             "pocitac.vzdialeny-register",
+            "pocitac.pady-programov",
+            "pocitac.nove-konta",
+            "pocitac.nepotrebne-sluzby",
+            "pocitac.sluzby-telefonu",
+            "pocitac.sluzby-xbox",
+            "pocitac.bez-reklamneho-id",
+            "pocitac.bez-noviniek-vo-hladani",
+            "pocitac.telemetria-na-minimum",
+            "pocitac.start-bez-odporucani",
+            "pocitac.hladanie-ako-ikona",
+            "pocitac.bez-zobrazenia-uloh",
             "pocitac.bez-zvuku-pri-spusteni",
             "konto.pripony-suborov",
             "konto.bez-animacii",
             "konto.ikony-na-ploche",
+            "konto.moznosti-priecinka",
+            "konto.bez-priehladnosti",
             "konto.bez-zvukov",
+            "konto.lepkave-klavesy",
+            "konto.hladanie-bez-webu",
+            "konto.bez-reklam",
         ]
     );
 }
@@ -103,18 +122,29 @@ fn embedded_settings_are_grouped_and_recommended() {
         groups,
         [
             "Počítač",
+            "Služby",
             "Sieť",
             "Napájanie",
+            "Súkromie a reklamy",
+            "Štart a panel úloh",
             "Plocha a Prieskumník",
-            "Zvuky",
-            "Edge"
+            "Zvuky a klávesnica",
+            "Edge",
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [4, 2, 2, 3, 2, 1]);
-    // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať.
-    let mut settings = catalog.settings.iter();
-    assert!(settings.all(|s| s.recommended == s.field().is_none()));
+    assert_eq!(counts, [7, 3, 2, 2, 5, 3, 5, 3, 3]);
+    // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať, a týchto.
+    let optional: Vec<_> = catalog
+        .settings
+        .iter()
+        .filter(|s| !s.recommended && s.field().is_none())
+        .map(|s| s.id.as_str())
+        .collect();
+    assert_eq!(
+        optional,
+        ["pocitac.telemetria-na-minimum", "konto.bez-priehladnosti"]
+    );
 }
 
 #[test]
@@ -226,7 +256,7 @@ fn every_operation_kind_is_accepted() {
         r#"{ "power": { "subgroup": "00000000-0000-0000-0000-000000000001",
             "setting": "00000000-0000-0000-0000-00000000000a", "ac": 0, "dc": null } }"#
             .to_owned(),
-        r#"{ "special": "volume-label" }"#.to_owned(),
+        r#"{ "special": "smb1-removal" }"#.to_owned(),
     ];
     let mut settings: Vec<String> = computer
         .iter()
@@ -425,14 +455,25 @@ fn windows_editions_and_build_are_checked() {
 #[test]
 fn account_never_writes_to_hklm_and_computer_never_to_hkcu() {
     let policy = r"SOFTWARE\Policies\Microsoft\Priklad";
+    let ordinary = r"Software\Microsoft\Windows\CurrentVersion\Priklad";
+    rejected(
+        &one("account", &registry("registry", "HKLM", ordinary)),
+        "iba do HKCU",
+    );
     for kind in ["registry", "policy"] {
-        rejected(
-            &one("account", &registry(kind, "HKLM", policy)),
-            "iba do HKCU",
-        );
         rejected(
             &one("computer", &registry(kind, "HKCU", policy)),
             "iba do HKLM",
+        );
+        // Politiky konta zapíše iba správca, a ten do konta nezapisuje.
+        rejected(
+            &one("account", &registry(kind, "HKCU", policy)),
+            "nie je medzi povolenými",
+        );
+        let other = r"Software\Microsoft\Windows\CurrentVersion\policies\Explorer";
+        rejected(
+            &one("account", &registry(kind, "HKCU", other)),
+            "bežné konto zapísať nesmie",
         );
     }
 }
@@ -442,12 +483,17 @@ fn operations_keep_to_their_scope() {
     for operation in [
         TIME_ZONE,
         r#"{ "service": { "label": "vzor", "name": "Vymyslena", "start": "manual", "stop": false } }"#,
-        r#"{ "special": "volume-label" }"#,
+        r#"{ "special": "smb1-removal" }"#,
         TEXT,
     ] {
         rejected(&one("account", operation), "iba pre počítač");
     }
-    for operation in [EFFECT, EXTENSIONS, r#"{ "sound-scheme": "none" }"#] {
+    for operation in [
+        EFFECT,
+        EXTENSIONS,
+        r#"{ "sound-scheme": "none" }"#,
+        r#"{ "sticky-keys-shortcut": false }"#,
+    ] {
         rejected(&one("computer", operation), "iba pre konto");
     }
 }

@@ -2,7 +2,7 @@ name: Kontroly
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'skuska/**']
   pull_request:
   workflow_dispatch:
 

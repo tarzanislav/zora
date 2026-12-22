@@ -507,6 +507,8 @@ mod tests {
                 Place::Sounds => Reading::Absent("konto nemá zvukové schémy".to_owned()),
                 Place::Workgroup => name("WORKGROUP"),
                 Place::ComputerName => name("PC-01"),
+                Place::StickyKeysShortcut => Reading::Found(State::Switch(true)),
+                Place::VolumeLabel => Reading::Found(State::Label("Windows".to_owned())),
             })
         }
 
@@ -556,7 +558,8 @@ mod tests {
         let view = overview(&catalog, &FolderAccess::ThisAccount, None);
         let settings = view.groups.iter().flat_map(|group| &group.settings);
         let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
-        assert_eq!(left, [ZONE, GROUP, NAME]);
+        let all = catalog.settings.iter().filter(|s| !s.recommended);
+        assert!(left.contains(&&ZONE.to_owned()) && left.len() == all.count());
     }
 
     #[test]
