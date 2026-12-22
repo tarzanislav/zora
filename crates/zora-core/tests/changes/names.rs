@@ -265,7 +265,7 @@ fn managed_computer_keeps_its_names() {
     assert!(
         results
             .iter()
-            .all(|r| matches!(r, RevertOutcome::Failed(_)))
+            .all(|r| matches!(r, RevertOutcome::Absent(_)))
     );
     assert_eq!(system.writes(), 0);
 }

@@ -61,3 +61,5 @@
 - Keď počas otázky Windows pribudnú iné zmeny počítača, skrytá časť nevráti nič a okno to povie.
 - Prázdny záznam po násilne ukončenej skrytej časti nezakryje skoršie zmeny počítača.
 - Keď pri vrátení chýba povolenie, konto sa vráti hneď a nabudúce ostane na vrátenie iba počítač.
+- Čo na počítači medzitým zaniklo, napríklad odstránená služba, sa pri vrátení počíta ako vybavené a ZORA to povie.
+- Beh, z ktorého sa niečo vrátiť nepodarilo, sa dá uzavrieť. Okno najprv ukáže, čo ostane zmenené a aký bol pôvodný stav, potom sa dostane na skorší beh. V `zora-cli` je na to príkaz `uzavri`.

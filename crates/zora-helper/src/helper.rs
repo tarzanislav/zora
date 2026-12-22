@@ -2,7 +2,8 @@
 //!
 //! Druhou stranou môže byť aj zlomyseľný program bežiaci pod kontom používateľa. Najhoršie, čo
 //! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, pomenovať počítač a jeho
-//! pracovnú skupinu podľa pravidiel a vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť.
+//! pracovnú skupinu podľa pravidiel, vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť, a zmazať
+//! záznam o tom, čo sa pritom vrátiť nepodarilo.
 
 use std::io::{self, ErrorKind};
 use std::time::Duration;
@@ -36,8 +37,8 @@ pub fn serve(
             let mut sink = |reply| send(link, PATIENCE, &reply);
             part::set(system, computer, &settings, records, record, &mut sink)?;
         }
-        Request::Undo { record } => {
-            if let Err(reason) = undo(link, system, catalog, records, record) {
+        Request::Undo { record, close } => {
+            if let Err(reason) = undo(link, system, catalog, records, record, close) {
                 return send(link, PATIENCE, &Reply::Refused(reason));
             }
         }
@@ -68,6 +69,7 @@ fn undo(
     catalog: &[Setting],
     records: &dyn Records,
     expected: u64,
+    close: bool,
 ) -> Result<(), String> {
     let run = newest(records)?.filter(|(number, _)| *number == expected);
     let run = run.ok_or("zmeny počítača sú medzitým iné; pozri si ich a skús to znova")?;
@@ -75,5 +77,13 @@ fn undo(
         // Prerušené spojenie sa prejaví pri poslednej správe.
         let _ = send(link, PATIENCE, &reply);
     };
-    part::undo(system, Scope::Computer, catalog, records, &run, &mut sink)
+    part::undo(
+        system,
+        Scope::Computer,
+        catalog,
+        records,
+        &run,
+        close,
+        &mut sink,
+    )
 }

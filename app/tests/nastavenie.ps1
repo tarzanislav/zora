@@ -263,6 +263,23 @@ try {
     Over ((StavPocitaca) -eq $pred) 'po páde ostala zmena'
     $dobre.Add('násilné ukončenie: záznam ostal, ďalšie spustenie je v poriadku')
 
+    # ---- beh, z ktorého sa niečo vrátiť nedá, uzavrie človek ----
+    $sluzba = '"{0}":{{"service":{{"start":"{1}","running":null}}}}'
+    $zmena = '{"place":{"service":"Zrusena"},' + ($sluzba -f 'original', 'manual') + ',' + ($sluzba -f 'applied', 'disabled') + '}'
+    New-ItemProperty (New-Item HKLM:\SOFTWARE\Zora\1 -Force).PSPath Zaznam -Value "{`"format`":1,`"entries`":[{`"setting`":`"pocitac.zrusena`",`"changes`":[$zmena]}]}" | Out-Null
+    Spusti
+    Potvrdenie '^Vrátiť zmeny$' 'Naozaj vrátiť posledné zmeny?'
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    Nadpis 'Nepodarilo sa'
+    Over (@(Zaznamy).Count -eq 1) 'neúspešné vrátenie záznam zmazalo'
+    Potvrdenie '^Uzavrieť beh$' 'Naozaj uzavrieť beh?'
+    Over ([bool] (MaText 'pôvodný stav bol „ručne“')) 'okno nehovorí, čo ostane zmenené'
+    Stlac (Tlacidlo '^Uzavrieť beh$')
+    Nadpis 'Beh je uzavretý'
+    Over (-not (Zaznamy)) 'uzavretý beh ostal v zázname'
+    Zatvor
+    $dobre.Add('neznáma voľba v zázname: vrátenie zlyhalo, človek beh uzavrel')
+
     # ---- schému Bez zvukov, ktorú nastavila ZORA, zmení človek sám v okne Windows ----
     $hraPred = Hra (StavPocitaca)
     Spusti
@@ -297,7 +314,7 @@ try {
     Over ($priProgrameJe -eq 'logy, Zora.exe') "vedľa programu je: $priProgrameJe"
     Over (-not (Test-Path "$env:LOCALAPPDATA\io.github.tarzanislav.zora")) 'WebView2 má súbory aj inde'
     $kluc = Test-Path HKLM:\SOFTWARE\Zora
-    $dobre.Add("po šiestich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
+    $dobre.Add("po siedmich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
 } catch {
     $vidno = try { (Texty | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' | ' } catch { 'nič' }
     $vidno = $vidno -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%'

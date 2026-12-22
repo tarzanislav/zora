@@ -464,6 +464,23 @@ if ($Cli) {
         Over (-not (Zaznamy)) 'záznam ostal'
     }
 
+    Skuska 'beh, ktorý sa vrátiť nedá, ani prázdny záznam nezakryjú skorší' {
+        AkoSpravca nastav, pocitac.pomoc-na-dialku, --naozaj | Out-Null
+        $skorsi = (Zaznamy).PSChildName
+        # Novší beh s voľbou, ktorú táto ZORA nepozná, a záznam po skrytej časti ukončenej na začiatku.
+        $neznamy = (Get-ItemProperty "$zaznamy\$skorsi").Zaznam.Replace('pocitac.pomoc-na-dialku', 'pocitac.zrusena')
+        New-ItemProperty (New-Item "$zaznamy\9999999999998").PSPath Zaznam -Value $neznamy | Out-Null
+        New-Item "$zaznamy\9999999999999" | Out-Null
+        foreach ($pokus in 1, 2) { Obsahuje (AkoSpravca vrat, --naozaj) 'odmietnuté' }
+        Over (@(Zaznamy).Count -eq 3) 'neúspešné vrátenie záznam zmazalo'
+        AkoSpravca uzavri, --naozaj | Out-Null
+        $ostalo = (Zaznamy).PSChildName -join ' '
+        Over ($ostalo -eq "$skorsi 9999999999999") "po uzavretí ostalo: $ostalo"
+        $text = AkoSpravca vrat, --naozaj
+        Remove-Item "$zaznamy\9999999999999"
+        Over ((Stav) -eq $povodne -and -not (Zaznamy)) "stav je $(Stav): $text"
+    }
+
     Skuska 'bežné konto bez potvrdenia UAC nič nezmení' {
         Set-ItemProperty $uac ConsentPromptBehaviorUser 0
         try {
@@ -650,7 +667,7 @@ if ($Cli) {
         Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 20) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$program\zora-cli.exe"
         $nastavilo = $script:nacitala.Count
-        $null = Rozhovor "$program\zora-cli.exe" "{`"undo`":{`"record`":$((Zaznamy).PSChildName)}}"
+        $null = Rozhovor "$program\zora-cli.exe" "{`"undo`":{`"record`":$((Zaznamy).PSChildName),`"close`":false}}"
         IbaSystemove "$program\zora-cli.exe"
         Over ((Stav) -eq $povodne -and (Nazvy) -eq $povodneNazvy -and -not (Zaznamy)) "stav je $(Stav), $(Nazvy)"
         "$nastavilo modulov"

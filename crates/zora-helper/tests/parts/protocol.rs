@@ -9,7 +9,10 @@ use zora_helper::protocol::{MAX_REQUEST, Reply, Request, SetReport, SetResult, r
 use crate::support::{EDGE, Random, choice};
 
 const TIME: Duration = Duration::from_secs(1);
-const UNDO: Request = Request::Undo { record: 1 };
+const UNDO: Request = Request::Undo {
+    record: 1,
+    close: false,
+};
 
 /// Spojenie, ktoré dá vopred pripravené bajty a pamätá si, koľko miesta si čítanie pýtalo.
 #[derive(Default)]
@@ -96,7 +99,7 @@ fn messages_survive_the_way_there_and_back() {
 
 #[test]
 fn length_has_a_hard_limit_and_is_not_trusted() {
-    let undo = br#"{"version":3,"message":{"undo":{"record":1}}}"#;
+    let undo = br#"{"version":3,"message":{"undo":{"record":1,"close":false}}}"#;
     // Presne po strop áno, o bajt viac nie.
     let mut text = undo.to_vec();
     text.resize(MAX_REQUEST as usize, b' ');
@@ -154,18 +157,21 @@ fn only_exact_messages_are_understood() {
         r#"{"version":3,"message":{"undo":{"entries":[]}}}"#,
         r#"{"version":3,"message":"undo"}"#,
         r#"{"version":3,"message":{"undo":{}}}"#,
-        r#"{"version":3,"message":{"undo":{"record":-1}}}"#,
-        r#"{"version":3,"message":{"undo":{"record":"1"}}}"#,
-        r#"{"version":3,"message":{"undo":{"record":1,"entries":[]}}}"#,
-        r#"{"version":3,"message":{"undo":{"record":1}},"record":"C:\\x"}"#,
-        r#"{"version":3,"version":3,"message":{"undo":{"record":1}}}"#,
-        r#"{"version":3,"message":{"undo":{"record":1}}}{"version":3,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1,"close":1}}}"#,
+        r#"{"version":3,"message":{"close":{"record":1}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":-1,"close":false}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":"1","close":false}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1,"close":false,"entries":[]}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1,"close":false}},"record":"C:\\x"}"#,
+        r#"{"version":3,"version":3,"message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1,"close":false}}}{"version":3,"message":{"undo":{"record":1,"close":false}}}"#,
         r#"{"version":3}"#,
-        r#"{"message":{"undo":{"record":1}}}"#,
-        r#"{"version":2,"message":{"undo":{"record":1}}}"#,
-        r#"{"version":0,"message":{"undo":{"record":1}}}"#,
-        r#"{"version":"1","message":{"undo":{"record":1}}}"#,
-        r#"{"version":-1,"message":{"undo":{"record":1}}}"#,
+        r#"{"message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":2,"message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":0,"message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":"1","message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":-1,"message":{"undo":{"record":1,"close":false}}}"#,
         "null",
         "\u{feff}{}",
         &nested,

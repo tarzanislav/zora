@@ -75,7 +75,7 @@ impl Default for Record {
 }
 
 impl Record {
-    /// Prečíta záznam. Neznáme alebo chýbajúce pole, nesprávny typ aj iná verzia sú chyba.
+    /// Prečíta záznam. Neznáme alebo chýbajúce povinné pole, nesprávny typ aj iná verzia sú chyba.
     pub fn from_json(text: &str) -> Result<Self, String> {
         /// Verzia sa číta prvá, aby novší záznam ohlásil verziu, a nie neznáme pole.
         #[derive(Deserialize)]

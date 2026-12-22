@@ -328,6 +328,23 @@ fn password_is_asked_for_and_never_an_argument() {
 }
 
 #[test]
+fn run_that_cannot_be_returned_is_closed_by_its_own_command() {
+    let folder = folder("uzavretie");
+    let system = Registry::default();
+    run(&system, &folder, &["nastav", EDGE, "--naozaj"]).unwrap();
+    let file = fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+    let text = fs::read_to_string(file.path()).unwrap();
+    fs::write(file.path(), text.replace(EDGE, "pocitac.zrusena")).unwrap();
+    let (ok, text) = run(&system, &folder, &["vrat", "--naozaj"]).unwrap();
+    assert!(!ok && text.contains("príkaz „uzavri“"), "{text}");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    let (ok, text) = run(&system, &folder, &["uzavri", "--naozaj"]).unwrap();
+    assert!(!ok && text.contains("odmietnuté: "), "{text}");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
 fn mistakes_change_nothing() {
     let folder = folder("omyly");
     let system = Registry::default();
@@ -338,6 +355,7 @@ fn mistakes_change_nothing() {
         &["ukaz", "--naozaj"],
         &["vrat", "zaznam.json", "--naozaj"],
         &["vymaz"],
+        &["uzavri"],
     ] {
         assert!(run(&system, &folder, args).is_err(), "{args:?}");
     }

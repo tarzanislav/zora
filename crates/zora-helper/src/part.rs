@@ -95,19 +95,22 @@ fn undo_report(outcome: &RevertOutcome) -> UndoReport {
         RevertOutcome::Restored => UndoReport::Restored,
         RevertOutcome::AlreadyOriginal => UndoReport::AlreadyOriginal,
         RevertOutcome::ChangedByOther { now } => UndoReport::ChangedByOther(now.clone()),
+        RevertOutcome::Absent(reason) => UndoReport::Absent(reason.clone()),
         RevertOutcome::Rejected(reason) => UndoReport::Rejected((*reason).to_owned()),
         RevertOutcome::Failed(reason) => UndoReport::Failed(reason.clone()),
     }
 }
 
-/// Vráti celý beh `run` a zmaže jeho záznam, keď je s ním hotovo. Na rozdiel od [`set`] dobehne, aj
-/// keď ho už nikto nepočúva: napoly vrátený beh je horší než vrátený celý.
+/// Vráti celý beh a zmaže jeho záznam, keď je s ním hotovo alebo ho človek chce uzavrieť (`close`) aj
+/// s tým, čo sa vrátiť nedá. Na rozdiel od [`set`] dobehne, aj keď ho už nikto nepočúva: napoly
+/// vrátený beh je horší než vrátený celý.
 pub(crate) fn undo(
     system: &mut dyn System,
     scope: Scope,
     catalog: &[Setting],
     records: &dyn Records,
     (number, record): &(u64, Record),
+    close: bool,
     sink: &mut dyn FnMut(Reply),
 ) -> Result<(), String> {
     let entries = record.entries.iter().rev();
@@ -125,7 +128,7 @@ pub(crate) fn undo(
             report,
         }));
     });
-    if settled {
+    if settled || close {
         records.remove(*number)?;
     }
     Ok(())

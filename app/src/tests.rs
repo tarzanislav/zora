@@ -71,14 +71,16 @@ fn window_has_only_known_commands() {
     assert_eq!(allowed, expected);
     assert!(!CAPABILITY.contains("core:") && !CAPABILITY.contains("default"));
     assert_eq!(MAIN.matches("#[tauri::command").count(), commands.len());
-    // Vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh.
-    for (command, inputs) in [("last", 0), ("undo", 1), ("show_log", 0), ("overview", 0)] {
+    // Od stránky neprijmú žiadny údaj; vrátenie iba to, kam hlásiť priebeh a či beh uzavrieť.
+    for (command, inputs) in [("last", 0), ("undo", 2), ("show_log", 0), ("overview", 0)] {
         let start = MAIN.find(&format!("fn {command}(")).unwrap();
         let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
         let types = header.matches(": ").count();
         let own = header.matches(": State<").count() + header.matches(": WebviewWindow").count();
         assert_eq!(types - own, inputs, "{header}");
-        assert_eq!(header.matches("Channel<Progress>").count(), inputs);
+        let known = ["progress: Channel<Progress>", "close: bool"];
+        let known = known.iter().filter(|input| header.contains(*input));
+        assert_eq!(known.count(), inputs);
     }
 }
 
@@ -198,7 +200,11 @@ impl Bench {
     fn undo(&self, session: Session<'_>) -> Summary {
         self.progress.borrow_mut().clear();
         let send = |message| self.progress.borrow_mut().push(message);
-        undo(session, &self.host(), &send).unwrap()
+        undo(session, false, &self.host(), &send).unwrap()
+    }
+
+    fn close(&self, session: Session<'_>) -> Summary {
+        undo(session, true, &self.host(), &|_| {}).unwrap()
     }
 
     fn plan(&self) -> UndoPlan {
@@ -605,6 +611,86 @@ fn run_with_nothing_left_can_be_closed() {
 }
 
 #[test]
+fn run_that_cannot_be_returned_is_explained_and_closed_by_the_user() {
+    let bench = Bench::new("neda-sa");
+    bench.set(bench.session(), &[HELP]).unwrap();
+    bench.set(bench.session(), &[EXTENSIONS]).unwrap();
+    let broken = || {
+        let mut session = bench.session();
+        session.system = Box::new(Broken {
+            inner: bench.computer.clone(),
+            fail: |_| Some(SystemError::Denied),
+        });
+        session
+    };
+    let summary = bench.undo(broken());
+    assert_eq!(summary.title, "Nepodarilo sa");
+    let note = "prípony súborov: Windows prístup odmietol; pôvodný stav bol „vypnuté“";
+    assert_eq!(summary.rows[0].notes, [note]);
+    assert!(summary.lines.last().unwrap().contains("keď tento uzavrieš"));
+    assert_eq!(summary.close.len(), 2, "konto povolenie nepotrebuje");
+    // Bez výslovného uzavretia ostáva na rade ten istý beh.
+    assert_eq!(bench.plan().rows[0].id, EXTENSIONS);
+
+    let summary = bench.close(broken());
+    assert_eq!(summary.title, "Beh je uzavretý");
+    assert_eq!(kinds(&summary), [(EXTENSIONS, Kind::Failed)]);
+    assert!(summary.close.is_empty());
+    let text = bench.log(&summary);
+    assert!(text.contains("uzavretie posledného behu") && text.contains(note));
+    assert_eq!(bench.plan().rows[0].id, HELP);
+
+    // Neznámu voľbu odmietne skrytá časť, jej záznam sa bez povolenia neuzavrie.
+    let records = bench.shared.records();
+    let number = records.numbers().unwrap()[0];
+    let mut record = records.load(number).unwrap();
+    record.entries[0].setting = "pocitac.zrusena".to_owned();
+    records.save(number, &record).unwrap();
+    let summary = bench.undo(bench.session());
+    assert!(summary.close.last().unwrap().contains("povolenie"));
+    assert_eq!(bench.close(bench.refused()).title, "Nepodarilo sa");
+    assert_eq!(bench.close(bench.session()).title, "Beh je uzavretý");
+    assert_eq!(bench.plan().confirm, None);
+}
+
+/// Pôvodný stav sa človeku ukáže, do záznamu však názvy nepatria ani vtedy.
+#[test]
+fn original_name_that_did_not_return_stays_out_of_the_log() {
+    let mut bench = Bench::new("neda-sa-nazov");
+    bench.computer = Computer::with_names("Dielna-7", "POVODNA");
+    bench
+        .set_texts(bench.session(), &[(GROUP, Some("ZOR-22"))])
+        .unwrap();
+    let records = bench.shared.records();
+    let number = records.numbers().unwrap()[0];
+    let mut record = records.load(number).unwrap();
+    record.entries[0].setting = "pocitac.zrusena".to_owned();
+    records.save(number, &record).unwrap();
+    let summary = bench.undo(bench.session());
+    assert!(summary.rows[0].notes[0].ends_with("pôvodný stav bol „POVODNA“"));
+    let text = bench.log(&summary);
+    without_names(&text, &["Dielna-7", "POVODNA", "ZOR-22"]);
+    assert!(text.contains("pôvodný stav bol „<skupina>“"), "{text}");
+}
+
+#[test]
+fn vanished_part_is_told_and_the_run_can_be_closed() {
+    let mut bench = Bench::new("zmizlo");
+    bench.computer = Computer::with_names("Dielna-7", "POVODNA");
+    let typed = [(GROUP, Some("SKUPINA"))];
+    bench.set_texts(bench.session(), &typed).unwrap();
+    // Iný počítač: skupinu už nemá.
+    bench.computer = Computer::default();
+    let plan = bench.plan();
+    assert_eq!(plan.confirm, Some("Uzavrieť beh"));
+    assert_eq!(plan.rows[0].notes, ["pracovná skupina: nie je to tu"]);
+    let summary = bench.undo(bench.session());
+    assert_eq!(summary.title, "Nevrátilo sa nič");
+    assert_eq!(kinds(&summary), [(GROUP, Kind::NotApplicable)]);
+    assert_eq!(bench.plan().confirm, None);
+}
+
+#[test]
 fn two_windows_never_work_at_once() {
     let bench = Bench::new("dve-okna");
     let first = zora_core::catalog::embedded().unwrap();
@@ -618,7 +704,7 @@ fn two_windows_never_work_at_once() {
             &|_| {},
         );
         assert!(refused.unwrap_err().contains("iné okno ZORY"));
-        assert!(undo(bench.session(), &bench.host(), &|_| {}).is_err());
+        assert!(undo(bench.session(), false, &bench.host(), &|_| {}).is_err());
         Err(REFUSED.to_owned())
     });
     assert_eq!(bench.set(session, &[HELP]).unwrap().title, "Nepodarilo sa");

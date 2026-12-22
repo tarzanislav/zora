@@ -212,8 +212,9 @@ impl Session<'_> {
         results.sort_by_key(|result| Reverse(position(&result.setting)));
     }
 
-    /// Vráti zmeny posledného behu, od poslednej po prvú.
-    pub fn undo(&mut self, progress: &mut dyn FnMut(&Reply)) -> Undone {
+    /// Vráti zmeny posledného behu, od poslednej po prvú. Čo sa nepodarí, ostáva v zázname a zakrýva
+    /// skoršie behy, kým to človek neuzavrie: s `close` sa záznam po pokuse zmaže aj tak.
+    pub fn undo(&mut self, close: bool, progress: &mut dyn FnMut(&Reply)) -> Undone {
         let last = self.last();
         let mut undone = Undone {
             results: Vec::new(),
@@ -226,13 +227,21 @@ impl Session<'_> {
             }
         };
         if let Some((record, _)) = last.computer {
-            let request = Request::Undo { record };
+            let request = Request::Undo { record, close };
             let done = remote(&mut self.helper, &request, &mut note);
             undone.problems.extend(done.err());
         }
         if let (Some(run), Ok(records)) = (&last.account, &self.account) {
             let (system, catalog) = (&mut *self.system, self.catalog);
-            let done = part::undo(system, Scope::Account, catalog, records, run, &mut note);
+            let done = part::undo(
+                system,
+                Scope::Account,
+                catalog,
+                records,
+                run,
+                close,
+                &mut note,
+            );
             undone.problems.extend(done.err());
         }
         self.sort_undone(&mut undone.results);
