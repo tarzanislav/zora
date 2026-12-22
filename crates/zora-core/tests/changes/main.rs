@@ -35,8 +35,9 @@ fn places(setting: &Setting) -> Vec<Place> {
 /// Vymyslené nastavenie počítača so zadanými operáciami.
 fn invented(operations: &str) -> Setting {
     let text = format!(
-        r#"{{ "format": 1, "settings": [{{
-        "id": "skuska.prva", "name": "Vymyslené", "description": "Iba na skúšku.",
+        r#"{{ "format": 1,
+        "groups": [{{ "id": "vymyslena", "name": "Vymyslená" }}], "settings": [{{
+        "id": "skuska.prva", "group": "vymyslena", "recommended": true, "name": "Vymyslené", "description": "Iba na skúšku.",
         "side_effect": "Žiadny.", "restart": "none", "scope": "computer",
         "editions": ["education"], "min_build": 22000,
         "sources": ["https://learn.microsoft.com/en-us/windows/priklad"],
@@ -45,13 +46,14 @@ fn invented(operations: &str) -> Setting {
     );
     load([("skuska.json", text.as_str())])
         .expect("vymyslené nastavenie")
+        .settings
         .remove(0)
 }
 
 /// Služba, ktorá sa zakáže a podľa `stop` aj zastaví.
 fn invented_service(stop: bool) -> Setting {
     invented(&format!(
-        r#"{{ "service": {{ "name": "Vymyslena", "start": "disabled", "stop": {stop} }} }}"#
+        r#"{{ "service": {{ "label": "Vymyslená", "name": "Vymyslena", "start": "disabled", "stop": {stop} }} }}"#
     ))
 }
 
@@ -110,5 +112,5 @@ fn undo(system: &mut Memory, catalog: &[Setting], record: &Record) -> Vec<Revert
 }
 
 fn real_catalog() -> Vec<Setting> {
-    embedded().expect("zabudovaný katalóg")
+    embedded().expect("zabudovaný katalóg").settings
 }

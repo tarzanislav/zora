@@ -152,7 +152,7 @@ fn undo_takes_only_the_last_run() {
     assert_eq!(bench.starts.get(), 2, "počítač k tretiemu behu nepatrí");
     assert_eq!(bench.computer.values().len(), after_two - 1);
     assert_eq!(undone(&mut session), [HELP]);
-    assert_eq!(undone(&mut session), [EDGE, EDGE, EXTENSIONS]);
+    assert_eq!(undone(&mut session), [EXTENSIONS, EDGE, EDGE]);
     assert!(bench.computer.values().is_empty());
 }
 

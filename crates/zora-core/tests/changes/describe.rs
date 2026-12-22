@@ -1,10 +1,12 @@
 //! Zobrazenie „z čoho na čo“.
 
 use zora_core::catalog::{ExplorerOption, Hive, RegistryData, ServiceStart, VisualEffect};
-use zora_core::describe::describe;
+use zora_core::describe::{Words, technical};
 use zora_core::state::{Place, State, TimeZoneState};
+use zora_core::system::{Reading, System, SystemError, Windows};
 
-use crate::{BALANCED, SAVER, power, service};
+use crate::memory::Memory;
+use crate::{BALANCED, SAVER, invented_service, power, real_catalog, service};
 
 const SCREEN: &str = "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e";
 const LID: &str = "5ca83367-6e45-459f-a27b-476b1d01c936";
@@ -22,6 +24,13 @@ fn value() -> Place {
         key: r"SOFTWARE\Policies\Microsoft\Priklad".to_owned(),
         value: "Vzor".to_owned(),
     }
+}
+
+/// Bez katalógu a bez pomoci Windows.
+fn describe(place: &Place, from: &State, to: &State) -> Vec<String> {
+    let system = &Memory::new(Vec::new());
+    let catalog = &[];
+    Words { catalog, system }.describe(place, from, to)
 }
 
 fn text(text: &str) -> State {
@@ -116,4 +125,93 @@ fn text_from_the_registry_cannot_break_the_output() {
     assert_eq!(lines.len(), 1);
     assert!(!lines[0].contains(char::is_control));
     assert!(lines[0].chars().count() < 120, "{}", lines[0]);
+}
+
+/// Všetko pozná iba Tokio a jeho názov zároveň skúša, že riadiace znaky neprejdú.
+struct Tokyo;
+
+impl System for Tokyo {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        Err(SystemError::Denied)
+    }
+
+    fn read(&self, _: &Place) -> Result<Reading, SystemError> {
+        Err(SystemError::Denied)
+    }
+
+    fn time_zone_name(&self, id: &str) -> Option<String> {
+        (id == "Tokyo Standard Time").then(|| "(UTC+09:00)\nTokio".to_owned())
+    }
+
+    fn write(&mut self, _: &Place, _: &State) -> Result<(), SystemError> {
+        Err(SystemError::Denied)
+    }
+}
+
+#[test]
+fn catalog_and_windows_give_words_for_people() {
+    let mut catalog = real_catalog();
+    catalog.push(invented_service(true));
+    let words = Words {
+        catalog: &catalog,
+        system: &Tokyo,
+    };
+    let help = Place::Registry {
+        hive: Hive::LocalMachine,
+        key: r"software\policies\microsoft\windows nt\terminal services".to_owned(),
+        value: "FALLOWTOGETHELP".to_owned(),
+    };
+    let number = |n| State::Registry(Some(RegistryData::Dword(n)));
+    let told = |from: &State, to: &State| words.describe(&help, from, to).remove(0);
+    assert_eq!(
+        told(&State::Registry(None), &number(0)),
+        "Pomoc na diaľku: rozhoduje Windows → zakázaná"
+    );
+    // neznámy údaj ani iný typ sa nedomýšľa
+    assert_eq!(
+        told(&number(7), &number(1)),
+        "Pomoc na diaľku: 7 → povolená"
+    );
+    assert_eq!(
+        told(&text("0"), &number(0)),
+        "Pomoc na diaľku: „0“ → zakázaná"
+    );
+
+    let zone = |id: &str| {
+        State::TimeZone(TimeZoneState {
+            id: id.to_owned(),
+            automatic_daylight_saving: true,
+        })
+    };
+    assert_eq!(
+        words.describe(&Place::TimeZone, &zone("Tokyo Standard Time"), &zone("Iné")),
+        ["časové pásmo: (UTC+09:00) Tokio → Iné"]
+    );
+    let beh = words.describe(
+        &Place::Service("vymyslena".to_owned()),
+        &service(ServiceStart::Disabled, true),
+        &service(ServiceStart::Disabled, false),
+    );
+    assert_eq!(beh, ["služba Vymyslená, beh: beží → zastavená"]);
+}
+
+#[test]
+fn technical_name_leads_to_the_exact_place() {
+    let catalog = real_catalog();
+    let of = |id: &str| -> Vec<String> {
+        let setting = catalog.iter().find(|s| s.id == id).unwrap();
+        setting.operations.iter().filter_map(technical).collect()
+    };
+    assert_eq!(
+        of("pocitac.pomoc-na-dialku"),
+        [
+            r"HKLM\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services\fAllowToGetHelp = 0 (REG_DWORD)"
+        ]
+    );
+    assert_eq!(of("pocitac.vzdialeny-register"), ["služba RemoteRegistry"]);
+    assert_eq!(
+        of("pocitac.casove-pasmo"),
+        ["časové pásmo Central Europe Standard Time"]
+    );
+    assert!(of("konto.pripony-suborov").is_empty());
 }

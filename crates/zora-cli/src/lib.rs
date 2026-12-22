@@ -4,12 +4,11 @@
 
 use std::io::{self, Write};
 
-use zora_core::catalog::{Restart, Setting};
-use zora_core::describe::describe;
+use zora_core::catalog::Setting;
+use zora_core::describe::{Words, takes_effect};
 use zora_core::plan::{Status, plan};
 use zora_core::record::Change;
 use zora_core::state::State;
-use zora_core::system::System;
 use zora_helper::Session;
 use zora_helper::protocol::{SetReport, UndoReport};
 
@@ -42,14 +41,14 @@ pub fn run(
     }
     let catalog = session.catalog;
     let done = match args[..] {
-        [] | ["ukaz"] if !really => show(&*session.system, catalog.iter(), out),
-        ["ukaz", ref ids @ ..] if !really => show(&*session.system, select(catalog, ids)?, out),
+        [] | ["ukaz"] if !really => show(&words(session), catalog, out),
+        ["ukaz", ref ids @ ..] if !really => show(&words(session), select(catalog, ids)?, out),
         ["nastav", ref ids @ ..] if !ids.is_empty() => {
             let settings = select(catalog, ids)?;
             if really {
                 set(session, &settings, out)
             } else {
-                show(&*session.system, settings, out)
+                show(&words(session), settings, out)
                     .and_then(|ok| writeln!(out, "{ONLY_SHOWN}").map(|()| ok))
             }
         }
@@ -72,19 +71,26 @@ fn select<'a>(catalog: &'a [Setting], ids: &[&str]) -> Result<Vec<&'a Setting>, 
         .collect()
 }
 
+fn words<'a>(session: &'a Session<'_>) -> Words<'a> {
+    Words {
+        catalog: session.catalog,
+        system: &*session.system,
+    }
+}
+
 fn show<'a>(
-    system: &dyn System,
+    words: &Words<'_>,
     settings: impl IntoIterator<Item = &'a Setting>,
     out: &mut dyn Write,
 ) -> io::Result<bool> {
     let mut ok = true;
-    for item in plan(system, settings) {
+    for item in plan(words.system, settings) {
         title(item.setting, out)?;
         match &item.status {
             Status::Change(changes) => {
                 writeln!(out, "  zmení sa{}", restart(item.setting))?;
                 for change in changes {
-                    write_change(change, &change.original, &change.applied, out)?;
+                    write_change(words, change, &change.original, &change.applied, out)?;
                 }
             }
             Status::AlreadySet => writeln!(out, "  už je nastavené")?,
@@ -110,7 +116,13 @@ fn set(session: &mut Session<'_>, settings: &[&Setting], out: &mut dyn Write) ->
                 changed = true;
                 writeln!(out, "  zmenené a overené{}", restart(setting))?;
                 for change in changes {
-                    write_change(change, &change.original, &change.applied, out)?;
+                    write_change(
+                        &words(session),
+                        change,
+                        &change.original,
+                        &change.applied,
+                        out,
+                    )?;
                 }
             }
             SetReport::AlreadySet => writeln!(out, "  už bolo nastavené")?,
@@ -152,7 +164,13 @@ fn show_undo(session: &Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
     {
         writeln!(out, "{}", entry.setting)?;
         for change in entry.changes.iter().rev() {
-            write_change(change, &change.applied, &change.original, out)?;
+            write_change(
+                &words(session),
+                change,
+                &change.applied,
+                &change.original,
+                out,
+            )?;
         }
     }
     write_problems(&last.problems, out)?;
@@ -169,13 +187,19 @@ fn undo(session: &mut Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
         match &result.report {
             UndoReport::Restored => {
                 writeln!(out, "  vrátené a overené")?;
-                write_change(change, &change.applied, &change.original, out)?;
+                write_change(
+                    &words(session),
+                    change,
+                    &change.applied,
+                    &change.original,
+                    out,
+                )?;
             }
             UndoReport::AlreadyOriginal => writeln!(out, "  pôvodný stav už platil")?,
             UndoReport::ChangedByOther(now) => {
                 ok = false;
                 writeln!(out, "  medzitým to zmenil niekto iný, nechávam tak")?;
-                write_change(change, &change.applied, now, out)?;
+                write_change(&words(session), change, &change.applied, now, out)?;
             }
             UndoReport::Rejected(reason) => {
                 ok = false;
@@ -205,8 +229,14 @@ fn title(setting: &Setting, out: &mut dyn Write) -> io::Result<()> {
     writeln!(out, "{} [{}]", setting.name, setting.id)
 }
 
-fn write_change(change: &Change, from: &State, to: &State, out: &mut dyn Write) -> io::Result<()> {
-    for line in describe(&change.place, from, to) {
+fn write_change(
+    words: &Words<'_>,
+    change: &Change,
+    from: &State,
+    to: &State,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    for line in words.describe(&change.place, from, to) {
         writeln!(out, "    {line}")?;
     }
     Ok(())
@@ -219,11 +249,8 @@ fn write_left_out(reasons: &[String], out: &mut dyn Write) -> io::Result<()> {
     Ok(())
 }
 
-fn restart(setting: &Setting) -> &'static str {
-    match setting.restart {
-        Restart::None => "",
-        Restart::Explorer => ", prejaví sa po novom spustení Prieskumníka",
-        Restart::SignOut => ", prejaví sa po odhlásení a prihlásení",
-        Restart::Computer => ", prejaví sa po reštarte počítača",
-    }
+fn restart(setting: &Setting) -> String {
+    takes_effect(setting.restart)
+        .map(|when| format!(", prejaví sa {when}"))
+        .unwrap_or_default()
 }

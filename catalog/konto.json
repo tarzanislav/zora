@@ -1,8 +1,11 @@
 {
   "format": 1,
+  "groups": [],
   "settings": [
     {
       "id": "konto.pripony-suborov",
+      "group": "plocha",
+      "recommended": true,
       "name": "Zobraziť prípony súborov",
       "description": "Prieskumník ukáže celý názov súboru aj s príponou, napríklad „list.pdf“. Ľahšie tak rozoznáš druh súboru aj program, ktorý sa vydáva za dokument.",
       "side_effect": "Pri premenovaní možno omylom zmeniť aj príponu. Už otvorené okná Prieskumníka možno treba obnoviť klávesom F5.",
@@ -23,6 +26,8 @@
     },
     {
       "id": "konto.bez-animacii",
+      "group": "plocha",
+      "recommended": true,
       "name": "Bez animácií",
       "description": "Vypne pohyb a prelínanie okien, ponúk, zoznamov a bublín, tieň ukazovateľa myši a kreslenie obsahu okna pri ťahaní. Prostredie reaguje rýchlejšie, najviac na slabšom počítači a cez vzdialené pripojenie. Vyhladzovanie písma a miniatúry sa nemenia.",
       "side_effect": "Pri ťahaní okna vidno iba jeho obrys. Animácie panela úloh a tieň okien ostávajú.",

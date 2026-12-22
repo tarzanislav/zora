@@ -242,7 +242,7 @@ impl Operation {
 }
 
 impl RegistryData {
-    fn same_type(&self, other: &Self) -> bool {
+    pub(crate) fn same_type(&self, other: &Self) -> bool {
         std::mem::discriminant(self) == std::mem::discriminant(other)
     }
 }

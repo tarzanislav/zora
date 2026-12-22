@@ -54,6 +54,10 @@ impl System for ThisComputer {
         Ok(Reading::Found(state))
     }
 
+    fn time_zone_name(&self, id: &str) -> Option<String> {
+        time_zone::display_name(id)
+    }
+
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
         match (place, state) {
             (Place::Registry { hive, key, value }, State::Registry(data)) => {

@@ -79,14 +79,28 @@ fn find(wanted: &str) -> Result<DYNAMIC_TIME_ZONE_INFORMATION, SystemError> {
 /// Názov pásma nahradí odkazom na preklad, aby sa po zmene jazyka Windows zobrazil správne. Ukladá
 /// ho tak aj Windows. Ak odkaz chýba, ostane názov v dnešnom jazyku.
 fn set_name(name: &mut [u16; 32], id: &str, value: &str) -> Result<(), SystemError> {
-    let key = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\{id}");
-    if let Some(RegistryData::String(link)) = registry::read(Hive::LocalMachine, &key, value)? {
+    if let Some(RegistryData::String(link)) = registered(id, value)? {
         let link = wide(&link)?;
         if let Some(start) = name.get_mut(..link.len()) {
             start.copy_from_slice(&link);
         }
     }
     Ok(())
+}
+
+/// Názov, pod akým pásmo ukazujú Nastavenia, napríklad „(UTC+01:00) Belehrad, Bratislava…“. Je
+/// v jazyku, v akom sa Windows nainštaloval. Nepovinný údaj, preto chyba nič nezastaví.
+pub(crate) fn display_name(id: &str) -> Option<String> {
+    match registered(id, "Display") {
+        Ok(Some(RegistryData::String(name))) if !name.is_empty() => Some(name),
+        _ => None,
+    }
+}
+
+/// Údaj, ktorý má Windows o pásme uložený.
+fn registered(id: &str, value: &str) -> Result<Option<RegistryData>, SystemError> {
+    let key = format!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones\{id}");
+    registry::read(Hive::LocalMachine, &key, value)
 }
 
 /// Označenie pásma. Pole nemusí byť ukončené nulou, preto sa berie najviac celé.

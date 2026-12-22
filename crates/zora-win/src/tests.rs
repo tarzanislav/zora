@@ -16,7 +16,7 @@ use zora_core::catalog::{
     Edition, ExplorerOption, Hive, RegistryData, Scope, ServiceStart, Setting, VisualEffect,
     embedded,
 };
-use zora_core::describe::describe;
+use zora_core::describe::Words;
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::{RevertOutcome, revert};
@@ -95,8 +95,19 @@ fn version_is_plausible() {
 }
 
 #[test]
+fn time_zone_has_a_name_for_people() {
+    let name = |id| ThisComputer.time_zone_name(id);
+    assert!(
+        name("Central Europe Standard Time")
+            .unwrap()
+            .starts_with("(UTC+01:00) ")
+    );
+    assert_eq!(name("Take pasmo nie je"), None);
+}
+
+#[test]
 fn whole_catalog_can_be_read() {
-    for setting in embedded().unwrap() {
+    for setting in embedded().unwrap().settings {
         for operation in &setting.operations {
             let place = operation.place().unwrap();
             assert!(ThisComputer.read(&place).is_ok(), "{place:?}");
@@ -420,7 +431,11 @@ impl System for WithEdition {
 #[ignore = "mení všetko, čo pozná katalóg"]
 fn whole_catalog_is_set_and_reverted_exactly() {
     let _one = permitted();
-    let catalog = embedded().unwrap();
+    let catalog = embedded().unwrap().settings;
+    let words = Words {
+        catalog: &catalog,
+        system: &ThisComputer,
+    };
     // Každá časť programu zvlášť, tak ako ich potom vykoná skrytá časť a okno.
     let parts = [Scope::Computer, Scope::Account].map(|scope| {
         let own = catalog.iter().filter(|setting| setting.scope == scope);
@@ -475,7 +490,7 @@ fn whole_catalog_is_set_and_reverted_exactly() {
             .iter()
             .find(|entry| entry.setting == result.setting.id);
         for change in entry.iter().flat_map(|entry| &entry.changes) {
-            let changes = describe(&change.place, &change.original, &change.applied);
+            let changes = words.describe(&change.place, &change.original, &change.applied);
             lines.extend(changes.into_iter().map(|line| format!("   {line}")));
         }
     }

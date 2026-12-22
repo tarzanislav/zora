@@ -1,6 +1,6 @@
 //! Overenie katalógu. Chráni pred preklepom aj pred nastavením, ktoré by počítaču ublížilo.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use super::model::{
@@ -77,7 +77,7 @@ const FORBIDDEN_KEYS: &[&str] = &[
 
 /// Overí prečítané súbory ako jeden celok a vráti všetky chyby naraz.
 pub fn validate(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
-    let mut problems = Vec::new();
+    let mut problems = check_groups(files);
     let mut seen: HashMap<&str, &str> = HashMap::new();
     for (file, catalog) in files {
         if catalog.settings.is_empty() {
@@ -100,6 +100,46 @@ pub fn validate(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
                 line: None,
                 message,
             }));
+        }
+    }
+    problems
+}
+
+/// Skupiny sú spoločné pre všetky súbory: každá je raz, nie je prázdna a nastavenie sa hlási iba do
+/// takej, ktorá existuje.
+fn check_groups(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
+    let problem = |file: &str, setting: Option<&Setting>, message: String| Problem {
+        file: file.to_owned(),
+        setting: setting.map(|setting| setting.id.clone()),
+        line: None,
+        message,
+    };
+    let settings = || files.iter().flat_map(|(_, catalog)| &catalog.settings);
+    let mut problems = Vec::new();
+    let mut known = HashSet::new();
+    for (file, catalog) in files {
+        for group in &catalog.groups {
+            let id = &group.id;
+            let mut messages = Vec::new();
+            check_text("názov skupiny", &group.name, MAX_NAME, &mut messages);
+            if !is_valid_id_part(id) {
+                messages.push(format!("označenie skupiny „{id}“ nemá správny tvar"));
+            }
+            if !known.insert(id.as_str()) {
+                messages.push(format!("skupina „{id}“ je uvedená dvakrát"));
+            }
+            if settings().all(|setting| setting.group != *id) {
+                messages.push(format!("skupina „{id}“ je prázdna"));
+            }
+            problems.extend(messages.into_iter().map(|text| problem(file, None, text)));
+        }
+    }
+    for (file, catalog) in files {
+        for setting in &catalog.settings {
+            if !known.contains(setting.group.as_str()) {
+                let message = format!("skupina „{}“ neexistuje", setting.group);
+                problems.push(problem(file, Some(setting), message));
+            }
         }
     }
     problems
@@ -244,6 +284,31 @@ fn check_registry(scope: Scope, registry: &RegistryOperation, out: &mut Vec<Stri
     if touches_webview2(&registry.key) || touches_webview2(&registry.value) {
         out.push(WEBVIEW2_MESSAGE.to_owned());
     }
+    check_words(registry, out);
+}
+
+/// Bez slov by okno ukázalo iba technický názov a číslo.
+fn check_words(registry: &RegistryOperation, out: &mut Vec<String>) {
+    check_text("názov pre človeka", &registry.label, MAX_NAME, out);
+    check_text("význam chýbajúcej hodnoty", &registry.unset, MAX_NAME, out);
+    let mut texts = HashSet::from([&registry.unset]);
+    for (index, word) in registry.states.iter().enumerate() {
+        check_text("význam údaja", &word.text, MAX_NAME, out);
+        if !word.data.same_type(&registry.data) {
+            out.push("význam má údaj iného typu, než sa zapisuje".to_owned());
+        }
+        let earlier = &registry.states[..index];
+        if !texts.insert(&word.text) || earlier.iter().any(|other| other.data == word.data) {
+            out.push("dva údaje majú rovnaký význam alebo jeden údaj dva".to_owned());
+        }
+    }
+    if registry
+        .states
+        .iter()
+        .all(|word| word.data != registry.data)
+    {
+        out.push("chýba význam údaja, ktorý sa zapisuje".to_owned());
+    }
 }
 
 const WEBVIEW2_MESSAGE: &str = "nastavenie zasahuje do Edge WebView2 alebo jeho aktualizácií; potrebuje ho okno ZORY aj Windows";
@@ -255,6 +320,7 @@ fn touches_webview2(text: &str) -> bool {
 }
 
 fn check_service(service: &ServiceOperation, out: &mut Vec<String>) {
+    check_text("názov služby pre človeka", &service.label, MAX_NAME, out);
     let ok = !service.name.is_empty()
         && service
             .name
@@ -307,15 +373,16 @@ fn has_control(text: &str) -> bool {
 
 fn is_valid_id(id: &str) -> bool {
     let parts: Vec<&str> = id.split('.').collect();
-    parts.len() == 2
-        && parts.iter().all(|part| {
-            !part.is_empty()
-                && !part.starts_with('-')
-                && !part.ends_with('-')
-                && part
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        })
+    parts.len() == 2 && parts.into_iter().all(is_valid_id_part)
+}
+
+fn is_valid_id_part(part: &str) -> bool {
+    !part.is_empty()
+        && !part.starts_with('-')
+        && !part.ends_with('-')
+        && part
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// Porovnáva sa celý názov servera, takže neprejde ani `learn.microsoft.com.example.org`,

@@ -79,7 +79,7 @@ pub(crate) fn examine<'a>(
 ) -> PlanItem<'a> {
     let mut left_out = Vec::new();
     let status = match windows {
-        Err(error) => Status::Unknown(format!("nedá sa zistiť verzia Windows: {error}")),
+        Err(error) => Status::Unknown(format!("verzia Windows je neznáma: {error}")),
         Ok(windows) => match unsuitable(windows, setting) {
             Some(reason) => Status::NotApplicable(reason),
             None => compare(system, setting, &mut left_out),

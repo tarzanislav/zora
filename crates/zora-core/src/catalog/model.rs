@@ -11,8 +11,29 @@ use serde::{Deserialize, Serialize};
 pub struct CatalogFile {
     /// Verzia formátu, pozri [`super::FORMAT`].
     pub format: u32,
+    /// Skupiny v poradí, v akom sa ukážu. Nastavenie sa smie hlásiť aj do skupiny z iného súboru.
+    pub groups: Vec<Group>,
     /// Nastavenia v poradí, v akom sa ukážu.
     pub settings: Vec<Setting>,
+}
+
+/// Celý overený katalóg.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Catalog {
+    /// Skupiny v poradí, v akom sa ukážu.
+    pub groups: Vec<Group>,
+    /// Nastavenia v poradí, v akom sa ukážu.
+    pub settings: Vec<Setting>,
+}
+
+/// Skupina, v ktorej sa nastavenia ukážu.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Group {
+    /// Označenie, na ktoré sa odvolávajú nastavenia.
+    pub id: String,
+    /// Názov skupiny.
+    pub name: String,
 }
 
 /// Jedno nastavenie, ktoré si môže používateľ vybrať.
@@ -22,6 +43,10 @@ pub struct Setting {
     /// Trvalé jedinečné označenie, napríklad `pocitac.casove-pasmo`. Ukladá sa do profilov
     /// a záznamov, preto sa po vydaní už nemení.
     pub id: String,
+    /// Označenie skupiny, v ktorej sa ukáže.
+    pub group: String,
+    /// Či je po spustení programu zaškrtnuté.
+    pub recommended: bool,
     /// Krátky názov pri zaškrtávacom políčku.
     pub name: String,
     /// Čo nastavenie robí a prečo je užitočné.
@@ -126,6 +151,8 @@ pub enum Operation {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RegistryOperation {
+    /// Čo hodnota riadi, slovami pre človeka, napríklad „Pomoc na diaľku“.
+    pub label: String,
     /// Koreň registra. Musí zodpovedať poľu `scope` nastavenia.
     pub hive: Hive,
     /// Kľúč bez koreňa, oddelený jednou opačnou lomkou.
@@ -134,6 +161,20 @@ pub struct RegistryOperation {
     pub value: String,
     /// Údaj, ktorý sa zapíše.
     pub data: RegistryData,
+    /// Čo znamená, keď hodnota neexistuje, napríklad „rozhoduje Windows“.
+    pub unset: String,
+    /// Čo znamenajú známe údaje. Musí tu byť aj ten, ktorý sa zapíše; iný sa ukáže tak, ako je.
+    pub states: Vec<RegistryWord>,
+}
+
+/// Význam jedného údaja v registri.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistryWord {
+    /// Údaj.
+    pub data: RegistryData,
+    /// Čo znamená, napríklad „zakázaná“.
+    pub text: String,
 }
 
 /// Koreň registra.
@@ -165,6 +206,8 @@ pub enum RegistryData {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceOperation {
+    /// Názov pre človeka, napríklad „Vzdialený register“.
+    pub label: String,
     /// Názov služby (nie zobrazovaný názov).
     pub name: String,
     /// Nový spôsob spúšťania.

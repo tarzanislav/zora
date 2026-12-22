@@ -54,6 +54,11 @@ pub trait System {
     /// Prečíta celý stav miesta. Pri napájaní vráti všetky plány, GUID malými písmenami.
     fn read(&self, place: &Place) -> Result<Reading, SystemError>;
 
+    /// Názov časového pásma pre človeka, ak ho Windows pozná.
+    fn time_zone_name(&self, _id: &str) -> Option<String> {
+        None
+    }
+
     /// Zapíše stav.
     ///
     /// - Hodnota registra `None` sa zmaže.

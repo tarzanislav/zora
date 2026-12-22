@@ -1,66 +1,158 @@
 //! Zrozumiteľný opis zmeny: „z čoho na čo“.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
-use crate::catalog::{ExplorerOption, RegistryData, ServiceStart, VisualEffect};
+use crate::catalog::{
+    ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting, VisualEffect,
+};
 use crate::state::{Place, PowerValues, State};
+use crate::system::System;
 
-/// Opíše rozdiel medzi dvoma stavmi miesta, každú zmenenú časť na jednom riadku, napríklad
-/// „vypnutie obrazovky v sieti: po 5 min → po 15 min“. Rovnaké stavy nemajú žiadny riadok.
-pub fn describe(place: &Place, from: &State, to: &State) -> Vec<String> {
-    let name = name(place);
-    match (from, to) {
-        (State::Service(from), State::Service(to)) => [
-            line(
-                &format!("{name}, spúšťanie"),
-                start(from.start),
-                start(to.start),
-            ),
-            line(
-                &format!("{name}, beh"),
-                running(from.running),
-                running(to.running),
-            ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-        (State::Power(from), State::Power(to)) => {
-            let unit = Unit::of(place);
-            [
-                power_line(&format!("{name} v sieti"), from, to, unit, |v| v.ac),
-                power_line(&format!("{name} na batérii"), from, to, unit, |v| v.dc),
-            ]
-            .into_iter()
-            .flatten()
-            .collect()
-        }
-        (State::TimeZone(from), State::TimeZone(to)) => [
-            line(&name, &from.id, &to.id),
-            line(
-                "automatický letný čas",
-                switch(from.automatic_daylight_saving),
-                switch(to.automatic_daylight_saving),
-            ),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
-        _ => line(&name, &simple(from), &simple(to))
-            .into_iter()
-            .collect(),
+/// Jedna zmenená časť miesta.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Difference {
+    /// Čo sa mení, napríklad „vypnutie obrazovky v sieti“.
+    pub name: String,
+    /// Z čoho, napríklad „po 5 min“.
+    pub from: String,
+    /// Na čo.
+    pub to: String,
+}
+
+impl fmt::Display for Difference {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {} → {}", self.name, self.from, self.to)
     }
 }
 
-fn line(name: &str, from: &str, to: &str) -> Option<String> {
-    (from != to).then(|| format!("{name}: {from} → {to}"))
+/// Kedy sa zmena prejaví, napríklad „po reštarte počítača“. `None` znamená, že hneď.
+pub fn takes_effect(restart: Restart) -> Option<&'static str> {
+    match restart {
+        Restart::None => None,
+        Restart::Explorer => Some("po novom spustení Prieskumníka"),
+        Restart::SignOut => Some("po odhlásení a prihlásení"),
+        Restart::Computer => Some("po reštarte počítača"),
+    }
 }
 
-/// Názov miesta pre človeka. Pri registri je to názov hodnoty, celá cesta je v podrobnostiach.
-fn name(place: &Place) -> String {
+/// Technický názov toho, čo operácia mení, na dohľadanie mimo ZORY. Efekty a voľby Prieskumníka
+/// taký nemajú, menia sa volaním Windows.
+pub fn technical(operation: &Operation) -> Option<String> {
+    Some(match operation {
+        Operation::Registry(registry) | Operation::Policy(registry) => {
+            let hive = match registry.hive {
+                Hive::LocalMachine => "HKLM",
+                Hive::CurrentUser => "HKCU",
+            };
+            let (kind, data) = match &registry.data {
+                RegistryData::Dword(number) => ("REG_DWORD", number.to_string()),
+                RegistryData::Qword(number) => ("REG_QWORD", number.to_string()),
+                RegistryData::String(text) => ("REG_SZ", quoted(text)),
+                RegistryData::ExpandString(text) => ("REG_EXPAND_SZ", quoted(text)),
+            };
+            let (key, value) = (&registry.key, &registry.value);
+            format!(r"{hive}\{key}\{value} = {data} ({kind})")
+        }
+        Operation::Service(service) => format!("služba {}", service.name),
+        Operation::Power(power) => format!("napájanie {} / {}", power.subgroup, power.setting),
+        Operation::TimeZone(zone) => format!("časové pásmo {}", zone.id),
+        Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::Special(_) => {
+            return None;
+        }
+    })
+}
+
+/// Odkiaľ sú slová pre človeka: z katalógu a od Windows. Čo nepozná ani jeden, to sa ukáže tak, ako
+/// to je v počítači.
+#[derive(Clone, Copy)]
+pub struct Words<'a> {
+    /// Nastavenia, ktorých miesta sa budú opisovať.
+    pub catalog: &'a [Setting],
+    /// Počítač, ktorý pozná názvy časových pásem.
+    pub system: &'a dyn System,
+}
+
+impl Words<'_> {
+    /// Opíše rozdiel medzi dvoma stavmi miesta, každú zmenenú časť na jednom riadku, napríklad
+    /// „vypnutie obrazovky v sieti: po 5 min → po 15 min“. Rovnaké stavy nemajú žiadny riadok.
+    pub fn describe(&self, place: &Place, from: &State, to: &State) -> Vec<String> {
+        let differences = self.differences(place, from, to);
+        differences.iter().map(ToString::to_string).collect()
+    }
+
+    /// To isté ako [`Self::describe`], ale rozdelené na časti.
+    pub fn differences(&self, place: &Place, from: &State, to: &State) -> Vec<Difference> {
+        let operation = self.operation(place);
+        let name = name(place, operation);
+        let lines = match (from, to) {
+            (State::Service(from), State::Service(to)) => [
+                line(&format!("{name}, spúšťanie"), from.start, to.start, start),
+                line(&format!("{name}, beh"), from.running, to.running, running),
+            ],
+            (State::Power(from), State::Power(to)) => {
+                let unit = Unit::of(place);
+                [
+                    power_line(&format!("{name} v sieti"), from, to, unit, |v| v.ac),
+                    power_line(&format!("{name} na batérii"), from, to, unit, |v| v.dc),
+                ]
+            }
+            (State::TimeZone(from), State::TimeZone(to)) => [
+                line(&name, &from.id, &to.id, |id| self.time_zone(id)),
+                line(
+                    "automatický letný čas",
+                    from.automatic_daylight_saving,
+                    to.automatic_daylight_saving,
+                    switch,
+                ),
+            ],
+            _ => [
+                line(&name, from, to, |state| simple(state, operation)),
+                None,
+            ],
+        };
+        lines.into_iter().flatten().collect()
+    }
+
+    fn operation(&self, place: &Place) -> Option<&Operation> {
+        let mut operations = self.catalog.iter().flat_map(|setting| &setting.operations);
+        operations.find(|operation| operation.place().is_some_and(|p| p.is_same(place)))
+    }
+
+    fn time_zone(&self, id: &str) -> String {
+        let name = self.system.time_zone_name(id);
+        name.map_or_else(|| id.to_owned(), |name| short(&name))
+    }
+}
+
+/// Porovnávajú sa samotné stavy, nie slová, takže sa žiadna zmena nestratí.
+fn line<T: PartialEq + Copy, S: Into<String>>(
+    name: &str,
+    from: T,
+    to: T,
+    show: impl Fn(T) -> S,
+) -> Option<Difference> {
+    (from != to).then(|| Difference {
+        name: name.to_owned(),
+        from: show(from).into(),
+        to: show(to).into(),
+    })
+}
+
+/// Názov miesta pre človeka. Pri registri a službe ho pozná iba katalóg.
+fn name(place: &Place, operation: Option<&Operation>) -> String {
     let known = match place {
-        Place::Registry { value, .. } => return value.clone(),
-        Place::Service(name) => return format!("služba {name}"),
+        Place::Registry { value, .. } => match operation {
+            Some(Operation::Registry(registry) | Operation::Policy(registry)) => &registry.label,
+            _ => value,
+        },
+        Place::Service(name) => {
+            let label = match operation {
+                Some(Operation::Service(service)) => &service.label,
+                _ => name,
+            };
+            return format!("služba {label}");
+        }
         Place::Power { setting, .. } => match known_power(setting) {
             Some((name, _)) => name,
             None => return format!("napájanie {setting}"),
@@ -141,7 +233,7 @@ fn power_line(
     to: &BTreeMap<String, PowerValues>,
     unit: Unit,
     value: impl Fn(&PowerValues) -> Option<u32>,
-) -> Option<String> {
+) -> Option<Difference> {
     let changed: Vec<(u32, u32)> = from
         .iter()
         .filter_map(|(plan, from)| Some((value(from)?, value(to.get(plan)?)?)))
@@ -151,31 +243,52 @@ fn power_line(
         let texts: Vec<String> = values.into_iter().map(|value| unit.show(value)).collect();
         texts.join(" / ")
     };
-    (!changed.is_empty()).then(|| {
-        let from = show(changed.iter().map(|(from, _)| *from).collect());
-        let to = show(changed.iter().map(|(_, to)| *to).collect());
-        format!("{name}: {from} → {to}")
+    (!changed.is_empty()).then(|| Difference {
+        name: name.to_owned(),
+        from: show(changed.iter().map(|(from, _)| *from).collect()),
+        to: show(changed.iter().map(|(_, to)| *to).collect()),
     })
 }
 
-fn simple(state: &State) -> String {
+fn simple(state: &State, operation: Option<&Operation>) -> String {
     match state {
-        State::Registry(None) => "nenastavené".to_owned(),
-        State::Registry(Some(RegistryData::Dword(number))) => number.to_string(),
-        State::Registry(Some(RegistryData::Qword(number))) => number.to_string(),
-        State::Registry(Some(RegistryData::String(text) | RegistryData::ExpandString(text))) => {
-            // Text z registra môže byť dlhý alebo obsahovať riadiace znaky, ktoré by rozbili výpis.
-            let printable = |c: char| if c.is_control() { ' ' } else { c };
-            let mut short: String = text.chars().take(80).map(printable).collect();
-            if text.chars().nth(80).is_some() {
-                short.push('…');
-            }
-            format!("„{short}“")
-        }
+        State::Registry(data) => registry(data.as_ref(), operation),
         State::Switch(enabled) => switch(*enabled).to_owned(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
     }
+}
+
+/// Význam údaja podľa katalógu, inak údaj sám.
+fn registry(data: Option<&RegistryData>, operation: Option<&Operation>) -> String {
+    if let Some(Operation::Registry(registry) | Operation::Policy(registry)) = operation {
+        let Some(data) = data else {
+            return registry.unset.clone();
+        };
+        if let Some(word) = registry.states.iter().find(|word| word.data == *data) {
+            return word.text.clone();
+        }
+    }
+    match data {
+        None => "nenastavené".to_owned(),
+        Some(RegistryData::Dword(number)) => number.to_string(),
+        Some(RegistryData::Qword(number)) => number.to_string(),
+        Some(RegistryData::String(text) | RegistryData::ExpandString(text)) => quoted(text),
+    }
+}
+
+fn quoted(text: &str) -> String {
+    format!("„{}“", short(text))
+}
+
+/// Text z registra môže byť dlhý alebo obsahovať riadiace znaky, ktoré by rozbili výpis.
+fn short(text: &str) -> String {
+    let printable = |c: char| if c.is_control() { ' ' } else { c };
+    let mut short: String = text.chars().take(80).map(printable).collect();
+    if text.chars().nth(80).is_some() {
+        short.push('…');
+    }
+    short
 }
 
 fn switch(enabled: bool) -> &'static str {

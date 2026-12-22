@@ -138,7 +138,7 @@ fn run_helper(args: &[OsString]) -> Result<(), String> {
     }
     let catalog = embedded().map_err(|_| "katalóg je chybný")?;
     let records = ComputerRecords::default();
-    serve(&mut pipe, &mut ThisComputer, &catalog, &records).map_err(text)
+    serve(&mut pipe, &mut ThisComputer, &catalog.settings, &records).map_err(text)
 }
 
 /// Program bez práv správcu. Kým žije, súbor programu sa nedá vymeniť.

@@ -36,7 +36,7 @@ fn run() -> Result<ExitCode, String> {
         format!("Katalóg je chybný:\n{}", lines.join("\n"))
     })?;
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut session = window.session(&catalog);
+    let mut session = window.session(&catalog.settings);
     let ok = zora_cli::run(&args, &mut session, &mut std::io::stdout())?;
     Ok(if ok {
         ExitCode::SUCCESS

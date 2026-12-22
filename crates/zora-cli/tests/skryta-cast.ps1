@@ -504,7 +504,7 @@ if ($Cli) {
         Stredna $text
         Obsahuje $text 'zmenené a overené'
         Obsahuje $text 'pod iným kontom'
-        Obsahuje $text '0 → nenastavené'
+        Obsahuje $text 'Pomoc na diaľku: zakázaná → rozhoduje Windows'
         Over ((tzutil /g) -eq 'Central Europe Standard Time') "stav je $(Stav): $text"
         $text = AkoBezny "& $program\zora-cli.exe vrat --naozaj"
         Over ((Stav) -eq $povodne) "stav je $(Stav): $text"

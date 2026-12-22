@@ -102,14 +102,19 @@ fn start_helper(system: &Registry, folder: &Path) -> Box<dyn Link> {
     thread::spawn(move || {
         let mut link = Wire(other_reader, other_writer);
         let records = Folder::new(folder);
-        serve(&mut link, &mut system, &embedded().unwrap(), &records)
+        serve(
+            &mut link,
+            &mut system,
+            &embedded().unwrap().settings,
+            &records,
+        )
     });
     Box::new(Wire(reader, writer))
 }
 
 fn run(system: &Registry, folder: &Path, args: &[&str]) -> Result<(bool, String), String> {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
-    let catalog = embedded().unwrap();
+    let catalog = embedded().unwrap().settings;
     let mut session = Session {
         catalog: &catalog,
         system: Box::new(system.clone()),
@@ -130,7 +135,7 @@ fn nothing_changes_without_the_switch() {
         let (ok, text) = run(&system, &folder, args).unwrap();
         assert!(ok);
         assert!(
-            text.contains("BackgroundModeEnabled: nenastavené → 0"),
+            text.contains("Edge na pozadí: rozhoduje nastavenie Edge → vypnuté"),
             "{text}"
         );
     }
@@ -154,7 +159,7 @@ fn change_is_recorded_and_can_be_undone() {
     let writes = system.writes();
     let (_, text) = run(&system, &folder, &["vrat"]).unwrap();
     assert!(
-        text.contains("StartupBoostEnabled: 0 → nenastavené"),
+        text.contains("spúšťanie Edge vopred: vypnuté → rozhoduje nastavenie Edge"),
         "{text}"
     );
     assert_eq!(system.writes(), writes);

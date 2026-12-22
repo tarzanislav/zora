@@ -5,18 +5,21 @@ use std::collections::HashSet;
 use zora_core::catalog::{self, Problem, embedded, load};
 
 const TIME_ZONE: &str = r#"{ "time-zone": { "id": "Central Europe Standard Time" } }"#;
-const ACCOUNT_REGISTRY: &str = r#"{ "registry": { "hive": "HKCU",
+const ACCOUNT_REGISTRY: &str = r#"{ "registry": { "label": "vzor", "unset": "nič",
+    "states": [{ "data": { "dword": 1 }, "text": "áno" }], "hive": "HKCU",
     "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Priklad",
     "value": "Vzor", "data": { "dword": 1 } } }"#;
 
 const EFFECT: &str = r#"{ "system-parameter": { "effect": "menu-fade", "enabled": false } }"#;
 const EXTENSIONS: &str = r#"{ "explorer": { "option": "show-file-extensions", "enabled": true } }"#;
 
+const GROUPS: &str = r#"[{ "id": "vymyslena", "name": "Vymyslená" }]"#;
+
 /// Správne vymyslené nastavenie; skúšky v ňom menia vždy iba jednu vec.
 fn setting(id: &str, scope: &str, operation: &str) -> String {
     format!(
         r#"{{
-        "id": "{id}", "name": "Vymyslené", "description": "Iba na skúšku.",
+        "id": "{id}", "group": "vymyslena", "recommended": true, "name": "Vymyslené", "description": "Iba na skúšku.",
         "side_effect": "Žiadny.", "restart": "none", "scope": "{scope}",
         "editions": ["pro", "education"], "min_build": 22631,
         "sources": ["https://learn.microsoft.com/en-us/windows/priklad"],
@@ -26,7 +29,8 @@ fn setting(id: &str, scope: &str, operation: &str) -> String {
 }
 
 fn file(settings: &[String]) -> String {
-    format!(r#"{{ "format": 1, "settings": [{}] }}"#, settings.join(","))
+    let settings = settings.join(",");
+    format!(r#"{{ "format": 1, "groups": {GROUPS}, "settings": [{settings}] }}"#)
 }
 
 fn problems(text: &str) -> Vec<Problem> {
@@ -52,7 +56,8 @@ fn registry(kind: &str, hive: &str, key: &str) -> String {
     let key = key.replace('\\', r"\\");
     format!(
         r#"{{ "{kind}": {{ "hive": "{hive}", "key": "{key}", "value": "Vzor",
-            "data": {{ "dword": 0 }} }} }}"#
+            "data": {{ "dword": 0 }}, "label": "vzor", "unset": "nič",
+            "states": [{{ "data": {{ "dword": 0 }}, "text": "nie" }}] }} }}"#
     )
 }
 
@@ -62,13 +67,11 @@ fn one(scope: &str, operation: &str) -> String {
 
 #[test]
 fn embedded_catalog_is_valid() {
-    let settings = embedded().expect("zabudovaný katalóg");
+    let settings = embedded().expect("zabudovaný katalóg").settings;
     let ids: Vec<_> = settings.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         ids,
         [
-            "konto.pripony-suborov",
-            "konto.bez-animacii",
             "pocitac.casove-pasmo",
             "pocitac.obrazovka-spanok",
             "pocitac.veko-tlacidlo",
@@ -76,14 +79,112 @@ fn embedded_catalog_is_valid() {
             "pocitac.automaticke-prehravanie",
             "pocitac.pomoc-na-dialku",
             "pocitac.vzdialeny-register",
+            "konto.pripony-suborov",
+            "konto.bez-animacii",
         ]
     );
+}
+
+/// Podľa zadania sú všetky dnešné voľby po spustení zaškrtnuté.
+#[test]
+fn embedded_settings_are_grouped_and_recommended() {
+    let catalog = embedded().unwrap();
+    let count = |id: &str| catalog.settings.iter().filter(|s| s.group == id).count();
+    let groups: Vec<_> = catalog.groups.iter().map(|g| &*g.name).collect();
+    assert_eq!(
+        groups,
+        ["Počítač", "Napájanie", "Plocha a Prieskumník", "Edge"]
+    );
+    let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
+    assert_eq!(counts, [4, 2, 2, 1]);
+    assert!(catalog.settings.iter().all(|s| s.recommended));
+}
+
+#[test]
+fn groups_are_checked_across_files() {
+    rejected_after(r#""recommended": true,"#, "", "recommended");
+    let more = GROUPS.replace(']', r#", { "id": "ina", "name": "Iná" }]"#);
+    rejected_after(GROUPS, &more, "je prázdna");
+    rejected_after(GROUPS, "[]", "neexistuje");
+    rejected_after(r#""name": "Vymyslená""#, r#""name": """#, "názov skupiny");
+    let twice = GROUPS.replace(']', r#", { "id": "vymyslena", "name": "Iná" }]"#);
+    rejected_after(GROUPS, &twice, "dvakrát");
+
+    // skupina z jedného súboru platí aj v druhom
+    let first = one("computer", TIME_ZONE);
+    let second = first
+        .replace(GROUPS, "[]")
+        .replace("skuska.prva", "skuska.druha");
+    let both = load([("a.json", first.as_str()), ("b.json", second.as_str())]).unwrap();
+    assert_eq!((both.groups.len(), both.settings.len()), (1, 2));
+}
+
+/// Človek má vidieť slová, nie technický názov a číslo.
+#[test]
+fn registry_and_service_need_words_for_people() {
+    let policy = registry("policy", "HKLM", r"SOFTWARE\Policies\Microsoft\Priklad");
+    let service =
+        r#"{ "service": { "label": "vzor", "name": "Vzor", "start": "disabled", "stop": true } }"#;
+    let wrong = |operation: &str, from: &str, to: &str, expected: &str| {
+        assert!(operation.contains(from), "v príklade chýba {from}");
+        rejected(&one("computer", &operation.replacen(from, to, 1)), expected);
+    };
+    assert!(load([("skuska.json", one("computer", &policy).as_str())]).is_ok());
+    wrong(&policy, r#""label": "vzor", "#, "", "missing field `label`");
+    wrong(service, r#""label": "vzor", "#, "", "missing field `label`");
+    wrong(
+        &policy,
+        r#""label": "vzor""#,
+        r#""label": """#,
+        "názov pre človeka",
+    );
+    wrong(
+        service,
+        r#""label": "vzor""#,
+        r#""label": """#,
+        "názov služby pre človeka",
+    );
+    wrong(&policy, r#""unset": "nič","#, "", "missing field `unset`");
+    wrong(
+        &policy,
+        r#""unset": "nič""#,
+        r#""unset": " ""#,
+        "chýbajúcej hodnoty",
+    );
+
+    let word = r#"{ "data": { "dword": 0 }, "text": "nie" }"#;
+    let other = r#"{ "data": { "dword": 1 }, "text": "áno" }"#;
+    wrong(&policy, word, other, "údaja, ktorý sa zapisuje");
+    wrong(&policy, word, "", "údaja, ktorý sa zapisuje");
+    wrong(&policy, r#""text": "nie""#, r#""text": """#, "význam údaja");
+    wrong(
+        &policy,
+        r#""text": "nie""#,
+        r#""text": "nič""#,
+        "rovnaký význam",
+    );
+    for (more, expected) in [
+        (
+            r#"{ "data": { "dword": 0 }, "text": "áno" }"#,
+            "rovnaký význam",
+        ),
+        (
+            r#"{ "data": { "dword": 1 }, "text": "nie" }"#,
+            "rovnaký význam",
+        ),
+        (
+            r#"{ "data": { "string": "1" }, "text": "áno" }"#,
+            "iného typu",
+        ),
+    ] {
+        wrong(&policy, word, &format!("{word}, {more}"), expected);
+    }
 }
 
 /// Dve voľby s tým istým miestom by sa pri spoločnom výbere navzájom prepisovali.
 #[test]
 fn embedded_settings_do_not_share_a_place() {
-    let settings = embedded().unwrap();
+    let settings = embedded().unwrap().settings;
     let places: Vec<String> = settings
         .iter()
         .flat_map(|s| &s.operations)
@@ -103,7 +204,7 @@ fn every_operation_kind_is_accepted() {
             r"SYSTEM\CurrentControlSet\Control\Priklad",
         ),
         registry("policy", "HKLM", r"SOFTWARE\Policies\Microsoft\Priklad"),
-        r#"{ "service": { "name": "VymyslenaSluzba", "start": "disabled", "stop": true } }"#
+        r#"{ "service": { "label": "vzor", "name": "VymyslenaSluzba", "start": "disabled", "stop": true } }"#
             .to_owned(),
         r#"{ "power": { "subgroup": "00000000-0000-0000-0000-000000000001",
             "setting": "00000000-0000-0000-0000-00000000000a", "ac": 0, "dc": null } }"#
@@ -119,7 +220,13 @@ fn every_operation_kind_is_accepted() {
         settings.push(setting(&format!("skuska.konto-{i}"), "account", operation));
     }
     let text = file(&settings);
-    assert_eq!(load([("skuska.json", text.as_str())]).unwrap().len(), 9);
+    assert_eq!(
+        load([("skuska.json", text.as_str())])
+            .unwrap()
+            .settings
+            .len(),
+        9
+    );
 }
 
 #[test]
@@ -175,7 +282,8 @@ fn unknown_format_is_an_error() {
 #[test]
 fn duplicate_id_is_an_error_even_across_files() {
     let text = one("computer", TIME_ZONE);
-    let found = load([("a.json", text.as_str()), ("b.json", text.as_str())]).unwrap_err();
+    let second = text.replace(GROUPS, "[]");
+    let found = load([("a.json", text.as_str()), ("b.json", second.as_str())]).unwrap_err();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].file, "b.json");
     assert!(found[0].message.contains("a.json"));
@@ -246,7 +354,7 @@ fn two_operations_on_the_same_place_are_rejected() {
 
 #[test]
 fn service_is_stopped_only_together_with_disabling() {
-    let service = r#"{ "service": { "name": "Vymyslena", "start": "manual", "stop": true } }"#;
+    let service = r#"{ "service": { "label": "vzor", "name": "Vymyslena", "start": "manual", "stop": true } }"#;
     rejected(&one("computer", service), "zároveň zakáže");
 }
 
@@ -289,7 +397,7 @@ fn account_never_writes_to_hklm_and_computer_never_to_hkcu() {
 fn operations_keep_to_their_scope() {
     for operation in [
         TIME_ZONE,
-        r#"{ "service": { "name": "Vymyslena", "start": "manual", "stop": false } }"#,
+        r#"{ "service": { "label": "vzor", "name": "Vymyslena", "start": "manual", "stop": false } }"#,
         r#"{ "special": "computer-name" }"#,
     ] {
         rejected(&one("account", operation), "iba pre počítač");
@@ -374,7 +482,7 @@ fn webview2_is_protected() {
     }
     for service in ["edgeupdate", "edgeupdatem"] {
         let operation = format!(
-            r#"{{ "service": {{ "name": "{service}", "start": "disabled", "stop": true }} }}"#
+            r#"{{ "service": {{ "label": "vzor", "name": "{service}", "start": "disabled", "stop": true }} }}"#
         );
         rejected(&one("computer", &operation), "WebView2");
     }
@@ -395,7 +503,8 @@ fn power_needs_guids_and_a_value() {
 
 #[test]
 fn bad_service_and_time_zone_names_are_rejected() {
-    let service = r#"{ "service": { "name": "a b", "start": "manual", "stop": false } }"#;
+    let service =
+        r#"{ "service": { "label": "vzor", "name": "a b", "start": "manual", "stop": false } }"#;
     rejected(&one("computer", service), "názov služby");
     let zone = r#"{ "time-zone": { "id": "x & y" } }"#;
     rejected(&one("computer", zone), "časového pásma");
@@ -411,6 +520,9 @@ fn all_problems_are_reported_at_once() {
 
 #[test]
 fn empty_catalog_file_is_an_error() {
-    rejected(r#"{ "format": 1, "settings": [] }"#, "žiadne nastavenie");
+    rejected(
+        r#"{ "format": 1, "groups": [], "settings": [] }"#,
+        "žiadne nastavenie",
+    );
     assert_eq!(catalog::FORMAT, 1);
 }

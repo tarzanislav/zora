@@ -161,7 +161,8 @@ fn irreversible_setting_and_foreign_scope_are_rejected() {
 fn overlong_or_broken_text_is_neither_recorded_nor_restored() {
     let setting = crate::invented(
         r#"{ "registry": { "hive": "HKLM", "key": "SYSTEM\\CurrentControlSet\\Control\\Priklad",
-            "value": "Vzor", "data": { "string": "nové" } } }"#,
+            "value": "Vzor", "data": { "string": "nové" }, "label": "vzor", "unset": "nič",
+            "states": [{ "data": { "string": "nové" }, "text": "po novom" }] } }"#,
     );
     let place = &places(&setting)[0];
     let text = |t: &str| State::Registry(Some(RegistryData::String(t.to_owned())));

@@ -19,7 +19,7 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
             .iter()
             .map(|(name, text)| (name.as_str(), text.as_str())),
     ) {
-        Ok(settings) => count = settings.len(),
+        Ok(catalog) => count = catalog.settings.len(),
         Err(problems) => findings.extend(problems.into_iter().map(|problem| {
             // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
             let line = problem.line.or_else(|| {

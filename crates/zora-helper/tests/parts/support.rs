@@ -20,7 +20,7 @@ pub const PLAY: &str = "pocitac.automaticke-prehravanie";
 pub const EXTENSIONS: &str = "konto.pripony-suborov";
 
 pub fn catalog() -> Vec<Setting> {
-    embedded().unwrap()
+    embedded().unwrap().settings
 }
 
 /// Počítač, ktorý pozná register a voľby Prieskumníka. Kópie zdieľajú ten istý stav, rovnako ako

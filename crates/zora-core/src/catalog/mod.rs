@@ -8,9 +8,10 @@ mod model;
 mod validate;
 
 pub use model::{
-    CatalogFile, Edition, ExplorerOperation, ExplorerOption, Hive, Operation, PowerOperation,
-    RegistryData, RegistryOperation, Restart, Scope, ServiceOperation, ServiceStart, Setting,
-    SpecialOperation, SystemParameterOperation, TimeZoneOperation, VisualEffect,
+    Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group, Hive, Operation,
+    PowerOperation, RegistryData, RegistryOperation, RegistryWord, Restart, Scope,
+    ServiceOperation, ServiceStart, Setting, SpecialOperation, SystemParameterOperation,
+    TimeZoneOperation, VisualEffect,
 };
 pub use validate::{Problem, validate};
 pub(crate) use validate::{is_guid, is_time_zone_id};
@@ -20,15 +21,15 @@ pub const FORMAT: u32 = 1;
 
 /// Súbory katalógu zabudované do programu: cesta v repozitári a obsah.
 ///
-/// Zoznam je zámerne ručný. `cargo xtask catalog` stráži, že zodpovedá priečinku `catalog/`.
+/// Zoznam je zámerne ručný a určuje aj poradie, v akom sa skupiny a nastavenia ukážu. `cargo xtask catalog` stráži, že zodpovedá priečinku `catalog/`.
 pub const EMBEDDED: &[(&str, &str)] = &[
-    (
-        "catalog/konto.json",
-        include_str!("../../../../catalog/konto.json"),
-    ),
     (
         "catalog/pocitac.json",
         include_str!("../../../../catalog/pocitac.json"),
+    ),
+    (
+        "catalog/konto.json",
+        include_str!("../../../../catalog/konto.json"),
     ),
 ];
 
@@ -55,7 +56,7 @@ pub fn parse(file: &str, text: &str) -> Result<CatalogFile, Problem> {
 /// všetky nájdené chyby – čiastočne správny katalóg sa nikdy nepoužije.
 pub fn load<'a>(
     files: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Result<Vec<Setting>, Vec<Problem>> {
+) -> Result<Catalog, Vec<Problem>> {
     let mut parsed = Vec::new();
     let mut problems = Vec::new();
     for (file, text) in files {
@@ -66,13 +67,18 @@ pub fn load<'a>(
     }
     problems.extend(validate(&parsed));
     if problems.is_empty() {
-        Ok(parsed.into_iter().flat_map(|(_, c)| c.settings).collect())
+        let mut catalog = Catalog::default();
+        for (_, file) in parsed {
+            catalog.groups.extend(file.groups);
+            catalog.settings.extend(file.settings);
+        }
+        Ok(catalog)
     } else {
         Err(problems)
     }
 }
 
 /// Katalóg zabudovaný v tomto programe.
-pub fn embedded() -> Result<Vec<Setting>, Vec<Problem>> {
+pub fn embedded() -> Result<Catalog, Vec<Problem>> {
     load(EMBEDDED.iter().copied())
 }
