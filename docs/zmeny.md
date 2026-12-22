@@ -13,7 +13,8 @@
 - Skúšky, ktoré na jednorazovom stroji celý katalóg naozaj nastavia, overia nástrojmi Windows a vrátia.
 - Skrytá časť s právami správcu: ten istý súbor spustený cez UAC, bez okna. Prijíma iba označenia volieb počítača zo zabudovaného katalógu, po jednej žiadosti skončí.
 - Voľby sa rozdelia: konto zmení okno, počítač skrytá časť. Potvrdenie UAC je najviac jedno na beh, a keď niet čo meniť, žiadne. Spustenie ako správca voľby konta vynechá a vysvetlí prečo.
-- Záznamy počítača sú v `C:\ProgramData\Zora`, kam zapisujú iba správcovia, záznamy konta v jeho vlastnom priečinku. Príkaz `vrat` vráti posledný beh, súbor sa už neuvádza.
+- Záznamy počítača sú v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia, záznamy konta v jeho vlastnom priečinku. Príkaz `vrat` vráti posledný beh, súbor sa už neuvádza.
+- `Zora.exe` spustený ako správca okno neotvorí a systémovým okienkom vysvetlí prečo. Rovnako ukáže aj chybu pri štarte.
 - `Zora.exe` pri štarte načíta iba knižnice, ktoré Windows vždy berie zo systému, a stráži to `verify-exe`. Doterajšia ochrana prepustila podstrčenú knižnicu, ktorú si pýtala až systémová knižnica.
 - Ochrana pred výmenou súboru počas behu, upozornenie na priečinok, do ktorého môžu zapisovať iné kontá. Model hrozieb je v `docs/bezpecnost.md`.
 - Vlastné kontroly: súkromie, katalóg a ochrany hotového `Zora.exe`.

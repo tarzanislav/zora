@@ -294,7 +294,7 @@ function IbaSystemove([string] $subor) {
 }
 
 $vsetky = 'casove-pasmo', 'obrazovka-spanok', 'veko-tlacidlo', 'edge-na-pozadi', 'automaticke-prehravanie', 'pomoc-na-dialku', 'vzdialeny-register'
-$vsetky = "{`"set`":[$(($vsetky | ForEach-Object { "`"pocitac.$_`"" }) -join ',')]}"
+$vsetky = '{"set":[' + (($vsetky | ForEach-Object { '"pocitac.' + $_ + '"' }) -join ',') + ']}'
 
 # ---- Zora.exe ----
 
@@ -347,10 +347,12 @@ if ($Zora) {
         $druh = @{ AMD64 = 'x64'; ARM64 = 'arm64' }[$env:PROCESSOR_ARCHITECTURE]
         New-Item -ItemType Directory "$prehliadac\EBWebView\$druh" | Out-Null
         Copy-Item "$praca\podstrcena.dll" "$prehliadac\EBWebView\$druh\EmbeddedBrowserWebView.dll"
+        New-Item -ItemType Directory "$praca\cista" | Out-Null
+        Copy-Item $Zora "$praca\cista\Zora.exe"
         SPremennymi @{ WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = $prehliadac } {
             param($nastav)
             foreach ($ako in '', '-Verb RunAs') {
-                $text = AkoKonto (Prihlaseny) "whoami /groups; $nastav; Start-Process '$okno\Zora.exe' $ako; Start-Sleep 10"
+                $text = AkoKonto (Prihlaseny) "whoami /groups; $nastav; Start-Process '$praca\cista\Zora.exe' $ako; Start-Sleep 10"
                 Over ($text -match 'S-1-16-8192') 'okno nebeží so strednou úrovňou'
                 $proces = Get-Process Zora
                 $prehliadace = $proces.Modules.FileName -like '*\EmbeddedBrowserWebView.dll'
