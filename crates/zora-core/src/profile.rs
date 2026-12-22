@@ -1,0 +1,314 @@
+//! Profil: výber uložený do súboru, aby sa dal použiť znova alebo na inom počítači.
+//!
+//! Súbor mohol napísať ktokoľvek, preto sa mu neverí. Smie v ňom byť iba to, čo by človek vedel
+//! vybrať v okne, a texty prejdú tými istými pravidlami. Miesto na heslo formát nemá a súbor,
+//! v ktorom heslo je, sa odmietne.
+//!
+//! Ako formát rozšíriť: novej voľbe môžu patriť aj iné polia než `text`, pridajú sa do [`Entry`].
+//! Staršia ZORA takú voľbu nepozná, celú ju vynechá a povie to; verzia formátu sa nemení. Zmeniť ju
+//! treba, iba keď pribudne pole inde alebo sa zmení význam toho, čo staršia ZORA pozná.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::io::Read;
+
+use serde::de::{Error, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
+use serde_json::error::Category;
+
+use crate::catalog::{Setting, is_valid_id};
+use crate::choice::Choice;
+
+/// Podporovaná verzia formátu.
+const FORMAT: u64 = 1;
+
+/// Najväčší súbor. Profil s celým katalógom má niekoľko KB.
+const MAX_FILE: usize = 64 * 1024;
+
+/// Najdlhšie označenie voľby, aj neznámej.
+const MAX_ID: usize = 64;
+
+/// Najdlhší názov profilu.
+const MAX_NAME: usize = 40;
+
+/// Uložený výber.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Profile {
+    /// Vzhľad okna. Či ho táto verzia má, zistí okno.
+    pub look: Option<String>,
+    /// Deň alebo noc; `None` znamená podľa Windows.
+    pub theme: Option<Theme>,
+    /// Vybrané voľby. Čo tu nie je, to vybrané nie je.
+    pub choices: Vec<Choice>,
+}
+
+/// Svetlé alebo tmavé okno.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Theme {
+    /// Svetlé.
+    #[serde(rename = "den")]
+    Day,
+    /// Tmavé.
+    #[serde(rename = "noc")]
+    Night,
+}
+
+/// Prečítaný profil.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Loaded {
+    /// Overený výber.
+    pub profile: Profile,
+    /// Označenia volieb, ktoré táto verzia nepozná, preto v `profile` nie sú.
+    pub unknown: Vec<String>,
+}
+
+/// Celý súbor. Názvy polí sú slovenské, lebo ich číta človek.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Content {
+    format: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    vzhlad: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rezim: Option<Theme>,
+    volby: Vec<Entry>,
+}
+
+/// Jedna voľba v súbore.
+#[derive(Serialize)]
+struct Entry {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    /// Či má aj polia, ktoré táto verzia nepozná. Prípustné sú iba pri voľbe, ktorú tiež nepozná.
+    #[serde(skip)]
+    foreign: bool,
+}
+
+impl<'de> Deserialize<'de> for Entry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let Fields(mut fields) = Fields::deserialize(deserializer)?;
+        let mut text = |name: &str| match fields.remove(name) {
+            None => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text)),
+            Some(_) => Err(D::Error::custom("")),
+        };
+        let id = text("id")?.filter(|id| id.len() <= MAX_ID && is_valid_id(id));
+        Ok(Self {
+            id: id.ok_or_else(|| D::Error::custom(""))?,
+            text: text("text")?,
+            foreign: !fields.is_empty(),
+        })
+    }
+}
+
+/// Polia, z ktorých sa žiadne neopakuje; `serde_json` by si inak potichu nechal posledné.
+struct Fields(BTreeMap<String, Value>);
+
+impl<'de> Deserialize<'de> for Fields {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Unique;
+        impl<'de> Visitor<'de> for Unique {
+            type Value = Fields;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("voľba")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Fields, A::Error> {
+                let mut fields = BTreeMap::new();
+                while let Some((name, value)) = map.next_entry()? {
+                    if fields.insert(name, value).is_some() {
+                        return Err(A::Error::custom(""));
+                    }
+                }
+                Ok(Fields(fields))
+            }
+        }
+        deserializer.deserialize_map(Unique)
+    }
+}
+
+impl Profile {
+    /// Prečíta profil. Stačí jedna chyba a odmietne sa celý; chyba je veta pre človeka a z obsahu
+    /// súboru nič neprezradí.
+    pub fn read(file: impl Read, catalog: &[Setting]) -> Result<Loaded, String> {
+        let mut bytes = Vec::new();
+        let read = file.take(MAX_FILE as u64 + 1).read_to_end(&mut bytes);
+        read.map_err(|error| format!("Súbor sa nedá prečítať: {error}"))?;
+        if bytes.len() > MAX_FILE {
+            return Err("Súbor je na profil priveľký.".to_owned());
+        }
+        let text = str::from_utf8(&bytes)
+            .map_err(|_| "Súbor nie je v kódovaní UTF-8, ulož ho v ňom znova.".to_owned())?;
+        // Poznámkový blok vie na začiatok pridať značku kódovania.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+        if text.trim().is_empty() {
+            return Err("Súbor je prázdny.".to_owned());
+        }
+
+        let value: Value = serde_json::from_str(text).map_err(|error| explain(&error))?;
+        if has_password(&value) {
+            return Err(
+                "V súbore je pole na heslo. ZORA heslá do profilu neukladá ani ich z neho \
+                 nečíta. Heslo zo súboru zmaž, a ak súbor mohol vidieť niekto iný, aj zmeň."
+                    .to_owned(),
+            );
+        }
+        match value.get("format").and_then(Value::as_u64) {
+            Some(FORMAT) => {}
+            Some(newer) if newer > FORMAT => {
+                return Err("Profil je z novšej ZORY a táto mu nerozumie.".to_owned());
+            }
+            _ => return Err("Súbor nie je profil ZORY.".to_owned()),
+        }
+        let content: Content = serde_json::from_str(text).map_err(|error| explain(&error))?;
+        Self::check(content, catalog)
+    }
+
+    fn check(content: Content, catalog: &[Setting]) -> Result<Loaded, String> {
+        let look = content.vzhlad;
+        if look.as_ref().is_some_and(|look| !is_look(look)) {
+            return Err("Názov vzhľadu v profile je neplatný.".to_owned());
+        }
+        let mut choices: Vec<Choice> = Vec::new();
+        let mut unknown = Vec::new();
+        for Entry { id, text, foreign } in content.volby {
+            if unknown.contains(&id) || choices.iter().any(|other| other.id == id) {
+                return Err(format!("Voľba {id} je v profile dvakrát."));
+            }
+            let Some(setting) = catalog.iter().find(|setting| setting.id == id) else {
+                unknown.push(id);
+                continue;
+            };
+            if foreign {
+                return Err(format!(
+                    "Voľba {id} má v profile pole, ktoré k nej nepatrí."
+                ));
+            }
+            let filled = setting.filled(text.as_deref());
+            filled.map_err(|problem| format!("{}: {problem}", setting.name))?;
+            choices.push(Choice { id, text });
+        }
+        let profile = Self {
+            look,
+            theme: content.rezim,
+            choices,
+        };
+        Ok(Loaded { profile, unknown })
+    }
+
+    /// Súbor s profilom ako odsadený JSON. Čo by [`Self::read`] neprečítal späť, to sa nezapíše.
+    pub fn to_json(&self, catalog: &[Setting]) -> Result<String, String> {
+        let entries = self.choices.iter().cloned();
+        let content = Content {
+            format: FORMAT,
+            vzhlad: self.look.clone(),
+            rezim: self.theme,
+            volby: entries
+                .map(|Choice { id, text }| Entry {
+                    id,
+                    text,
+                    foreign: false,
+                })
+                .collect(),
+        };
+        let text = serde_json::to_string_pretty(&content);
+        let text = text.map_err(|error| error.to_string())? + "\n";
+        let back = Self::read(text.as_bytes(), catalog)?;
+        if back.profile != *self {
+            return Err("Vo výbere je voľba, ktorú ZORA nepozná.".to_owned());
+        }
+        Ok(text)
+    }
+}
+
+impl Loaded {
+    /// Veta o vynechaných voľbách, ak nejaké sú.
+    pub fn left_out(&self) -> Option<String> {
+        let few: Vec<&str> = self.unknown.iter().take(5).map(String::as_str).collect();
+        let more = self.unknown.len() - few.len();
+        let more = if more > 0 {
+            format!(" a ďalšie ({more})")
+        } else {
+            String::new()
+        };
+        (!few.is_empty()).then(|| {
+            format!(
+                "Táto verzia ZORY nepozná voľby {}{more}, preto sa vynechajú.",
+                few.join(", ")
+            )
+        })
+    }
+}
+
+/// Overí názov profilu. Je to názov súboru bez prípony, takže cesta sa z neho poskladať nesmie.
+pub fn check_name(name: &str) -> Result<(), String> {
+    let length = name.chars().count();
+    // Iba latinka: podobné písmeno z inej abecedy by vyzeralo ako iný, už známy profil.
+    let allowed =
+        |c: char| c.is_ascii_digit() || " -_".contains(c) || (c.is_alphabetic() && c < '\u{250}');
+    let device = |name: &str| {
+        let name = name.to_ascii_uppercase();
+        let numbered = |device| {
+            let number = name.strip_prefix(device).map(str::as_bytes);
+            matches!(number, Some([b'0'..=b'9']))
+        };
+        ["CON", "PRN", "AUX", "NUL"].contains(&name.as_str()) || numbered("COM") || numbered("LPT")
+    };
+    let problem = if name.is_empty() {
+        "Napíš názov profilu."
+    } else if !name.chars().all(allowed) {
+        "V názve profilu môžu byť iba písmená, číslice, medzera, pomlčka a podčiarkovník."
+    } else if length > MAX_NAME {
+        return Err(format!(
+            "Názov profilu môže mať najviac {MAX_NAME} znakov, tento má {length}."
+        ));
+    } else if name.trim() != name {
+        "Medzera nemôže byť na začiatku ani na konci."
+    } else if device(name) {
+        "Tento názov si vyhradil Windows, vyber iný."
+    } else {
+        return Ok(());
+    };
+    Err(problem.to_owned())
+}
+
+/// Tvar názvu vzhľadu. Zoznam vzhľadov má iba okno.
+fn is_look(text: &str) -> bool {
+    (1..=20).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+}
+
+/// Či je v súbore kdekoľvek pole, ktorého názov hovorí o hesle.
+fn has_password(value: &Value) -> bool {
+    let named = |name: &String| {
+        let name: String = name.chars().filter(|c| c.is_alphanumeric()).collect();
+        let name = name.to_lowercase();
+        ["hesl", "hesiel", "passw", "passphrase", "pwd"]
+            .iter()
+            .any(|part| name.contains(part))
+            || ["pass", "pin", "secret"].contains(&name.as_str())
+    };
+    match value {
+        Value::Object(fields) => fields
+            .iter()
+            .any(|(name, value)| named(name) || has_password(value)),
+        Value::Array(values) => values.iter().any(has_password),
+        _ => false,
+    }
+}
+
+/// Chyba v súbore slovami. Text z `serde_json` je po anglicky a cituje obsah.
+fn explain(error: &serde_json::Error) -> String {
+    let line = error.line();
+    if error.classify() == Category::Data {
+        format!(
+            "Na riadku {line} alebo tesne nad ním niečo chýba, opakuje sa, má zlú hodnotu alebo do \
+             profilu nepatrí."
+        )
+    } else {
+        let column = error.column();
+        format!("Súbor nie je platný JSON, chyba je na riadku {line} pri znaku {column}.")
+    }
+}

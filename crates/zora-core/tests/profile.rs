@@ -1,0 +1,315 @@
+//! Profil: tam a späť, a všetko, čo v cudzom súbore môže byť zle.
+
+use zora_core::catalog::{Setting, embedded};
+use zora_core::choice::Choice;
+use zora_core::profile::{Loaded, Profile, Theme, check_name};
+
+const EXAMPLE: &str = include_str!("../../../Zora.priklad.json");
+
+fn catalog() -> Vec<Setting> {
+    embedded().unwrap().settings
+}
+
+fn read(text: &str) -> Result<Loaded, String> {
+    Profile::read(text.as_bytes(), &catalog())
+}
+
+/// Profil s jedinou voľbou alebo iným obsahom zoznamu.
+fn with(entries: &str) -> Result<Loaded, String> {
+    read(&format!(r#"{{"format":1,"volby":[{entries}]}}"#))
+}
+
+/// Celý katalóg s vyplnenými textami.
+fn everything() -> Profile {
+    let choices = catalog().into_iter().map(|setting| Choice {
+        text: setting.field().map(|field| field.example.clone()),
+        id: setting.id,
+    });
+    Profile {
+        look: Some("tiles".to_owned()),
+        theme: Some(Theme::Night),
+        choices: choices.collect(),
+    }
+}
+
+#[test]
+fn profile_survives_the_way_there_and_back() {
+    let catalog = catalog();
+    for profile in [everything(), Profile::default()] {
+        let text = profile.to_json(&catalog).unwrap();
+        let loaded = read(&text).unwrap();
+        assert_eq!((loaded.profile, loaded.unknown.len()), (profile, 0));
+        // Poznámkový blok pridá značku kódovania a konce riadkov Windows
+        let edited = format!("\u{feff}{}", text.replace('\n', "\r\n"));
+        assert!(read(&edited).is_ok());
+    }
+}
+
+#[test]
+fn file_is_readable_by_a_human() {
+    let small = Profile {
+        theme: Some(Theme::Day),
+        choices: vec![Choice {
+            id: "pocitac.nazov-disku".to_owned(),
+            text: Some("Žltý disk".to_owned()),
+        }],
+        ..Profile::default()
+    };
+    let expected = r#"{
+  "format": 1,
+  "rezim": "den",
+  "volby": [
+    {
+      "id": "pocitac.nazov-disku",
+      "text": "Žltý disk"
+    }
+  ]
+}
+"#;
+    assert_eq!(small.to_json(&catalog()).unwrap(), expected);
+}
+
+#[test]
+fn example_in_the_repository_is_exactly_what_zora_writes() {
+    let loaded = read(EXAMPLE).unwrap();
+    assert!(loaded.unknown.is_empty());
+    assert_eq!(loaded.profile.to_json(&catalog()).unwrap(), EXAMPLE);
+}
+
+#[test]
+fn unknown_setting_from_a_newer_version_is_left_out_and_told() {
+    let newer = r#"{"id":"konto.sietovy-disk","pismeno":"S","cesta":"\\\\server\\adresar","pripojit":true}"#;
+    let loaded = with(&format!(r#"{{"id":"konto.pripony-suborov"}},{newer}"#)).unwrap();
+    assert_eq!(loaded.unknown, ["konto.sietovy-disk"]);
+    assert_eq!(loaded.profile.choices.len(), 1);
+    // dvakrát byť nesmie ani neznáma
+    assert!(with(&format!("{newer},{newer}")).is_err());
+}
+
+#[test]
+fn password_is_never_accepted_nor_written() {
+    for field in [
+        "heslo",
+        "Heslo k disku",
+        "HESLA",
+        "password",
+        "Pass-Word",
+        "user_passwd",
+        "pwd",
+        "PIN",
+    ] {
+        let entry = format!(r#"{{"id":"konto.sietovy-disk","{field}":"tajne-7"}}"#);
+        let top = format!(r#"{{"format":2,"{field}":"tajne-7","volby":[]}}"#);
+        let deep =
+            format!(r#"{{"format":1,"volby":[{{"id":"a.b","x":[{{"{field}":"tajne-7"}}]}}]}}"#);
+        for result in [with(&entry), read(&top), read(&deep)] {
+            let problem = result.unwrap_err();
+            assert!(problem.contains("pole na heslo"), "{problem}");
+            assert!(!problem.contains("tajne-7"));
+        }
+    }
+    // názov poľa zapísaný inak je stále ten istý
+    let escaped = with(r#"{"id":"a.b","\u0068eslo":"x"}"#).unwrap_err();
+    assert!(escaped.contains("pole na heslo"));
+
+    let text = everything().to_json(&catalog()).unwrap().to_lowercase();
+    assert!(!text.contains("hesl") && !text.contains("passw"));
+}
+
+#[test]
+fn wrong_file_is_refused_with_a_reason() {
+    for (text, reason) in [
+        ("", "prázdny"),
+        (" \r\n", "prázdny"),
+        ("{", "platný JSON"),
+        ("nie som json", "platný JSON"),
+        ("[]", "nie je profil"),
+        ("7", "nie je profil"),
+        ("{}", "nie je profil"),
+        (r#"{"format":"1","volby":[]}"#, "nie je profil"),
+        (r#"{"format":0,"volby":[]}"#, "nie je profil"),
+        (r#"{"format":2,"nove":1}"#, "novšej ZORY"),
+        (r#"{"format":1}"#, "niečo chýba"),
+        (r#"{"format":1,"volby":[],"prikaz":"x"}"#, "nepatrí"),
+        (r#"{"format":1,"volby":[],"volby":[]}"#, "opakuje"),
+        (r#"{"format":1,"format":1,"volby":[]}"#, "opakuje"),
+        (r#"{"format":1,"volby":{}}"#, "zlú hodnotu"),
+        (r#"{"format":1,"volby":[],"rezim":"ráno"}"#, "zlú hodnotu"),
+        (r#"{"format":1,"volby":[],"vzhlad":"../x"}"#, "vzhľadu"),
+        (r#"{"format":1,"volby":[],"vzhlad":""}"#, "vzhľadu"),
+    ] {
+        let problem = read(text).unwrap_err();
+        assert!(problem.contains(reason), "{text}: {problem}");
+    }
+    let utf16: Vec<u8> = EXAMPLE.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let problem = Profile::read(&*utf16, &catalog()).unwrap_err();
+    assert!(problem.contains("JSON") || problem.contains("UTF-8"));
+}
+
+#[test]
+fn wrong_setting_refuses_the_whole_profile() {
+    let zone = r#"{"id":"pocitac.casove-pasmo"}"#;
+    for (entries, reason) in [
+        (format!("{zone},{zone}"), "dvakrát"),
+        (
+            r#"{"id":"pocitac.casove-pasmo","text":"UTC"}"#.to_owned(),
+            "nepatrí",
+        ),
+        (
+            r#"{"id":"pocitac.casove-pasmo","hodnota":1}"#.to_owned(),
+            "nepatrí",
+        ),
+        (r#"{"id":"pocitac.skupina"}"#.to_owned(), "Najprv napíš"),
+        (
+            r#"{"id":"pocitac.skupina","text":"MOJA SKUPINA"}"#.to_owned(),
+            "Medzera",
+        ),
+        (
+            r#"{"id":"pocitac.nazov","text":"PC-01 & del"}"#.to_owned(),
+            "Medzera",
+        ),
+        (
+            r#"{"id":"pocitac.skupina","text":7}"#.to_owned(),
+            "zlú hodnotu",
+        ),
+        (
+            r#"{"id":"pocitac.skupina","text":"A","text":"B"}"#.to_owned(),
+            "opakuje",
+        ),
+        (r#"{"id":"C:\\Windows\\x.exe"}"#.to_owned(), "zlú hodnotu"),
+        (
+            format!(r#"{{"id":"{}.x"}}"#, "a".repeat(100)),
+            "zlú hodnotu",
+        ),
+        (r#"{"text":"SKUPINA"}"#.to_owned(), "niečo chýba"),
+        (r#""pocitac.casove-pasmo""#.to_owned(), "zlú hodnotu"),
+    ] {
+        let problem = with(&entries).unwrap_err();
+        assert!(problem.contains(reason), "{entries}: {problem}");
+    }
+}
+
+#[test]
+fn huge_and_deep_files_are_refused() {
+    let zeros = std::io::repeat(b' ');
+    assert!(
+        Profile::read(zeros, &catalog())
+            .unwrap_err()
+            .contains("priveľký")
+    );
+    let deep = format!(r#"{{"format":1,"volby":{}"#, "[".repeat(50_000));
+    assert!(read(&deep).is_err());
+    let many: Vec<_> = (0..3000).map(|n| format!(r#"{{"id":"a.x{n}"}}"#)).collect();
+    assert_eq!(with(&many.join(",")).unwrap().unknown.len(), 3000);
+}
+
+#[test]
+fn only_a_choice_from_the_catalog_can_be_written() {
+    for (id, text) in [
+        ("vymyslena.volba", None),
+        ("pocitac.nazov", None),
+        ("pocitac.nazov", Some("PC 01")),
+        ("pocitac.casove-pasmo", Some("UTC")),
+    ] {
+        let profile = Profile {
+            choices: vec![Choice {
+                id: id.to_owned(),
+                text: text.map(ToOwned::to_owned),
+            }],
+            ..Profile::default()
+        };
+        assert!(profile.to_json(&catalog()).is_err(), "{id}");
+    }
+}
+
+/// Náhodne poškodený súbor nikdy nespadne, a čo prejde, je znova platný výber.
+#[test]
+fn damaged_files_never_break_anything() {
+    // vlastný generátor (xorshift), aby sa každý beh dal zopakovať
+    let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = move |end: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % end as u64) as usize
+    };
+    let catalog = catalog();
+    let whole = everything().to_json(&catalog).unwrap().into_bytes();
+    let mut passed = 0;
+    for round in 0..20_000 {
+        let bytes = if round % 4 == 0 {
+            (0..next(200)).map(|_| next(256) as u8).collect()
+        } else {
+            let mut bytes = if round % 2 == 0 {
+                EXAMPLE.as_bytes().to_vec()
+            } else {
+                whole.clone()
+            };
+            for _ in 0..=next(3) {
+                let place = next(bytes.len());
+                match next(4) {
+                    0 => bytes[place] = next(256) as u8,
+                    1 => bytes[place] ^= 1 << next(8),
+                    2 => bytes.truncate(place + 1),
+                    _ => drop(bytes.remove(place)),
+                }
+                bytes.push(b'\n');
+            }
+            bytes
+        };
+        if let Ok(loaded) = Profile::read(&*bytes, &catalog) {
+            assert!(loaded.profile.to_json(&catalog).is_ok());
+            passed += 1;
+        }
+    }
+    assert!(passed > 0, "skúška nemá čo overiť");
+}
+
+#[test]
+fn profile_name_is_never_a_path() {
+    for good in [
+        "Zora",
+        "Dielňa 2",
+        "a",
+        "Žltá_miestnosť-1",
+        "COM",
+        "COM10",
+        "nulka",
+        &"a".repeat(40),
+    ] {
+        assert_eq!(check_name(good), Ok(()), "{good}");
+    }
+    for bad in [
+        "",
+        " ",
+        " a",
+        "a ",
+        ".",
+        "..",
+        "a.json",
+        "../a",
+        r"..\a",
+        "a/b",
+        r"C:\a",
+        "C:a",
+        r"\\server\adresar",
+        "a\0",
+        "a\n",
+        "a\u{202e}b",
+        "a\u{301}",
+        "Zorа",
+        "a:b",
+        "a*",
+        "%TEMP%",
+        "$a",
+        "nul",
+        "CON",
+        "Aux",
+        "com1",
+        "LPT9",
+        "COM¹",
+        &"a".repeat(41),
+    ] {
+        assert!(check_name(bad).is_err(), "{bad:?}");
+    }
+}

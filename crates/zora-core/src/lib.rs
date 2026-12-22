@@ -11,6 +11,7 @@ pub mod choice;
 pub mod describe;
 pub mod names;
 pub mod plan;
+pub mod profile;
 pub mod record;
 pub mod revert;
 pub mod sounds;

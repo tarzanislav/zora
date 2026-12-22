@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -83,23 +83,15 @@ impl Record {
         serde_json::to_string_pretty(self)
             .map_err(|error| format!("záznam sa nedá zapísať: {error}"))
     }
+
     /// Uloží záznam na disk.
-    ///
-    /// Zapisuje sa do susedného súboru `.tmp`, ktorý až potom nahradí starý záznam. Keby počítač
-    /// uprostred spadol, na disku je buď celý starý, alebo celý nový záznam.
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let text = self.to_json()?;
         if text.len() as u64 > MAX_FILE {
             return Err("záznam je príliš veľký".to_owned());
         }
-        let mut temporary = OsString::from(path);
-        temporary.push(".tmp");
-        let temporary = Path::new(&temporary);
-        replace(path, temporary, &text).map_err(|error| {
-            // Zvyšok po neúspechu neprekáža, najbližšie uloženie ho odstráni.
-            let _ = fs::remove_file(temporary);
-            format!("záznam sa nedá uložiť do {}: {error}", path.display())
-        })
+        replace(path, &text)
+            .map_err(|error| format!("záznam sa nedá uložiť do {}: {error}", path.display()))
     }
 
     /// Prečíta záznam z otvoreného súboru. Priveľký odmietne skôr, než ho celý načíta.
@@ -115,17 +107,29 @@ impl Record {
     }
 }
 
-fn replace(path: &Path, temporary: &Path, text: &str) -> std::io::Result<()> {
-    // Zvyšok po páde programu sa zmaže a súbor vznikne vždy nový, takže sa nezapíše cez odkaz,
-    // ktorý by na jeho miesto niekto nastražil.
-    if let Err(error) = fs::remove_file(temporary)
-        && error.kind() != ErrorKind::NotFound
-    {
-        return Err(error);
-    }
-    let mut file = File::create_new(temporary)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(temporary, path)
+/// Zapíše text do susedného súboru `.tmp`, ktorý až potom nahradí starý súbor. Keby počítač uprostred
+/// spadol, na disku je buď celý starý, alebo celý nový. Odkaz na mieste súboru sa nahradí tiež, cez
+/// neho sa nezapíše.
+pub fn replace(path: &Path, text: &str) -> io::Result<()> {
+    let mut temporary = OsString::from(path);
+    temporary.push(".tmp");
+    let temporary = Path::new(&temporary);
+    let write = || {
+        // Zvyšok po páde programu sa zmaže a súbor vznikne vždy nový, takže sa nezapíše cez odkaz,
+        // ktorý by na jeho miesto niekto nastražil.
+        if let Err(error) = fs::remove_file(temporary)
+            && error.kind() != ErrorKind::NotFound
+        {
+            return Err(error);
+        }
+        let mut file = File::create_new(temporary)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(temporary, path)
+    };
+    write().inspect_err(|_| {
+        // Zvyšok po neúspechu neprekáža, najbližšie uloženie ho odstráni.
+        let _ = fs::remove_file(temporary);
+    })
 }
