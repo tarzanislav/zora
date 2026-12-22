@@ -457,6 +457,8 @@ fn progress_announces_start_and_end_of_every_step() {
     assert_eq!(seen, expected);
 
     // Pri vrátení sa ide odzadu, aj vnútri jednej voľby.
+    let mut system = Memory::new(vec![]);
+    let (_, record) = outcome(&mut system, find(&catalog, EDGE));
     let mut order = Vec::new();
     revert(&mut system, &catalog, &record, &mut |p| {
         assert_eq!((p.index, p.total), (order.len() / 2, 2));

@@ -1,7 +1,9 @@
 //! Skúšky plánu, vykonania a vrátenia na napodobnenom počítači.
 
+mod describe;
 mod every_setting;
 mod failures;
+mod files;
 mod memory;
 mod records;
 

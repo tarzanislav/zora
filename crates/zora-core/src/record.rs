@@ -3,12 +3,20 @@
 //! Záznam leží na disku, takže ho mohol niekto zmeniť. Jeho čítanie je preto prísne a pri vrátení
 //! sa každá položka ešte porovná so zabudovaným katalógom, pozri [`crate::revert`].
 
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read, Write};
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use crate::state::{Place, State};
 
 /// Podporovaná verzia formátu záznamu.
 pub const FORMAT: u32 = 1;
+
+/// Najväčší súbor záznamu. Skutočný má niekoľko KB; väčší ZORA nezapíše ani nenačíta do pamäti.
+const MAX_FILE: u64 = 4 * 1024 * 1024;
 
 /// Celý záznam.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,4 +83,49 @@ impl Record {
         serde_json::to_string_pretty(self)
             .map_err(|error| format!("záznam sa nedá zapísať: {error}"))
     }
+    /// Uloží záznam na disk.
+    ///
+    /// Zapisuje sa do susedného súboru `.tmp`, ktorý až potom nahradí starý záznam. Keby počítač
+    /// uprostred spadol, na disku je buď celý starý, alebo celý nový záznam.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let text = self.to_json()?;
+        if text.len() as u64 > MAX_FILE {
+            return Err("záznam je príliš veľký".to_owned());
+        }
+        let mut temporary = OsString::from(path);
+        temporary.push(".tmp");
+        let temporary = Path::new(&temporary);
+        replace(path, temporary, &text).map_err(|error| {
+            // Zvyšok po neúspechu neprekáža, najbližšie uloženie ho odstráni.
+            let _ = fs::remove_file(temporary);
+            format!("záznam sa nedá uložiť do {}: {error}", path.display())
+        })
+    }
+
+    /// Prečíta záznam z disku. Priveľký súbor odmietne skôr, než ho celý načíta.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let mut text = String::new();
+        File::open(path)
+            .and_then(|file| file.take(MAX_FILE + 1).read_to_string(&mut text))
+            .map_err(|error| format!("záznam {} sa nedá prečítať: {error}", path.display()))?;
+        if text.len() as u64 > MAX_FILE {
+            return Err(format!("súbor {} je na záznam priveľký", path.display()));
+        }
+        Self::from_json(&text)
+    }
+}
+
+fn replace(path: &Path, temporary: &Path, text: &str) -> std::io::Result<()> {
+    // Zvyšok po páde programu sa zmaže a súbor vznikne vždy nový, takže sa nezapíše cez odkaz,
+    // ktorý by na jeho miesto niekto nastražil.
+    if let Err(error) = fs::remove_file(temporary)
+        && error.kind() != ErrorKind::NotFound
+    {
+        return Err(error);
+    }
+    let mut file = File::create_new(temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(temporary, path)
 }

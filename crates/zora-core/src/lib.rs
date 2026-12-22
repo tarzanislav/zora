@@ -7,6 +7,7 @@
 
 pub mod apply;
 pub mod catalog;
+pub mod describe;
 pub mod plan;
 pub mod record;
 pub mod revert;
