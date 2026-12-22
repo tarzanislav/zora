@@ -39,4 +39,11 @@
 - Nové voľby: ikony na ploche, bez zvukov Windows a bez zvuku pri spustení. Microsoft tieto zápisy neopisuje, preto sú označené; odčítané sú z vlastných okien Windows 11.
 - Pri zvukoch sa mení schéma aj to, čo hrajú jednotlivé udalosti, v zozname zmien je to však jeden riadok. Vlastné, upravené aj neuložené zvuky sa vrátia presne. Budíky, zvonenie hovorov a prihlásenie ostávajú, rovnako ako pri výbere schémy v okne Windows.
 - Zmena ikon sa ukáže hneď, Prieskumník sa nereštartuje. Po vrátení neostanú v registri konta ani prázdne kľúče.
+- Tretia voľba s textom: názov disku s Windows, najviac 32 znakov aj s diakritikou. Pôvodný názov sa vráti presne, aj prázdny.
+- 5× Shift nespustí Lepkavé klávesy. Kto ich má zapnuté, tomu sa nezmení nič.
+- Nové voľby počítača: pády programov bez odosielania, nové kontá bez úvodných otázok, zriedka používané služby, mobilný hotspot a služby telefónu, služby Xbox, reklamné ID, vyhľadávanie bez noviniek, diagnostické údaje na minimum, Štart bez odporúčaní, vyhľadávanie ako ikona, bez tlačidla Zobrazenie úloh, Edge bez sprievodcu a ponúk, Edge bez bočného panela a noviniek.
+- Nové voľby konta: vyhľadávanie bez Bingu a webu, bez reklám a návrhov Windows, Prieskumník nič nezamlčí, bez priehľadnosti. Ich zápisy sú odčítané z vlastných okien Windows 11.
+- Skupiny Služby, Súkromie a reklamy, Štart a panel úloh. Diagnostické údaje a priehľadnosť nie sú vopred zaškrtnuté.
+- Katalóg odmietne politiku konta, bežné konto ju nezapíše. Miniaplikácie ZORA nevypína, Windows ich nastavenie chráni pred zmenou.
+- Skúšky porovnávajú všetky hodnoty registra a služby priamo z katalógu a prepínače v okne Nastavenia.
 - Keď sa názov počítača vráti ešte pred reštartom, súhrn už kvôli nemu reštart nežiada.
