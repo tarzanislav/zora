@@ -13,7 +13,6 @@ pub const MESSAGE: &str = "slovo, ktoré zužuje určenie programu; \
 const STEMS: &[[&str; 2]] = &[
     ["sk", "ol"],
     ["zi", "ak"],
-    ["zi", "ac"],
     ["stu", "dent"],
     ["uce", "bn"],
     ["vyu", "cov"],
@@ -25,8 +24,9 @@ const STEMS: &[[&str; 2]] = &[
     ["pu", "pil"],
 ];
 
-/// Kmene, ktoré vadia iba na začiatku slova: licencie bývajú zlučiteľné a zásielky doručiteľné.
-const WORD_STARTS: &[[&str; 2]] = &[["uci", "tel"]];
+/// Kmene, ktoré vadia iba na začiatku slova: licencie bývajú zlučiteľné, zásielky doručiteľné
+/// a služby bežiace.
+const WORD_STARTS: &[[&str; 2]] = &[["uci", "tel"], ["zi", "ac"]];
 
 /// Celé slová. Kmeň by sa našiel aj v triedení zoznamu, ktoré v poriadku je.
 const WHOLE_WORDS: &[[&str; 2]] = &[
@@ -80,6 +80,7 @@ mod tests {
             "triedenie zoznamu a triediť podľa názvu",
             "určiteľný používateľ si žiada nežiaduci účinok",
             "zlučiteľné licencie a doručiteľná správa",
+            "zastaviť bežiacu službu, bežiace programy",
             "SKUPINA, sekundárny disk, skontrolovať, vyskúšať",
         ] {
             assert!(!found_in(text), "{text}");
