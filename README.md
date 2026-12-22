@@ -2,7 +2,7 @@
 
 Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chceš zmeniť, ZORA to nastaví a overí.
 
-> **Vo vývoji, zatiaľ nepoužívať.** ZORA dnes iba otvorí okno s názvom a verziou. Na počítači nič nemení a žiadna verzia ešte nevyšla.
+> **Vo vývoji, zatiaľ nepoužívať.** ZORA dnes ukáže voľby, zistí ich stav na tomto počítači a vypíše, čo by zmenila. Na počítači nič nemení a žiadna verzia ešte nevyšla.
 
 ## Čo má vedieť
 

@@ -1,0 +1,367 @@
+//! Čo okno ukáže. Všetky údaje a texty vznikajú tu, okno ich iba kreslí.
+//!
+//! Počítač sa tu iba číta: [`inspect`] ho dostane tak, že doň zapísať nemôže.
+
+use std::collections::HashSet;
+
+use serde::Serialize;
+use zora_core::catalog::{Catalog, Scope, Setting};
+use zora_core::describe::{Difference, Words, takes_effect, technical};
+use zora_core::plan::{PlanItem, Status, plan};
+use zora_core::system::System;
+use zora_helper::access::FolderAccess;
+
+/// Všetko, čo okno potrebuje hneď po otvorení, ešte bez stavu počítača.
+#[derive(Debug, Clone, Serialize)]
+pub struct Overview {
+    version: &'static str,
+    warning: Option<String>,
+    groups: Vec<GroupView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct GroupView {
+    name: String,
+    settings: Vec<SettingView>,
+}
+
+/// Voľba a jej popis.
+#[derive(Debug, Clone, Serialize)]
+struct SettingView {
+    id: String,
+    name: String,
+    recommended: bool,
+    description: String,
+    side_effect: String,
+    /// Na čo treba upozorniť osobitne.
+    notes: Vec<&'static str>,
+    /// Krátke údaje: názov a hodnota.
+    facts: Vec<(&'static str, String)>,
+    /// Presné technické názvy toho, čo voľba mení.
+    technical: Vec<String>,
+    /// Či mení počítač; inak mení iba konto.
+    computer: bool,
+    /// Kedy sa zmena prejaví, ak nie hneď.
+    takes_effect: Option<&'static str>,
+}
+
+/// Skutočný stav jednej voľby.
+#[derive(Debug, Serialize)]
+pub struct Finding {
+    id: String,
+    kind: Kind,
+    /// Stav slovom.
+    label: &'static str,
+    /// Prečo sa voľba netýka počítača alebo sa jej stav nedá zistiť.
+    reason: Option<String>,
+    /// Čo by sa zmenilo, každá časť zvlášť.
+    changes: Vec<ChangeView>,
+    /// Prečo sa niektoré časti vynechajú.
+    left_out: Vec<String>,
+}
+
+/// Druh stavu. Podľa neho okno vyberie farbu a či sa voľba dá zaškrtnúť.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+enum Kind {
+    Change,
+    AlreadySet,
+    NotApplicable,
+    Unknown,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct ChangeView {
+    name: String,
+    from: String,
+    to: String,
+}
+
+impl From<Difference> for ChangeView {
+    fn from(Difference { name, from, to }: Difference) -> Self {
+        Self { name, from, to }
+    }
+}
+
+/// Pripraví zoznam volieb. `access` hovorí, kto môže meniť súbory v priečinku programu.
+pub fn overview(catalog: &Catalog, access: &FolderAccess) -> Overview {
+    let groups = catalog.groups.iter().map(|group| GroupView {
+        name: group.name.clone(),
+        settings: catalog
+            .settings
+            .iter()
+            .filter(|setting| setting.group == group.id)
+            .map(setting_view)
+            .collect(),
+    });
+    Overview {
+        version: env!("CARGO_PKG_VERSION"),
+        warning: warning(access),
+        groups: groups.collect(),
+    }
+}
+
+fn setting_view(setting: &Setting) -> SettingView {
+    let takes_effect = takes_effect(setting.restart);
+    let computer = setting.scope == Scope::Computer;
+    let yes_no = |yes| if yes { "áno" } else { "nie" }.to_owned();
+    let mut notes = Vec::new();
+    if !setting.documented {
+        notes.push("Nezdokumentované: Microsoft toto nastavenie neopisuje.");
+    }
+    if setting.weakens_security {
+        notes.push("Oslabuje bezpečnosť počítača.");
+    }
+    SettingView {
+        id: setting.id.clone(),
+        name: setting.name.clone(),
+        recommended: setting.recommended,
+        description: setting.description.clone(),
+        side_effect: setting.side_effect.clone(),
+        notes,
+        facts: vec![
+            ("Prejaví sa", takes_effect.unwrap_or("hneď").to_owned()),
+            ("Dá sa vrátiť", yes_no(setting.reversible)),
+            ("Práva správcu", yes_no(computer)),
+        ],
+        technical: setting.operations.iter().filter_map(technical).collect(),
+        computer,
+        takes_effect,
+    }
+}
+
+fn warning(access: &FolderAccess) -> Option<String> {
+    match access {
+        FolderAccess::OnlyAdministrators | FolderAccess::ThisAccount => None,
+        FolderAccess::Others => Some(
+            "Súbor ZORY môžu v tomto priečinku zmeniť aj iné kontá. Istejšie je skopírovať ho \
+             do vlastného priečinka, napríklad do Dokumentov, a spustiť odtiaľ."
+                .to_owned(),
+        ),
+        FolderAccess::Unknown(reason) => Some(format!(
+            "Nedá sa zistiť, kto môže meniť súbor ZORY v tomto priečinku: {reason}."
+        )),
+    }
+}
+
+/// Zistí skutočný stav volieb s týmito označeniami, v ich poradí.
+///
+/// Označenia prišli z okna, preto musia byť z katalógu a každé iba raz. Inak sa nečíta nič.
+pub fn inspect(
+    catalog: &Catalog,
+    system: &dyn System,
+    ids: &[String],
+) -> Result<Vec<Finding>, String> {
+    let settings = chosen(catalog, ids).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
+    let words = Words {
+        catalog: &catalog.settings,
+        system,
+    };
+    let items = plan(system, settings).into_iter();
+    Ok(items.map(|item| finding(item, words)).collect())
+}
+
+fn chosen<'a>(catalog: &'a Catalog, ids: &[String]) -> Option<Vec<&'a Setting>> {
+    // Každá voľba raz, viac ich teda byť nemôže. Dlhší zoznam sa ani neprezerá.
+    if ids.len() > catalog.settings.len() {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    ids.iter()
+        .map(|id| {
+            let setting = catalog.settings.iter().find(|setting| setting.id == *id)?;
+            seen.insert(id).then_some(setting)
+        })
+        .collect()
+}
+
+fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
+    let (kind, label, reason, changes) = match item.status {
+        Status::Change(changes) => (Kind::Change, "Treba zmeniť", None, changes),
+        Status::AlreadySet => (Kind::AlreadySet, "Už nastavené", None, Vec::new()),
+        Status::NotApplicable(reason) => {
+            let reason = Some(reason.to_string());
+            (Kind::NotApplicable, "Netýka sa", reason, Vec::new())
+        }
+        Status::Unknown(reason) => (Kind::Unknown, "Nedá sa zistiť", Some(reason), Vec::new()),
+    };
+    Finding {
+        id: item.setting.id.clone(),
+        kind,
+        label,
+        reason,
+        changes: changes
+            .iter()
+            .flat_map(|c| words.differences(&c.place, &c.original, &c.applied))
+            .map(ChangeView::from)
+            .collect(),
+        left_out: item.left_out,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zora_core::catalog::{Edition, ServiceStart, embedded};
+    use zora_core::state::{Place, ServiceState, State, TimeZoneState};
+    use zora_core::system::{Reading, SystemError, Windows};
+
+    use super::*;
+
+    const ZONE: &str = "pocitac.casove-pasmo";
+    const POWER: &str = "pocitac.obrazovka-spanok";
+    const AUTOPLAY: &str = "pocitac.automaticke-prehravanie";
+    const REMOTE_REGISTRY: &str = "pocitac.vzdialeny-register";
+    const EXTENSIONS: &str = "konto.pripony-suborov";
+
+    /// Vymyslený počítač: pásmo UTC, Vzdialený register zakázaný, bez napájania a prípony súborov
+    /// sa nedajú prečítať.
+    struct Example(Edition);
+
+    impl System for Example {
+        fn windows(&self) -> Result<Windows, SystemError> {
+            Ok(Windows {
+                edition: Some(self.0),
+                build: 26100,
+            })
+        }
+
+        fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+            Ok(match place {
+                Place::Registry { .. } => Reading::Found(State::Registry(None)),
+                Place::Service(_) => Reading::Found(State::Service(ServiceState {
+                    start: ServiceStart::Disabled,
+                    running: Some(false),
+                })),
+                Place::TimeZone => Reading::Found(State::TimeZone(TimeZoneState {
+                    id: "UTC".to_owned(),
+                    automatic_daylight_saving: false,
+                })),
+                Place::Power { .. } => Reading::Absent("nie sú tu plány napájania".to_owned()),
+                Place::SystemParameter(_) => Reading::Found(State::Switch(true)),
+                Place::Explorer(_) => return Err(SystemError::Denied),
+            })
+        }
+
+        fn time_zone_name(&self, id: &str) -> Option<String> {
+            (id == "UTC").then(|| "(UTC) Koordinovaný svetový čas".to_owned())
+        }
+
+        fn write(&mut self, _: &Place, _: &State) -> Result<(), SystemError> {
+            unreachable!("okno nesmie nič meniť")
+        }
+    }
+
+    fn look(edition: Edition, ids: &[&str]) -> Result<Vec<Finding>, String> {
+        let ids: Vec<String> = ids.iter().map(|&id| id.to_owned()).collect();
+        inspect(&embedded().unwrap(), &Example(edition), &ids)
+    }
+
+    #[test]
+    fn every_setting_is_shown_once_in_its_group() {
+        let catalog = embedded().unwrap();
+        let view = overview(&catalog, &FolderAccess::ThisAccount);
+        let shown = view.groups.iter().map(|group| group.settings.len());
+        assert_eq!(shown.sum::<usize>(), catalog.settings.len());
+        assert_eq!(view.groups[0].name, "Počítač");
+        assert_eq!(view.groups[0].settings[0].id, ZONE);
+        assert_eq!(view.version, env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn default_choice_comes_from_the_catalog() {
+        let mut catalog = embedded().unwrap();
+        catalog.settings[0].recommended = false;
+        let view = overview(&catalog, &FolderAccess::ThisAccount);
+        let settings = view.groups.iter().flat_map(|group| &group.settings);
+        let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
+        assert_eq!(left, [&catalog.settings[0].id]);
+    }
+
+    #[test]
+    fn description_says_what_the_user_should_know() {
+        let catalog = embedded().unwrap();
+        let view = |id: &str| setting_view(catalog.settings.iter().find(|s| s.id == id).unwrap());
+        let help = view("pocitac.pomoc-na-dialku");
+        assert_eq!(
+            help.facts,
+            [
+                ("Prejaví sa", "po reštarte počítača".to_owned()),
+                ("Dá sa vrátiť", "áno".to_owned()),
+                ("Práva správcu", "áno".to_owned()),
+            ]
+        );
+        assert!(help.notes.is_empty() && help.computer);
+        assert!(help.technical[0].contains("fAllowToGetHelp"));
+        let extensions = view(EXTENSIONS);
+        assert_eq!(extensions.facts[0].1, "hneď");
+        assert_eq!(extensions.facts[2].1, "nie");
+        assert!(!extensions.computer);
+        assert_eq!(view(REMOTE_REGISTRY).notes.len(), 1);
+    }
+
+    #[test]
+    fn only_a_shared_or_unclear_folder_is_pointed_out() {
+        assert_eq!(warning(&FolderAccess::OnlyAdministrators), None);
+        assert_eq!(warning(&FolderAccess::ThisAccount), None);
+        assert!(warning(&FolderAccess::Others).unwrap().contains("iné"));
+        let unknown = FolderAccess::Unknown("priečinok je v sieti".to_owned());
+        assert!(warning(&unknown).unwrap().contains("v sieti."));
+    }
+
+    #[test]
+    fn state_is_told_with_details_or_a_reason() {
+        let ids = [EXTENSIONS, ZONE, POWER, REMOTE_REGISTRY];
+        let found = look(Edition::Pro, &ids).unwrap();
+        let kinds: Vec<_> = found.iter().map(|f| f.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                Kind::Unknown,
+                Kind::Change,
+                Kind::NotApplicable,
+                Kind::AlreadySet
+            ]
+        );
+        assert_eq!(found[0].reason.as_deref(), Some("Windows prístup odmietol"));
+        let changes: Vec<_> = found[1]
+            .changes
+            .iter()
+            .map(|c| (&*c.from, &*c.to))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                (
+                    "(UTC) Koordinovaný svetový čas",
+                    "Central Europe Standard Time"
+                ),
+                ("vypnuté", "zapnuté")
+            ]
+        );
+        assert!(found[2].reason.as_ref().unwrap().contains("napájania"));
+        assert!(found[3].reason.is_none() && found[3].changes.is_empty());
+
+        let help = look(Edition::Pro, &["pocitac.pomoc-na-dialku"]).unwrap();
+        let change = &help[0].changes[0];
+        assert_eq!(
+            [&*change.name, &*change.from, &*change.to],
+            ["Pomoc na diaľku", "rozhoduje Windows", "zakázaná"]
+        );
+
+        let home = look(Edition::Home, &[AUTOPLAY]).unwrap();
+        assert_eq!(home[0].reason.as_deref(), Some("neplatí pre edíciu Home"));
+    }
+
+    #[test]
+    fn choice_from_the_window_is_checked() {
+        assert!(look(Edition::Pro, &[]).unwrap().is_empty());
+        for wrong in [
+            &["neznama.volba"][..],
+            &[ZONE, ZONE],
+            &[ZONE, "Pocitac.casove-pasmo"],
+            &[ZONE; 1000],
+        ] {
+            assert!(look(Edition::Pro, wrong).is_err(), "{wrong:?}");
+        }
+    }
+}

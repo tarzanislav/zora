@@ -36,16 +36,18 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb, skrytá časť vra
 | Počká, kým niekto zvolí „Spustiť ako správca“ | `Zora.exe` vtedy okno neotvorí a systémovým okienkom vysvetlí, že stačí dvojklik. WebView2 by si totiž dal nastavením konta určiť, odkiaľ načíta prehliadač. Voľby konta sa so zvýšenými právami nemenia nikdy, konto si v registri a priečinkoch môže nastražiť odkaz. |
 | Nechá druhú stranu čakať | Každé čakanie má časový limit. Keď okno zmizne, skrytá časť nezačne ďalšiu voľbu a skončí. |
 
+Okno má iba dva príkazy: vypýtať si zoznam volieb a zistiť ich stav. Oba len čítajú; označenia volieb z okna sa hľadajú v katalógu a neznáme alebo opakované sa odmietnu. Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text.
+
 Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 ## Čo ZORA ochrániť nevie
 
 - **Program, ktorý už beží pod kontom používateľa.** Môže zmeniť, čo okno ukazuje, alebo spustiť pravú ZORU a poslať skrytej časti vlastnú žiadosť. Človek uvidí bežnú otázku UAC pre ZORU. Ak ju potvrdí, takýto program dosiahne nanajvýš to, že sa vykonajú voľby počítača z katalógu alebo sa vrátia posledné zmeny. Preto do katalógu nepatrí nič, čo by sa takto dalo zneužiť na získanie práv.
-- **Vymenený súbor ešte pred spustením.** Kto môže zapisovať do priečinka s programom, môže doň dať iný `Zora.exe`. Upozorniť na taký priečinok vie zatiaľ iba vývojový `zora-cli`, okno to ešte neukazuje; podvrhnutý program neupozorní na nič. Kým nie je vydanie podpísané, UAC ukazuje neznámeho vydavateľa a pomôže iba porovnať SHA-256.
+- **Vymenený súbor ešte pred spustením.** Kto môže zapisovať do priečinka s programom, môže doň dať iný `Zora.exe`. ZORA na taký priečinok upozorní, podvrhnutý program však neupozorní na nič. Kým nie je vydanie podpísané, UAC ukazuje neznámeho vydavateľa a pomôže iba porovnať SHA-256.
 - **Správcu počítača** a kohokoľvek, kto jeho práva už má. Patrí sem aj konto, ktoré ich má stále (vypnuté UAC, vstavaný správca): okno sa mu otvorí s nimi a program pod tým istým kontom ho môže ovládnuť.
 - **Iné konto s právami počas toho istého času.** „Posledné zmeny počítača“ sú spoločné: ak medzitým nastavil počítač niekto iný, vráti sa jeho beh. Pred vrátením to vidno.
 
 ## Ako sa to skúša
 
 - Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka.
-- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`).
+- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno počítač nemení, kontroluje `app/tests/okno.ps1`.

@@ -17,4 +17,9 @@
 - `Zora.exe` spustený ako správca okno neotvorí a systémovým okienkom vysvetlí prečo. Rovnako ukáže aj chybu pri štarte.
 - `Zora.exe` pri štarte načíta iba knižnice, ktoré Windows vždy berie zo systému, a stráži to `verify-exe`. Doterajšia ochrana prepustila podstrčenú knižnicu, ktorú si pýtala až systémová knižnica.
 - Ochrana pred výmenou súboru počas behu, upozornenie na priečinok, do ktorého môžu zapisovať iné kontá. Model hrozieb je v `docs/bezpecnost.md`.
+- Prvé skutočné okno: voľby v skupinách, ich stav na tomto počítači, popis vybratej voľby a „Iba ukáž“ s presným zoznamom toho, čo by sa zmenilo. Nič nemení. Deň a noc sa riadia Windowsom a dajú sa prepnúť, celé okno sa dá ovládať klávesnicou.
+- Skupiny a predvolený výber sú údaje katalógu. Každá hodnota registra a služba v ňom má povinný názov pre človeka a význam známych údajov, takže namiesto „fAllowToGetHelp: nenastavené → 0“ vidno „Pomoc na diaľku: rozhoduje Windows → zakázaná“. Presný technický názov je v popise v zbalených podrobnostiach.
+- Časové pásmo sa ukazuje pod názvom, aký má v Nastaveniach.
+- Okno upozorní, keď súbor programu môžu zmeniť aj iné kontá.
+- Skúška hotového okna cez UI Automation na oboch strojoch, aj s časom otvorenia a pamäťou.
 - Vlastné kontroly: súkromie, katalóg a ochrany hotového `Zora.exe`.

@@ -12,11 +12,13 @@
       {
         "label": "main",
         "title": "ZORA – nastavenie PC",
-        "width": 900,
-        "height": 600,
-        "minWidth": 480,
-        "minHeight": 360,
+        "width": 1180,
+        "height": 720,
+        "minWidth": 820,
+        "minHeight": 440,
         "center": true,
+        "preventOverflow": true,
+        "backgroundColor": "#2b2360",
         "devtools": false,
         "dragDropEnabled": false
       }

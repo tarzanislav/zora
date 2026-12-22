@@ -3798,7 +3798,9 @@ dependencies = [
  "serde",
  "tauri",
  "tauri-build",
+ "zora-core",
  "zora-helper",
+ "zora-win",
 ]
 
 [[package]]

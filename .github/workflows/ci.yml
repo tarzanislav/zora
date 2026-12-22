@@ -110,6 +110,9 @@ jobs:
         run: cargo build --release --locked 2>&1 | sed -E -f .github/anotacie.sed
       - name: Ochrany hotového programu
         run: cargo xtask verify-exe target/release/Zora.exe
+      - name: Okno ukazuje voľby a nič nemení
+        shell: pwsh
+        run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
       - name: Hotový program očami útočníka
         shell: pwsh
@@ -149,7 +152,7 @@ jobs:
   windows-11:
     name: Skúšky na Windows 11 (ARM)
     runs-on: windows-11-arm
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -182,6 +185,11 @@ jobs:
         run: |
           cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
             | sed -E -f .github/anotacie.sed
+      - name: Zostavenie
+        run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
+      - name: Okno ukazuje voľby a nič nemení
+        shell: pwsh
+        run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
       # Celá cesta tak, ako ju spustí človek, aj očami útočníka; výsledok kontrolujú nástroje
       # Windows. Stroj je jednorazový, inde sa skúška odmietne spustiť.
       - name: Okno a skrytá časť s právami správcu

@@ -8,10 +8,68 @@
     <script src="main.js" defer></script>
   </head>
   <body>
+    <header class="sky">
+      <svg viewBox="0 0 1180 136" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <g id="sun">
+          <circle cx="640" cy="150" r="196" fill="#4a3488"/>
+          <circle cx="640" cy="150" r="150" fill="#8f3f8c"/>
+          <circle cx="640" cy="150" r="108" fill="#dc5468"/>
+          <circle cx="640" cy="150" r="70" fill="#ff9650"/>
+          <circle cx="640" cy="150" r="38" fill="#ffe08a"/>
+        </g>
+        <rect y="124" width="1180" height="12" fill="#1a1440"/>
+      </svg>
+      <div class="title">
+        <h1>ZORA</h1>
+        <p>Nastavenie tohto počítača <span id="version"></span></p>
+      </div>
+      <button type="button" id="theme">Nočný režim</button>
+    </header>
+
+    <div id="warning" class="warning" hidden>
+      <p id="warning-text"></p>
+      <button type="button" id="warning-close" class="quiet">Skryť upozornenie</button>
+    </div>
+
     <main>
-      <h1>ZORA</h1>
-      <p class="version">Verzia <span id="version">–</span></p>
-      <p>Program je vo vývoji. Na počítači zatiaľ nič nemení.</p>
+      <div id="choice">
+        <nav id="groups" aria-label="Skupiny volieb"></nav>
+        <section class="card" aria-labelledby="group-name">
+          <div class="heading">
+            <h2 id="group-name">Voľby</h2>
+            <button type="button" id="whole-group" class="quiet"></button>
+          </div>
+          <ul id="settings"></ul>
+        </section>
+        <section id="about" class="card" aria-labelledby="about-name" tabindex="0"></section>
+      </div>
+      <section id="preview" class="card" aria-labelledby="preview-name" hidden>
+        <h2 id="preview-name" tabindex="-1">Čo by sa zmenilo</h2>
+        <p id="preview-summary"></p>
+        <div class="table" role="region" aria-labelledby="preview-name" tabindex="0">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Voľba</th>
+                <th scope="col">Čo sa mení</th>
+                <th scope="col">Teraz</th>
+                <th scope="col">Po zmene</th>
+                <th scope="col">Stav</th>
+              </tr>
+            </thead>
+          </table>
+        </div>
+      </section>
     </main>
+
+    <footer>
+      <div class="summary">
+        <p role="status"><strong id="count"></strong> <span id="note"></span></p>
+        <p>Táto verzia iba ukazuje, na počítači nič nemení.</p>
+      </div>
+      <button type="button" id="again" class="quiet">Zistiť znova</button>
+      <button type="button" id="show" class="button">Iba ukáž</button>
+      <button type="button" id="back" class="button" hidden>Späť na výber</button>
+    </footer>
   </body>
 </html>

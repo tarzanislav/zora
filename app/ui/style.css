@@ -1,44 +1,580 @@
-/* Dočasný vzhľad. Konečný vyberie používateľ z makety. */
+/* Vzhľad „Obzor“: deň a noc podľa Windows, prepínač ich vie zmeniť cez data-theme. */
 :root {
   color-scheme: light dark;
-  --page: light-dark(#fbf7f2, #17151f);
-  --text: light-dark(#2a2438, #f1ecf7);
-  --muted: light-dark(#625a73, #b6adc6);
-  --dawn: light-dark(#b8431f, #ffb066);
+  --page: light-dark(#eef1fa, #161130);
+  --card: light-dark(#ffffff, #211a45);
+  --ink: light-dark(#221a45, #f2efff);
+  --muted: light-dark(#5a5480, #b9b2dd);
+  --line: light-dark(#d9dced, #382f66);
+  --picked: light-dark(#ffe9d6, #3b2c5e);
+  --accent: light-dark(#c23b2b, #ffb35c);
+  --focus: light-dark(#6a4fd0, #ffd9a8);
+  --good: light-dark(#1d7048, #7fdca8);
+  --bad: light-dark(#b0281c, #ff9d8f);
+  --edge: 28px;
+  --gap: 20px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
   background: var(--page);
-  color: var(--text);
-  font: 18px/1.5 "Segoe UI", system-ui, sans-serif;
-  text-align: center;
+  color: var(--ink);
+  font: 16px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+h1,
+h2,
+.button {
+  font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+}
+
+h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+[aria-disabled="true"] {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Iba pre čítačku obrazovky. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* ---- obzor ---- */
+
+.sky {
+  position: relative;
+  flex: none;
+  height: 128px;
+  padding: 0 var(--edge);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  overflow: hidden;
+  background: #2b2360;
+  color: #fff;
+}
+
+.sky svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.title,
+.sky button {
+  position: relative;
 }
 
 h1 {
-  margin: 0;
-  color: var(--dawn);
-  font-size: 56px;
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: 0.08em;
-  /* vyrovná medzeru za posledným písmenom, aby bol názov presne v strede */
-  margin-right: -0.08em;
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.05;
 }
 
-p {
-  margin: 16px 0 0;
+.title p {
+  color: #e2dcff;
 }
 
-.version {
-  margin-top: 4px;
+.sky button {
+  height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid #8d82cc;
+  border-radius: 22px;
+  background: #2b2360;
+}
+
+.sky button:hover {
+  background: #3b3180;
+}
+
+.sky button:focus-visible {
+  outline-color: #ffd9a8;
+}
+
+.warning {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  padding: 8px var(--edge);
+  background: var(--picked);
+  font-size: 15px;
+}
+
+.warning p {
+  flex: 1;
+}
+
+/* ---- výber ---- */
+
+main {
+  flex: 1;
+  min-height: 0;
+  padding: 18px var(--edge);
+}
+
+#choice {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 326px;
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+}
+
+#groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+
+#groups button {
+  position: relative; /* text pre čítačku sa posúva s ním */
+  flex: none;
+  min-height: 48px;
+  padding: 4px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  text-align: left;
+}
+
+#groups button:focus-visible {
+  outline-offset: -3px;
+}
+
+#groups button:hover {
+  background: var(--card);
+}
+
+#groups button[aria-current] {
+  background: var(--ink);
+  color: var(--page);
+}
+
+#groups .chosen {
   color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+#groups [aria-current] .chosen {
+  color: inherit;
+}
+
+.card {
+  min-height: 0;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--card);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+}
+
+.heading .quiet {
+  padding-right: 0;
+}
+
+#settings {
+  margin: 0 -10px;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#settings li {
+  min-height: 46px;
+  padding: 6px 10px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 10px;
+  cursor: default;
+}
+
+#settings li.picked {
+  background: var(--picked);
+}
+
+#settings input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#settings input[aria-disabled] {
+  opacity: 0.45;
+}
+
+#settings .name {
+  flex: 1;
+}
+
+.state {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+#settings .state {
+  max-width: 40%;
+  text-align: right;
+}
+
+.state.change {
+  color: var(--ink);
+}
+
+.state.already-set {
+  color: var(--good);
+}
+
+.state.unknown {
+  color: var(--bad);
+}
+
+/* ---- popis ---- */
+
+#about {
+  gap: 10px;
+  padding: 16px 18px;
+  overflow-y: auto;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+#about:focus-visible {
+  outline-offset: -3px;
+}
+
+#about > * {
+  flex: none;
+}
+
+#about h2 {
+  font-size: 18px;
+}
+
+h3,
+th {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#about .note {
+  padding-top: 4px;
+  font-weight: 600;
+}
+
+#about .now {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+#about .state {
+  font-size: 15px;
+}
+
+#about details,
+#about dl {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+summary {
+  width: fit-content;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+details p {
+  padding-top: 6px;
+  color: var(--muted);
+  font-size: 14px;
+  user-select: text;
+}
+
+#about dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+}
+
+dt {
+  color: var(--muted);
+}
+
+dd {
+  font-weight: 600;
+  text-align: right;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+th {
+  text-align: left;
+  vertical-align: top;
+}
+
+#about table {
+  margin-top: 6px;
+}
+
+#about tbody th {
+  padding-top: 6px;
+  font-weight: 400;
+}
+
+#about td {
+  padding: 0 8px 0 0;
+  vertical-align: top;
+  font-weight: 600;
+}
+
+/* ---- Iba ukáž ---- */
+
+#preview {
+  height: 100%;
+}
+
+#preview p {
+  padding-bottom: 8px;
+  color: var(--muted);
+}
+
+.table {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.table tr > * {
+  padding: 9px 8px 9px 4px;
+  vertical-align: top;
+}
+
+.table table {
+  font-size: 15px;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  box-shadow: 0 1px var(--line);
+}
+
+.table tbody {
+  border-bottom: 1px solid var(--line);
+}
+
+/* Viac zmien jednej voľby patrí k sebe. */
+.table tr + tr > * {
+  padding-top: 0;
+}
+
+.table tbody th {
+  color: inherit;
+  font-size: inherit;
+}
+
+.table .from,
+.table small {
+  color: var(--muted);
+}
+
+.table small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* ---- päta ---- */
+
+footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 var(--edge) 18px;
+}
+
+.summary {
+  flex: 1;
+}
+
+.summary span,
+.summary p + p {
+  color: var(--muted);
+}
+
+.summary span {
+  padding-left: 8px;
+}
+
+.summary p + p {
+  font-size: 14px;
+}
+
+.button {
+  flex: none;
+  height: 48px;
+  padding: 0 24px;
+  border: 1.5px solid var(--ink);
+  border-radius: 24px;
+  background: none;
+}
+
+.button:hover {
+  background: var(--card);
+}
+
+.button[aria-disabled] {
+  border-color: var(--muted);
+  color: var(--muted);
+}
+
+.quiet {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quiet:hover {
+  color: var(--ink);
+}
+
+.quiet[aria-disabled] {
+  text-decoration: none;
+}
+
+/* ---- menšie okno a väčšie písmo Windows ---- */
+
+@media (max-width: 1080px) {
+  :root {
+    --edge: 18px;
+    --gap: 12px;
+  }
+
+  #choice {
+    grid-template-columns: 184px minmax(0, 1fr) 280px;
+  }
+
+  #groups button {
+    padding: 4px 10px;
+  }
+}
+
+@media (max-height: 640px) {
+  .sky {
+    height: 76px;
+  }
+
+  h1 {
+    font-size: 28px;
+  }
+
+  main {
+    padding-block: 12px;
+  }
+
+  .card {
+    padding-block: 12px;
+  }
+
+  footer {
+    padding-bottom: 12px;
+  }
+}
+
+/* Vysoký kontrast Windows farby pozadia zahodí, výber preto ukáže rámik. */
+@media (forced-colors: active) {
+  #groups [aria-current],
+  #settings li.picked {
+    border: 2px solid Highlight;
+  }
+
+  .card {
+    border: 1px solid;
+  }
 }

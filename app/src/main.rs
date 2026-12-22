@@ -1,25 +1,41 @@
 //! ZORA: okno programu.
 //!
-//! Okno beží s právami prihláseného konta. Zatiaľ iba ukáže názov a verziu, nič nenastavuje.
+//! Okno beží s právami prihláseného konta. Zatiaľ iba zisťuje a ukazuje, nič nenastavuje.
 //! Ten istý súbor spustený cez UAC je skrytá časť s právami správcu, pozri `zora-helper`.
 
 // V hotovom programe sa vedľa okna neotvorí čierne okno príkazového riadka.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod view;
+
 use std::process::ExitCode;
 
-/// Údaje o programe, ktoré okno zobrazí.
-#[derive(serde::Serialize)]
-struct AppInfo {
-    version: &'static str,
+use tauri::State;
+use zora_core::catalog::{Catalog, embedded};
+use zora_core::system::System;
+
+use view::{Finding, Overview};
+
+/// Zoznam volieb, ktorý okno ukáže hneď po otvorení. Počítača sa pritom nedotkne.
+#[tauri::command]
+fn overview(overview: State<'_, Overview>) -> Overview {
+    overview.inner().clone()
 }
 
-/// Jediný zdroj verzie je `Cargo.toml`, aby sa okno a program nikdy nelíšili.
-#[tauri::command]
-fn app_info() -> AppInfo {
-    AppInfo {
-        version: env!("CARGO_PKG_VERSION"),
-    }
+/// Zistí skutočný stav volieb. Beží mimo vlákna okna, takže okno pri tom nezamrzne.
+#[tauri::command(async)]
+fn inspect(catalog: State<'_, Catalog>, ids: Vec<String>) -> Result<Vec<Finding>, String> {
+    view::inspect(&catalog, &*computer()?, &ids)
+}
+
+#[cfg(windows)]
+fn computer() -> Result<Box<dyn System>, String> {
+    Ok(Box::new(zora_win::ThisComputer))
+}
+
+#[cfg(not(windows))]
+fn computer() -> Result<Box<dyn System>, String> {
+    Err("Stav počítača vie ZORA zistiť iba vo Windows.".to_owned())
 }
 
 /// Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Keď sa okno otvoriť nemá,
@@ -54,12 +70,26 @@ fn show_error(text: &str) {
 fn main() -> ExitCode {
     // Hodnota žije do konca programu, dovtedy sa jeho súbor nedá vymeniť.
     #[cfg(windows)]
-    let _window = match prepare() {
+    let window = match prepare() {
         Ok(window) => window,
         Err(code) => return code,
     };
+    #[cfg(windows)]
+    let access = window.folder_access();
+    #[cfg(not(windows))]
+    let access = zora_helper::access::FolderAccess::ThisAccount;
+
+    let catalog = match embedded() {
+        Ok(catalog) => catalog,
+        Err(_) => {
+            show_error("Zabudovaný katalóg volieb je chybný. Stiahni si ZORU znova.");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![app_info])
+        .manage(view::overview(&catalog, &access))
+        .manage(catalog)
+        .invoke_handler(tauri::generate_handler![overview, inspect])
         .run(tauri::generate_context!());
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -72,15 +102,14 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     const CONFIG: &str = include_str!("../tauri.conf.json");
     const CAPABILITY: &str = include_str!("../capabilities/main.json");
+    const BUILD: &str = include_str!("../build.rs");
     const PAGE: &str = include_str!("../ui/index.html");
+    const SCRIPT: &str = include_str!("../ui/main.js");
 
     #[test]
-    fn version_comes_from_cargo() {
-        assert_eq!(app_info().version, env!("CARGO_PKG_VERSION"));
+    fn version_has_a_single_source() {
         // verzia v nastavení okna by sa mohla rozísť s Cargo.toml
         assert!(!CONFIG.contains("\"version\""));
     }
@@ -91,14 +120,28 @@ mod tests {
         assert!(!CONFIG.contains("unsafe-"));
         assert!(!CONFIG.contains("dangerous"));
         assert!(CONFIG.contains(r#""freezePrototype": true"#));
-        assert!(CAPABILITY.contains(r#""permissions": ["allow-app-info"]"#));
+    }
+
+    /// Kým okno nemá čím meniť, nesmie sa sem taký príkaz dostať omylom.
+    #[test]
+    fn window_can_only_look() {
+        assert!(CAPABILITY.contains(r#""permissions": ["allow-overview", "allow-inspect"]"#));
+        assert!(BUILD.contains(r#"&["overview", "inspect"]"#));
+        for source in [include_str!("main.rs"), include_str!("view.rs")] {
+            let code = source.split("#[cfg(test)]").next().unwrap();
+            assert!(!code.contains("session") && !code.contains(".write("));
+        }
     }
 
     #[test]
     fn page_has_no_inline_code_or_remote_content() {
         assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
-        assert!(!PAGE.contains("onclick") && !PAGE.contains("http"));
+        assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
         assert_eq!(PAGE.matches("<script").count(), 1);
         assert!(PAGE.contains(r#"<script src="main.js" defer></script>"#));
+        // údaje sa do stránky vkladajú iba ako text
+        for danger in ["HTML", "eval", "http", "setTimeout", "setInterval"] {
+            assert!(!SCRIPT.contains(danger), "{danger}");
+        }
     }
 }
