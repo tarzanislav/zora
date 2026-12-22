@@ -82,10 +82,8 @@ pub fn perform(
     let refused = |host: &Host<'_>, code, reason: &str| {
         refuse(host, reason);
         let hidden = hidden(host, std::iter::empty());
-        (
-            code,
-            result(host, code, &["Práca sa nezačala", reason], &hidden),
-        )
+        let lines = ["Práca sa nezačala".to_owned(), hidden.clean(reason)];
+        (code, result(host, code, &lines, &hidden))
     };
     let (only_show, settings, host) = match prepare(host, args) {
         Ok(task) => task,
@@ -105,31 +103,33 @@ pub fn perform(
     };
     let code = judge(&summary, &host, elevated);
     let mut lines = vec![summary.title.to_owned()];
-    lines.extend(summary.lines.iter().cloned());
-    lines.extend(missed(&summary));
-    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    // Slová programu sa nečistia: skupina „volieb“ by v nich svojou značkou prezradila samu seba.
+    lines.extend(summary.lines.iter().map(|line| {
+        if line.starts_with("Pozor: ") {
+            hidden.clean(line)
+        } else {
+            line.clone()
+        }
+    }));
+    lines.extend(missed(&summary, &hidden));
     (code, result(&host, code, &lines, &hidden))
 }
 
-/// Krátky výsledok pre toho, kto beh spustil: kedy, čo, kód a riadky bez mien.
-fn result(host: &Host<'_>, code: u8, lines: &[&str], hidden: &Hidden) -> String {
+/// Krátky výsledok pre toho, kto beh spustil: kedy, kód a riadky, v ktorých už mená nie sú.
+fn result(host: &Host<'_>, code: u8, lines: &[String], hidden: &Hidden) -> String {
     let [year, month, day, hour, minute, _] = host.now;
     let version = env!("CARGO_PKG_VERSION");
     let mut text = format!("ZORA {version}, {day}. {month}. {year} {hour}:{minute:02}, kód {code}");
-    for line in host
-        .intro
-        .iter()
-        .map(String::as_str)
-        .chain(lines.iter().copied())
-    {
+    let intro = host.intro.iter().map(|line| hidden.clean(line));
+    for line in intro.chain(lines.iter().cloned()) {
         text.push_str("\r\n");
-        text.push_str(&hidden.clean(line));
+        text.push_str(&line);
     }
     text
 }
 
 /// Čo sa nepodarilo a prečo; voľby s rovnakým dôvodom sú spolu.
-fn missed(summary: &Summary) -> Vec<String> {
+fn missed(summary: &Summary, hidden: &Hidden) -> Vec<String> {
     let mut reasons: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
     for row in summary.rows.iter().filter(|row| is_missed(row.kind)) {
         let reason = row.reason.as_deref().unwrap_or_default();
@@ -142,7 +142,7 @@ fn missed(summary: &Summary) -> Vec<String> {
         let reason = if reason.is_empty() {
             String::new()
         } else {
-            format!(" – {reason}")
+            format!(" – {}", hidden.clean(reason))
         };
         format!("{label}{reason}: {}", ids.join(", "))
     };

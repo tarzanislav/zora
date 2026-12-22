@@ -361,6 +361,19 @@ fn computer_name_needs_a_profile_of_the_same_name() {
     without_names(&text, &["Dielna-7"]);
 }
 
+/// Slová programu sa nečistia, značka uprostred nich by názov skupiny prezradila.
+#[test]
+fn result_does_not_reveal_a_group_named_like_a_word() {
+    let mut bench = Bench::new("slovo");
+    bench.computer = Computer::with_names("Dielna-7", "volieb");
+    let group = r#"{"format":1,"volby":[{"id":"pocitac.skupina","text":"skupina"}]}"#;
+    bench.profile("Zora", group);
+    let (code, text) = bench.unattended(bench.elevated(), &["--bez-otazok", "Zora"], true);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("Počet volieb – zmenené: 1.") && text.contains("Pracovná skupina"));
+    assert!(!text.contains('<'), "{text}");
+}
+
 #[test]
 fn network_drive_is_left_out_with_an_explanation() {
     let bench = Bench::new("bez-disku");
