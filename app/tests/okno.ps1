@@ -20,16 +20,13 @@ function Spusti {
     $hodiny.ElapsedMilliseconds
 }
 
-$pred = StavPocitaca
-Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
-try {
-    $prvy = Spusti
-
-    # ---- zoznam ----
+# Názov voľby → jej stav a či je zaškrtnutá. Dlaždice ukazujú všetky skupiny naraz.
+function Zoznam([switch] $Naraz) {
     $najdene = [ordered]@{}
-    foreach ($skupina in 0..5) {
+    foreach ($skupina in $(if ($Naraz) { 0 } else { 0..5 })) {
         $skupiny = @(Prvky $druhy::Button | Where-Object { $_.Current.Name -match 'vybrané \d+ z \d+' })
-        Stlac $skupiny[$skupina]
+        Over ($skupiny.Count -eq $(if ($Naraz) { 0 } else { 6 })) "tlačidiel skupín je $($skupiny.Count)"
+        if (-not $Naraz) { Stlac $skupiny[$skupina] }
         Start-Sleep -Milliseconds 300
         # stav voľby nasleduje v riadku za jej políčkom
         $volba = $null
@@ -42,6 +39,26 @@ try {
             }
         }
     }
+    $najdene
+}
+
+# Vyberie vzhľad v prepínači a počká, kým ho prepínač ukazuje.
+function Vzhlad([string] $nazov) {
+    $prepinac = Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Vzhľad okna' }
+    Over ($null -ne $prepinac) 'chýba prepínač vzhľadu'
+    $moznost = $prepinac.FindFirst($vsade, (Podmienka $uia::NameProperty $nazov))
+    Over ($null -ne $moznost) "prepínač nepozná vzhľad $nazov"
+    $moznost.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $null = Pockaj "vzhľad $nazov" { $prepinac.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $nazov } 10
+}
+
+$pred = StavPocitaca
+Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
+try {
+    $prvy = Spusti
+
+    # ---- zoznam ----
+    $najdene = Zoznam
     $prehlad = ($najdene.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join '; '
     $chyba = $katalog.name | Where-Object { -not $najdene.Contains($_) }
     Over (-not $chyba -and $najdene.Count -eq $katalog.Count) "v okne chýba: $($chyba -join ', '); vidno: $prehlad"
@@ -61,6 +78,17 @@ try {
         foreach ($dnes in (Get-CimInstance Win32_ComputerSystem).Workgroup, [Net.Dns]::GetHostName()) {
             $null = Pockaj 'dnešný názov pri poli' { (Texty) -contains "Dnes: $dnes" } 10
         }
+    }
+
+    # ---- vzhľady: každý je inak rozložený a ukazuje tie isté voľby v rovnakom stave ----
+    foreach ($vzhlad in 'Svetlá v oknách', 'Dlaždice', 'Obzor') {
+        Vzhlad $vzhlad
+        Start-Sleep -Milliseconds 300
+        $vlavo = (Tlacidlo 'režim$').Current.BoundingRectangle.X - $okno.Current.BoundingRectangle.X -lt $okno.Current.BoundingRectangle.Width / 2
+        Over ($vlavo -eq ($vzhlad -eq 'Svetlá v oknách')) "rozloženie vzhľadu $vzhlad"
+        $inak = Zoznam -Naraz:($vzhlad -eq 'Dlaždice')
+        $inak = ($inak.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join '; '
+        Over ($inak -eq $prehlad) "vzhľad $vzhlad ukazuje iné voľby: $inak; Obzor: $prehlad"
     }
 
     # ---- popis: sleduje zameranie a ukazuje skutočný stav ----
