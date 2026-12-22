@@ -85,6 +85,8 @@ function VratOknom {
     Nadpis 'Hotovo'
     Zatvor
     Rovnake $pred (StavPocitaca) 'pôvodný stav po vrátení nie je presný'
+    # WebView2 svoje súbory chvíľu dopisuje aj po zatvorení okna.
+    Start-Sleep 5
 }
 
 # Tlačidlo, ktoré otvára ponuku, sa čítačke hlási ako rozbaľovacie.
