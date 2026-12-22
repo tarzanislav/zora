@@ -10,7 +10,7 @@ $procesory = @(Get-CimInstance Win32_Processor)
 $pismeno = $env:SystemDrive[0]
 $disk = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='${pismeno}:'"
 Riadok 'zostava' ([regex]::Match((cmd /c ver | Out-String), '\d+\.\d+\.(\d+\.\d+)').Groups[1].Value)
-Riadok 'vydanie' (Get-ComputerInfo -Property OSDisplayVersion).OSDisplayVersion
+Riadok 'vydanie' (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion
 Riadok 'vyrobca' (Upratane $pc.Manufacturer)
 Riadok 'model' (Upratane $pc.Model)
 # 1 stolný, 2 prenosný, 3 pracovná stanica; server nie je ani jedno

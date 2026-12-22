@@ -81,7 +81,7 @@ impl Program {
             beside: self.0.program_folder().map(ToOwned::to_owned),
             computer,
             now: local_time(None).unwrap_or_default(),
-            about: computer,
+            about: self::computer,
             intro: Vec::new(),
             problems: Vec::new(),
             unattended: false,
