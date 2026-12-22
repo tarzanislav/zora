@@ -174,14 +174,14 @@ impl Window {
         }
     }
 
-    /// Beh pre túto verziu katalógu.
-    pub fn session<'a>(&'a self, catalog: &'a [Setting]) -> Session<'a> {
+    /// Beh pre túto verziu katalógu. `owner` je značka okna, ktorému patrí otázka UAC, alebo nula.
+    pub fn session<'a>(&'a self, catalog: &'a [Setting], owner: isize) -> Session<'a> {
         Session {
             catalog,
             system: Box::new(ThisComputer),
             account: self.account_records(),
             computer: Box::new(ComputerRecords::default()),
-            helper: Box::new(|| self.start_helper()),
+            helper: Box::new(move || self.start_helper(owner)),
         }
     }
 
@@ -205,30 +205,48 @@ impl Window {
     /// So zvýšenými právami sa do priečinka ani registra konta nesmie zapisovať: konto si tam môže
     /// nastražiť odkaz a zápis by skončil na mieste, kam samo nesmie.
     fn account_records(&self) -> Result<Folder, String> {
-        match self.rights {
-            Rights::Ordinary => {}
-            Rights::Elevated => return Err(ELEVATED.to_owned()),
-            Rights::AlwaysElevated => return Err(ALWAYS_ELEVATED.to_owned()),
-            Rights::OtherAccount => return Err(OTHER_ACCOUNT.to_owned()),
+        match self.account_problem() {
+            None => Ok(Folder::new(data_folder()?)),
+            Some(problem) => Err(problem.to_owned()),
         }
-        Ok(Folder::new(local_app_data().map_err(text)?.join("Zora")))
     }
 
-    fn start_helper(&self) -> Result<Box<dyn Link>, String> {
+    /// Prečo ZORA voľby konta nezmení; `None`, keď ich zmení.
+    pub fn account_problem(&self) -> Option<&'static str> {
+        match self.rights {
+            Rights::Ordinary => None,
+            Rights::Elevated => Some(ELEVATED),
+            Rights::AlwaysElevated => Some(ALWAYS_ELEVATED),
+            Rights::OtherAccount => Some(OTHER_ACCOUNT),
+        }
+    }
+
+    /// Priečinok, z ktorého bol program spustený.
+    pub fn program_folder(&self) -> Option<&Path> {
+        self.program.parent()
+    }
+
+    fn start_helper(&self, owner: isize) -> Result<Box<dyn Link>, String> {
         self.locked.as_ref().map_err(Clone::clone)?;
         let key = random_key().map_err(text)?;
         let server = pipe::Server::create(&key).map_err(text)?;
-        let helper = match process::launch_elevated(&self.program, &format!("{SWITCH} {key}")) {
-            Ok(Some(helper)) => helper,
-            Ok(None) => return Err(REFUSED.to_owned()),
-            Err(SystemError::Denied) => {
-                return Err("správca počítača nedovoľuje práva správcu potvrdiť".to_owned());
-            }
-            Err(error) => return Err(format!("práva správcu sa nepodarilo získať: {error}")),
-        };
+        let helper =
+            match process::launch_elevated(&self.program, &format!("{SWITCH} {key}"), owner) {
+                Ok(Some(helper)) => helper,
+                Ok(None) => return Err(REFUSED.to_owned()),
+                Err(SystemError::Denied) => {
+                    return Err("správca počítača nedovoľuje práva správcu potvrdiť".to_owned());
+                }
+                Err(error) => return Err(format!("práva správcu sa nepodarilo získať: {error}")),
+            };
         let pipe = server.accept(&helper, CONNECT).map_err(text)?;
         Ok(Box::new(pipe))
     }
+}
+
+/// Jediný priečinok ZORY v profile konta.
+pub fn data_folder() -> Result<PathBuf, String> {
+    Ok(local_app_data().map_err(text)?.join("Zora"))
 }
 
 /// Cesta bez predpony `\\?\`, ktorej spúšťanie programov nerozumie.

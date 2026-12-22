@@ -82,6 +82,30 @@ pub fn revert<'a>(
     results
 }
 
+/// Čo by [`revert`] urobil: rovnaké výsledky v rovnakom poradí, keby sa každý zápis podaril.
+/// Iba číta.
+pub fn preview<'a>(
+    system: &dyn System,
+    scope: Scope,
+    catalog: &[Setting],
+    record: &'a Record,
+) -> Vec<Reverted<'a>> {
+    let entries = record.entries.iter().rev();
+    let steps = entries.flat_map(|entry| entry.changes.iter().rev().map(move |step| (entry, step)));
+    let results = steps.map(|(entry, step)| Reverted {
+        setting: &entry.setting,
+        place: &step.place,
+        outcome: match permitted_place(scope, catalog, entry, step) {
+            Ok(place) => match compare(system, &place, step) {
+                Ok(_) => RevertOutcome::Restored,
+                Err(outcome) => outcome,
+            },
+            Err(reason) => RevertOutcome::Rejected(reason),
+        },
+    });
+    results.collect()
+}
+
 /// Nájde v katalógu miesto, ktorého sa položka týka, a overí obe hodnoty.
 ///
 /// Nastavená hodnota sa od dnešného katalógu líšiť smie, záznam mohla urobiť staršia ZORA.
@@ -120,22 +144,32 @@ fn permitted_place(
 }
 
 fn revert_one(system: &mut dyn System, place: &Place, step: &Change) -> RevertOutcome {
-    let now = match observe(system, place, &step.applied) {
-        Ok(now) => now,
-        Err(error) => return RevertOutcome::Failed(error.to_string()),
-    };
+    match compare(system, place, step) {
+        // Ak vrátenie zlyhá v polovici, `change` obnoví dnešný stav a dá sa to skúsiť znova.
+        Ok((now, original)) => match change(system, place, &now, &original) {
+            Ok(()) => RevertOutcome::Restored,
+            Err(failure) => RevertOutcome::Failed(failure.reason),
+        },
+        Err(outcome) => outcome,
+    }
+}
+
+/// Dnešný stav a stav, ktorý sa má obnoviť, alebo výsledok, keď sa zapisovať nemá.
+fn compare(
+    system: &dyn System,
+    place: &Place,
+    step: &Change,
+) -> Result<(State, State), RevertOutcome> {
+    let now = observe(system, place, &step.applied)
+        .map_err(|error| RevertOutcome::Failed(error.to_string()))?;
     // Plán napájania mohol medzitým zaniknúť; vracia sa iba to, čo na počítači ešte je.
     let original = step.original.clone().limited_to(&now);
     let applied = step.applied.clone().limited_to(&now);
     if now == original {
-        RevertOutcome::AlreadyOriginal
+        Err(RevertOutcome::AlreadyOriginal)
     } else if !now.is_made_of(&original, &applied) {
-        RevertOutcome::ChangedByOther { now }
+        Err(RevertOutcome::ChangedByOther { now })
     } else {
-        // Ak vrátenie zlyhá v polovici, `change` obnoví dnešný stav a dá sa to skúsiť znova.
-        match change(system, place, &now, &original) {
-            Ok(()) => RevertOutcome::Restored,
-            Err(failure) => RevertOutcome::Failed(failure.reason),
-        }
+        Ok((now, original))
     }
 }

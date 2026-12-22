@@ -149,7 +149,7 @@ fn session_user() -> Result<String, SystemError> {
 }
 
 /// Meno konta, pod ktorým program beží.
-fn user_name() -> Result<String, SystemError> {
+pub fn user_name() -> Result<String, SystemError> {
     let mut name = [0; 257];
     let mut size = name.len() as u32;
     // SAFETY: `name` je miesto na výsledok a `size` jeho skutočná dĺžka.
@@ -234,8 +234,13 @@ pub struct Process {
 
 /// Spustí program s právami správcu a bez okna. `None` znamená, že ich človek nepotvrdil.
 ///
-/// Volanie čaká, kým človek na otázku Windows odpovie.
-pub fn launch_elevated(program: &Path, parameters: &str) -> Result<Option<Process>, SystemError> {
+/// Volanie čaká, kým človek na otázku Windows odpovie. `owner` je značka okna, ku ktorému otázka
+/// patrí, aby neostala schovaná za ním; nula znamená žiadne.
+pub fn launch_elevated(
+    program: &Path,
+    parameters: &str,
+    owner: isize,
+) -> Result<Option<Process>, SystemError> {
     let _com = Com::start();
     let program = wide_path(program.as_os_str())?;
     let parameters = wide(parameters)?;
@@ -243,6 +248,7 @@ pub fn launch_elevated(program: &Path, parameters: &str) -> Result<Option<Proces
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        hwnd: ptr::without_provenance_mut(owner.cast_unsigned()),
         lpVerb: w!("runas"),
         lpFile: program.as_ptr(),
         lpParameters: parameters.as_ptr(),
@@ -250,7 +256,8 @@ pub fn launch_elevated(program: &Path, parameters: &str) -> Result<Option<Proces
         nShow: SW_HIDE,
         ..Default::default()
     };
-    // SAFETY: `info` má vyplnenú vlastnú dĺžku a jej texty sú ukončené nulou a volanie prežijú.
+    // SAFETY: `info` má vyplnenú vlastnú dĺžku a jej texty sú ukončené nulou a volanie prežijú;
+    // značku okna, ktoré už neexistuje, Windows iba odmietne.
     if unsafe { ShellExecuteExW(&mut info) } == 0 {
         return match last_code() {
             ERROR_CANCELLED => Ok(None),
@@ -285,11 +292,11 @@ pub fn show_message(text: &str) {
 }
 
 /// Pripravené rozhranie COM. Spúšťanie programov ho podľa Microsoftu môže potrebovať.
-struct Com;
+pub(crate) struct Com;
 
 impl Com {
     /// `None`, keď ho vlákno už má pripravené iným spôsobom; vtedy sa nesmie ani ukončiť.
-    fn start() -> Option<Self> {
+    pub(crate) fn start() -> Option<Self> {
         // SAFETY: prvý ukazovateľ má byť nulový; po úspechu volanie vyváži `Drop`.
         let result =
             unsafe { CoInitializeEx(ptr::null(), COINIT_APARTMENTTHREADED.cast_unsigned()) };

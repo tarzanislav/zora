@@ -4,6 +4,7 @@ use std::fmt;
 
 use crate::catalog::{Edition, Setting};
 use crate::record::Change;
+use crate::state::{Place, State};
 use crate::system::{Reading, System, SystemError, Windows};
 
 /// Jedna voľba v pláne.
@@ -69,6 +70,19 @@ pub fn plan<'a>(
         .into_iter()
         .map(|setting| examine(system, &windows, setting))
         .collect()
+}
+
+/// Dnešný stav miest, ktorých sa voľba týka, iba v častiach, ktoré mení. Čo sa nedá prečítať, chýba.
+pub fn current(system: &dyn System, setting: &Setting) -> Vec<(Place, State)> {
+    let places = setting.operations.iter().filter_map(|operation| {
+        let place = operation.place()?;
+        let Ok(Reading::Found(now)) = system.read(&place) else {
+            return None;
+        };
+        let goal = operation.goal(&now)?;
+        (!goal.is_empty()).then(|| (place, now.limited_to(&goal)))
+    });
+    places.collect()
 }
 
 /// Zistí stav jednej voľby.

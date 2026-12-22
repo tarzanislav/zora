@@ -40,8 +40,8 @@ pub struct Session<'a> {
 pub struct Last {
     /// Číslo a záznam posledného behu konta.
     account: Option<(u64, Record)>,
-    /// Záznam zmien počítača z toho istého behu.
-    computer: Option<Record>,
+    /// Číslo a záznam zmien počítača z toho istého behu.
+    computer: Option<(u64, Record)>,
     /// Prečo sa niektorý záznam nedá použiť.
     pub problems: Vec<String>,
 }
@@ -49,8 +49,19 @@ pub struct Last {
 impl Last {
     /// Záznamy v poradí, v akom sa budú vracať.
     pub fn records(&self) -> impl Iterator<Item = &Record> {
-        let account = self.account.iter().map(|(_, record)| record);
-        self.computer.iter().chain(account)
+        let runs = self.computer.iter().chain(&self.account);
+        runs.map(|(_, record)| record)
+    }
+
+    /// Kedy sa beh začal, v milisekundách od roku 1970. `None`, keď niet čo vrátiť.
+    pub fn time(&self) -> Option<u64> {
+        let runs = self.account.iter().chain(&self.computer);
+        runs.map(|(number, _)| *number).next()
+    }
+
+    /// Či treba na vrátenie práva správcu.
+    pub fn needs_rights(&self) -> bool {
+        self.computer.is_some()
     }
 }
 
@@ -187,6 +198,26 @@ impl Session<'_> {
         self.find_last().0
     }
 
+    /// Čo by vrátenie tohto behu urobilo, v poradí katalógu od konca. Iba číta.
+    pub fn preview_undo(&self, last: &Last) -> Vec<UndoResult> {
+        let look = |scope, run: &Option<(u64, Record)>| {
+            run.iter()
+                .flat_map(|(_, record)| {
+                    part::preview_undo(&*self.system, scope, self.catalog, record)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut results = look(Scope::Computer, &last.computer);
+        results.extend(look(Scope::Account, &last.account));
+        self.sort_undone(&mut results);
+        results
+    }
+
+    fn sort_undone(&self, results: &mut [UndoResult]) {
+        let position = |id: &str| self.catalog.iter().position(|setting| setting.id == id);
+        results.sort_by_key(|result| Reverse(position(&result.setting)));
+    }
+
     /// Ako [`Session::last`], a k tomu, či záznamy počítača vôbec možno čítať.
     fn find_last(&self) -> (Last, bool) {
         let load = |records: &dyn Records| match newest(records)? {
@@ -194,16 +225,17 @@ impl Session<'_> {
             None => Ok(None),
         };
         let mut last = Last::default();
+        let computer = load(&*self.computer);
         let account = self.account.as_ref().map_err(Clone::clone);
-        match account.and_then(|records| load(records)) {
+        match account.and_then(|records| last_account(records, &computer)) {
             Ok(found) => last.account = found,
             Err(reason) => last.problems.push(reason),
         }
-        match load(&*self.computer) {
+        match computer {
             Ok(found) => {
                 // Starší záznam počítača patrí k skoršiemu behu, príde naň rad nabudúce.
                 let start = last.account.as_ref().map_or(0, |(number, _)| *number);
-                last.computer = found.filter(|(number, _)| *number >= start).map(|f| f.1);
+                last.computer = found.filter(|(number, _)| *number >= start);
                 (last, true)
             }
             Err(reason) => {
@@ -247,12 +279,31 @@ impl Session<'_> {
                 undone.problems.push(reason);
             }
         }
-        let position = |id: &str| self.catalog.iter().position(|setting| setting.id == id);
-        undone
-            .results
-            .sort_by_key(|result| Reverse(position(&result.setting)));
+        self.sort_undone(&mut undone.results);
         undone
     }
+}
+
+/// Posledný beh konta. Prázdny záznam, ktorý ostal po násilne ukončenom programe, sa preskočí, aby
+/// nezakryl skoršie zmeny; neprázdny záznam počítača z toho istého behu však znamená, že beh platí.
+fn last_account(
+    records: &Folder,
+    computer: &Result<Option<(u64, Record)>, String>,
+) -> Result<Option<(u64, Record)>, String> {
+    let belongs = |number| match computer {
+        Ok(Some((other, record))) => *other >= number && !record.entries.is_empty(),
+        Ok(None) => false,
+        Err(_) => true,
+    };
+    let mut numbers = records.numbers()?;
+    numbers.sort_unstable_by(|a, b| b.cmp(a));
+    for number in numbers {
+        let record = records.load(number)?;
+        if !record.entries.is_empty() || belongs(number) {
+            return Ok(Some((number, record)));
+        }
+    }
+    Ok(None)
 }
 
 /// Voľby jednej časti programu, každá iba raz.

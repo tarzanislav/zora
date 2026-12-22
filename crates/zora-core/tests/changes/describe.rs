@@ -215,3 +215,32 @@ fn technical_name_leads_to_the_exact_place() {
     );
     assert!(of("konto.pripony-suborov").is_empty());
 }
+
+#[test]
+fn present_values_are_shown_without_a_change() {
+    let system = &Memory::new(Vec::new());
+    let words = Words {
+        catalog: &[],
+        system,
+    };
+    let values = |place: &Place, state: &State| -> Vec<String> {
+        let values = words.values(place, state).into_iter();
+        values
+            .map(|(name, value)| format!("{name} = {value}"))
+            .collect()
+    };
+    let plans = power(&[(BALANCED, 300, None), (SAVER, 0, None)]);
+    assert_eq!(
+        values(&power_place(SCREEN), &plans),
+        ["vypnutie obrazovky v sieti = nikdy / po 5 min"]
+    );
+    let zone = State::TimeZone(TimeZoneState {
+        id: "UTC".to_owned(),
+        automatic_daylight_saving: true,
+    });
+    assert_eq!(
+        values(&Place::TimeZone, &zone),
+        ["časové pásmo = UTC", "automatický letný čas = zapnuté"]
+    );
+    assert_eq!(values(&value(), &text("a")), ["Vzor = „a“"]);
+}

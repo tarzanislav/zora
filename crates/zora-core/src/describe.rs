@@ -114,6 +114,45 @@ impl Words<'_> {
         lines.into_iter().flatten().collect()
     }
 
+    /// Dnešný stav miesta slovami: názov časti a jej hodnota. Čo počítač nemá, to chýba.
+    pub fn values(&self, place: &Place, state: &State) -> Vec<(String, String)> {
+        let operation = self.operation(place);
+        let name = name(place, operation);
+        match state {
+            State::Service(service) => {
+                let mut values = vec![(
+                    format!("{name}, spúšťanie"),
+                    start(service.start).to_owned(),
+                )];
+                if service.running.is_some() {
+                    values.push((format!("{name}, beh"), running(service.running).to_owned()));
+                }
+                values
+            }
+            State::Power(plans) => {
+                let unit = Unit::of(place);
+                let ac = plans.values().filter_map(|plan| plan.ac).collect();
+                let dc = plans.values().filter_map(|plan| plan.dc).collect();
+                [
+                    ("v sieti", unit.show_all(ac)),
+                    ("na batérii", unit.show_all(dc)),
+                ]
+                .into_iter()
+                .filter(|(_, value)| !value.is_empty())
+                .map(|(part, value)| (format!("{name} {part}"), value))
+                .collect()
+            }
+            State::TimeZone(zone) => vec![
+                (name, self.time_zone(&zone.id)),
+                (
+                    "automatický letný čas".to_owned(),
+                    switch(zone.automatic_daylight_saving).to_owned(),
+                ),
+            ],
+            State::Registry(_) | State::Switch(_) => vec![(name, simple(state, operation))],
+        }
+    }
+
     fn operation(&self, place: &Place) -> Option<&Operation> {
         let mut operations = self.catalog.iter().flat_map(|setting| &setting.operations);
         operations.find(|operation| operation.place().is_some_and(|p| p.is_same(place)))
@@ -197,6 +236,12 @@ impl Unit {
         }
     }
 
+    /// Hodnoty všetkých plánov spolu; rôzne sú oddelené lomkou.
+    fn show_all(self, values: BTreeSet<u32>) -> String {
+        let texts: Vec<String> = values.into_iter().map(|value| self.show(value)).collect();
+        texts.join(" / ")
+    }
+
     fn show(self, value: u32) -> String {
         match (self, value) {
             (Self::Seconds, 0) => "nikdy".to_owned(),
@@ -226,7 +271,7 @@ fn known_power(setting: &str) -> Option<(&'static str, Unit)> {
     })
 }
 
-/// Všetky plány spolu; rôzne hodnoty sú oddelené lomkou.
+/// Zmena vo všetkých plánoch spolu.
 fn power_line(
     name: &str,
     from: &BTreeMap<String, PowerValues>,
@@ -239,14 +284,10 @@ fn power_line(
         .filter_map(|(plan, from)| Some((value(from)?, value(to.get(plan)?)?)))
         .filter(|(from, to)| from != to)
         .collect();
-    let show = |values: BTreeSet<u32>| {
-        let texts: Vec<String> = values.into_iter().map(|value| unit.show(value)).collect();
-        texts.join(" / ")
-    };
     (!changed.is_empty()).then(|| Difference {
         name: name.to_owned(),
-        from: show(changed.iter().map(|(from, _)| *from).collect()),
-        to: show(changed.iter().map(|(_, to)| *to).collect()),
+        from: unit.show_all(changed.iter().map(|(from, _)| *from).collect()),
+        to: unit.show_all(changed.iter().map(|(_, to)| *to).collect()),
     })
 }
 

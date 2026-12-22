@@ -17,7 +17,8 @@ use windows_sys::Win32::System::Threading::{
 };
 use zora_core::system::SystemError;
 
-use crate::files::{lock_file, open_folder};
+use crate::files::{hold_folder, lock_file, open_folder};
+use crate::names::{computer_name, local_time};
 use crate::pipe::{CLIENT_ACCESS, Pipe, Server, connect};
 use crate::process::{self, Process};
 use crate::security::{describe, local_app_data, random_key};
@@ -268,4 +269,39 @@ fn remote_client_is_refused() {
         }
     };
     message(kind, "Vzdialený klient kanála", &[text]);
+}
+
+#[test]
+fn held_folder_cannot_be_swapped_for_a_link() {
+    let folder = std::env::temp_dir().join(format!("zora-priecinok-{}", std::process::id()));
+    let (logs, target) = (folder.join("logy"), folder.join("ciel"));
+    fs::create_dir_all(&logs).unwrap();
+    fs::create_dir(&target).unwrap();
+    let held = hold_folder(&logs).unwrap();
+    assert!(fs::rename(&logs, folder.join("inam")).is_err());
+    assert!(fs::remove_dir(&logs).is_err());
+    fs::write(logs.join("a.txt"), "súbor vzniknúť môže").unwrap();
+    drop(held);
+    fs::remove_dir_all(&logs).unwrap();
+
+    // Odkaz na priečinok vie urobiť aj bežné konto; rozpozná sa, že to priečinok nie je.
+    let link = Command::new("cmd")
+        .args(["/d", "/c", "mklink", "/j"])
+        .args([&logs, &target])
+        .output()
+        .unwrap();
+    assert!(link.status.success());
+    let held = hold_folder(&logs).unwrap();
+    assert!(!fs::symlink_metadata(&logs).unwrap().is_dir());
+    drop(held);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn time_and_name_agree_with_windows() {
+    let name = std::env::var("COMPUTERNAME").unwrap();
+    assert_eq!(computer_name().unwrap(), name);
+    let year = local_time(1_800_000_000_000).unwrap();
+    assert_eq!((year[0], year[1]), (2027, 1), "{year:?}");
+    assert!(local_time(u64::MAX).is_err());
 }

@@ -5,7 +5,7 @@ use std::io;
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{Scope, Setting};
 use zora_core::record::{Change, Record};
-use zora_core::revert::{RevertOutcome, revert};
+use zora_core::revert::{RevertOutcome, preview, revert};
 use zora_core::system::System;
 
 use crate::Records;
@@ -50,6 +50,37 @@ pub(crate) fn set(
     Ok(())
 }
 
+/// Čo by [`undo`] urobil. Iba číta.
+pub(crate) fn preview_undo(
+    system: &dyn System,
+    scope: Scope,
+    catalog: &[Setting],
+    record: &Record,
+) -> Vec<UndoResult> {
+    let entries = record.entries.iter().rev();
+    let changes = entries.flat_map(|entry| entry.changes.iter().rev());
+    let results = preview(system, scope, catalog, record);
+    let results = results
+        .iter()
+        .zip(changes)
+        .map(|(result, change)| UndoResult {
+            setting: result.setting.to_owned(),
+            change: change.clone(),
+            report: undo_report(&result.outcome),
+        });
+    results.collect()
+}
+
+fn undo_report(outcome: &RevertOutcome) -> UndoReport {
+    match outcome {
+        RevertOutcome::Restored => UndoReport::Restored,
+        RevertOutcome::AlreadyOriginal => UndoReport::AlreadyOriginal,
+        RevertOutcome::ChangedByOther { now } => UndoReport::ChangedByOther(now.clone()),
+        RevertOutcome::Rejected(reason) => UndoReport::Rejected((*reason).to_owned()),
+        RevertOutcome::Failed(reason) => UndoReport::Failed(reason.clone()),
+    }
+}
+
 /// Vráti celý záznam a povie, či je s ním hotovo. Na rozdiel od [`set`] dobehne, aj keď ho už
 /// nikto nepočúva: napoly vrátený beh je horší než vrátený celý.
 pub(crate) fn undo(
@@ -66,13 +97,7 @@ pub(crate) fn undo(
         let (Some(result), Some(change)) = (step.result, changes.get(step.index)) else {
             return sink(Reply::Started(step.setting.to_owned()));
         };
-        let report = match &result.outcome {
-            RevertOutcome::Restored => UndoReport::Restored,
-            RevertOutcome::AlreadyOriginal => UndoReport::AlreadyOriginal,
-            RevertOutcome::ChangedByOther { now } => UndoReport::ChangedByOther(now.clone()),
-            RevertOutcome::Rejected(reason) => UndoReport::Rejected((*reason).to_owned()),
-            RevertOutcome::Failed(reason) => UndoReport::Failed(reason.clone()),
-        };
+        let report = undo_report(&result.outcome);
         settled &= report.is_settled();
         sink(Reply::Undone(UndoResult {
             setting: step.setting.to_owned(),
