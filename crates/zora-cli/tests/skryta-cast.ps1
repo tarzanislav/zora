@@ -77,7 +77,64 @@ function Stav {
     "$(tzutil /g), pomoc $p, skryté $((Get-ItemProperty $pripony).HideFileExt)"
 }
 
+# Prihlásené konto bez práv správcu, teda obyčajný dvojklik. Vstavaného správcu UAC inak
+# neobmedzuje; platí to pre jeho nové prihlásenie.
+function Prihlaseny {
+    if (-not $script:prihlaseny) {
+        Set-ItemProperty $uac FilterAdministratorToken 1
+        $script:prihlaseny = NoveHeslo $env:USERNAME
+    }
+    $script:prihlaseny
+}
+
+# Akými premennými vie konto ovplyvniť aj svoje programy s právami správcu.
+function SPremennymi([Collections.IDictionary] $premenne, [scriptblock] $telo) {
+    $kluc = Get-Item HKCU:\Environment
+    $predtym = @{}
+    foreach ($meno in $kluc.GetValueNames()) { $predtym[$meno] = $kluc.GetValue($meno, $null, 'DoNotExpandEnvironmentNames') }
+    try {
+        foreach ($meno in $premenne.Keys) { Set-ItemProperty HKCU:\Environment $meno $premenne[$meno] }
+        # okno ich dostane aj priamo, tak ako od programu, ktorý by ho spustil
+        & $telo (($premenne.Keys | ForEach-Object { "`$env:$_ = '$($premenne[$_])'" }) -join '; ')
+    } finally {
+        foreach ($meno in $premenne.Keys) {
+            if ($predtym.ContainsKey($meno)) { Set-ItemProperty HKCU:\Environment $meno $predtym[$meno] -Type ExpandString }
+            else { Remove-ItemProperty HKCU:\Environment $meno }
+        }
+    }
+}
+
+# Názov zostavy s comctl32 na tomto stroji a dôkaz, že ju priečinok „<program>.local“ podvrhne
+# programu s rovnakým manifestom, aký má Zora.exe.
+function Zostava {
+    if (-not $script:zostava) {
+        $sam = "$praca\zostava"
+        New-Item -ItemType Directory $sam | Out-Null
+        Copy-Item "$praca\kontrola.exe" $sam
+        Copy-Item "$PSScriptRoot/../../../app/zora.manifest" "$sam\kontrola.exe.manifest"
+        $prava = & "$sam\kontrola.exe" comctl32.dll
+        Over ($prava -like "$env:SystemRoot\WinSxS\*") "comctl32 je z $prava"
+        $meno = Split-Path (Split-Path $prava) -Leaf
+        New-Item -ItemType Directory "$sam\kontrola.exe.local\$meno" | Out-Null
+        Copy-Item "$praca\podstrcena.dll" "$sam\kontrola.exe.local\$meno\comctl32.dll"
+        $podvrh = & "$sam\kontrola.exe" comctl32.dll
+        Over (Test-Path "$nacitane\comctl32.dll") "nechránený program podvrh nenačítal, comctl32 je z $podvrh"
+        Remove-Item "$nacitane\*"
+        $script:zostava = $meno
+    }
+    $script:zostava
+}
+
+# Nastraží vedľa programu podvrh zostavy.
+function NastrazZostavu([string] $subor) {
+    $priecinok = "$subor.local\$(Zostava)"
+    New-Item -ItemType Directory $priecinok | Out-Null
+    Copy-Item "$praca\podstrcena.dll" "$priecinok\comctl32.dll"
+}
+
 function ZostavNastrahu {
+    Add-Type -Namespace Zora -Name Chyby -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
+    $null = [Zora.Chyby]::SetErrorMode(1) # chyba pri štarte je kód ukončenia, nie okno s hlásením
     if (-not (Test-Path "$praca\podstrcena.dll")) {
         $zdroj = "$PSScriptRoot/../../zora-win/src/tests/podstrcena.rs"
         $env:ZORA_NACITANE = $nacitane
@@ -96,7 +153,7 @@ function Nastraz([string] $priecinok) {
         New-Item -ItemType HardLink "$priecinok\$($mena[$i])" -Target $kopia | Out-Null
     }
     Copy-Item "$praca\kontrola.exe" $priecinok
-    & "$priecinok\kontrola.exe"
+    & "$priecinok\kontrola.exe" version.dll | Out-Null
     Over (Test-Path "$nacitane\version.dll") 'nechránený program podstrčenú knižnicu nenačítal, skúška nič neskúša'
     Remove-Item "$nacitane\*"
     $mena.Count
@@ -104,8 +161,6 @@ function Nastraz([string] $priecinok) {
 
 # Knižnice, ktoré program načíta pri štarte, skúša po jednej: pri probléme povie, ktorá to je.
 function Vinnici([string] $subor) {
-    Add-Type -Namespace Zora -Name Chyby -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetErrorMode(uint mode);'
-    $null = [Zora.Chyby]::SetErrorMode(1) # chyba pri štarte je kód ukončenia, nie okno s hlásením
     # Obsadený kanál zdrží skrytú časť hneď po štarte, takže sa dá pozrieť, čo má načítané.
     $kluc = -join (1..64 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
     $kanal = [IO.Pipes.NamedPipeServerStream]::new("zora-$kluc", 'InOut', 1)
@@ -113,10 +168,13 @@ function Vinnici([string] $subor) {
     $obsadil.Connect(5000)
     $proces = Start-Process $subor "--skryta-cast $kluc" -PassThru -WindowStyle Hidden
     Start-Sleep 3
-    $nacital = (Get-Process -Id $proces.Id).Modules | Where-Object FileName -Like "$env:SystemRoot\System32\*" | ForEach-Object { Split-Path $_.FileName -Leaf }
+    $cesty = (Get-Process -Id $proces.Id).Modules.FileName | Where-Object { $_ -like "$env:SystemRoot\*" }
+    $nacital = $cesty | ForEach-Object { Split-Path $_ -Leaf }
     Stop-Process -Id $proces.Id -Force
     $obsadil.Dispose(); $kanal.Dispose()
     Over ($nacital.Count -gt 5) "program načítal iba: $nacital"
+    $zostavy = $cesty -like '*\WinSxS\*'
+    Over (-not $zostavy) "zo zostáv načítal: $($zostavy -join ', ')"
     $sam = "$praca\sam-$(Get-Random)"
     New-Item -ItemType Directory $sam | Out-Null
     Copy-Item $subor "$sam\Skusany.exe"
@@ -186,6 +244,44 @@ if ($Zora) {
         } finally { Stop-Process -Id $proces.Id -Force -ErrorAction SilentlyContinue }
         "$pocet názvov"
     }
+    Skuska 'Zora.exe: podvrh zostavy v priečinku .local nenačíta okno ani skrytá časť' {
+        $sam = "$praca\local"
+        New-Item -ItemType Directory $sam | Out-Null
+        Copy-Item $Zora "$sam\Zora.exe"
+        NastrazZostavu "$sam\Zora.exe"
+        $proces = Start-Process "$sam\Zora.exe" '--skryta-cast x' -PassThru -Wait
+        NicNenacitane
+        Over ($proces.ExitCode -eq 1) "skrytá časť skončila s kódom $($proces.ExitCode)"
+        $proces = Start-Process "$sam\Zora.exe" -PassThru
+        Start-Sleep 10
+        Stop-Process -Id $proces.Id -Force -ErrorAction SilentlyContinue
+        NicNenacitane
+        Over (-not (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) 'okno sa otvorilo'
+        "$(Zostava)"
+    }
+    Skuska 'Zora.exe: ako správca nenačíta prehliadač, ktorý určilo konto' {
+        $prehliadac = "$praca\prehliadac"
+        $druh = @{ AMD64 = 'x64'; ARM64 = 'arm64' }[$env:PROCESSOR_ARCHITECTURE]
+        New-Item -ItemType Directory "$prehliadac\EBWebView\$druh" | Out-Null
+        Copy-Item "$praca\podstrcena.dll" "$prehliadac\EBWebView\$druh\EmbeddedBrowserWebView.dll"
+        SPremennymi @{ WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = $prehliadac } {
+            param($nastav)
+            foreach ($ako in '', '-Verb RunAs') {
+                $text = AkoKonto (Prihlaseny) "whoami /groups; $nastav; Start-Process '$okno\Zora.exe' $ako; Start-Sleep 10"
+                $modul = Test-Path "$nacitane\EmbeddedBrowserWebView.dll"
+                Remove-Item "$nacitane\*"
+                $bezi = Get-Process Zora -ErrorAction SilentlyContinue
+                $bezi | Stop-Process -Force
+                if ($ako) {
+                    Over (-not $modul) 'podvrh sa načítal s právami správcu'
+                    Over ([bool]$bezi) 'program nič neukázal'
+                } else {
+                    Over ($text -match 'S-1-16-8192') 'okno nebeží so strednou úrovňou'
+                    Over $modul 'podvrh sa nenačítal ani bez práv správcu, skúška nič neskúša'
+                }
+            }
+        }
+    }
 }
 
 # ---- zora-cli ----
@@ -199,6 +295,8 @@ if ($Cli) {
     $volby = 'pocitac.casove-pasmo', 'pocitac.pomoc-na-dialku', 'konto.pripony-suborov'
     $politika = Get-ItemProperty $uac
     $dobre.Add("stroj: EnableLUA $($politika.EnableLUA), správca $($politika.ConsentPromptBehaviorAdmin), bežné konto $($politika.ConsentPromptBehaviorUser); $povodne")
+
+    $druhe = NoveHeslo zora-skuska2 -nove
 
     Skuska 'cudzí program so skrytou časťou nehovorí' { CudziKanal "$program\zora-cli.exe" }
 
@@ -309,6 +407,14 @@ if ($Cli) {
         $ladenie = $predtym = $true
         try {
             Over ([bool](Get-Process consent -ErrorAction SilentlyContinue)) 'otázka UAC sa neukázala'
+            # Kto kanál otvoriť smie a kto nie: rovnaký pokus pod kontom okna a pod iným bežným kontom.
+            $kanal = [IO.Directory]::GetFiles('\\.\pipe\') -match 'zora-[0-9a-f]{64}$'
+            Over (@($kanal).Count -eq 1) "kanál okna sa nenašiel: $kanal"
+            $pokus = "try { `$null = [IO.FileStream]::new('$kanal', 'Open', 'Read', 'ReadWrite'); 'PRIPOJENE' } catch { `$_.Exception.GetBaseException().GetType().Name }"
+            $von = AkoKonto $druhe $pokus
+            Over ($von -match 'UnauthorizedAccess') "iné bežné konto: $von"
+            $von = AkoBezny $pokus
+            Over ($von -match 'PRIPOJENE') "konto okna sa nepripojilo, skúška nič neskúša: $von"
             # Výsada na ladenie obchádza všetky práva a PowerShell ju má zapnutú, skrytá časť nie.
             $null = [Zora.Proces]::RtlAdjustPrivilege(20, $false, $false, [ref] $ladenie)
             # zistiť súbor, čítať údaje, čítať pamäť, ukončiť, zmeniť práva
@@ -346,9 +452,7 @@ if ($Cli) {
         Over ((Stav) -eq $povodne) "stav je $(Stav): $text"
     }
     Skuska 'obyčajný dvojklik prihláseného konta: konto aj počítač, druhý beh, vrátenie' {
-        # Vstavaného správcu UAC inak neobmedzuje; platí to pre jeho nové prihlásenie.
-        Set-ItemProperty $uac FilterAdministratorToken 1
-        $ja = NoveHeslo $env:USERNAME
+        $ja = Prihlaseny
         Stredna (AkoKonto $ja 'whoami /groups')
         $text = AkoKonto $ja "& $program\zora-cli.exe nastav $($volby -join ' ') --naozaj; 'kod ' + `$LASTEXITCODE"
         Over ((Stav) -eq 'Central Europe Standard Time, pomoc 0, skryté 0') "stav je $(Stav): $text"
@@ -361,6 +465,41 @@ if ($Cli) {
     }
 
     ZostavNastrahu
+    Skuska 'podvrh zostavy v priečinku .local nenačíta okno ani skrytá časť' {
+        $sam = "$praca\local"
+        New-Item -ItemType Directory $sam | Out-Null
+        Copy-Item $Cli "$sam\zora-cli.exe"
+        NastrazZostavu "$sam\zora-cli.exe"
+        $text = & "$sam\zora-cli.exe" nastav pocitac.pomoc-na-dialku --naozaj 2>&1 | Out-String
+        NicNenacitane
+        Over ((Stav) -eq $povodne) "stav je $(Stav): $text"
+        Obsahuje $text '.local'
+        & "$sam\zora-cli.exe" --skryta-cast x
+        Over ($LASTEXITCODE -eq 1) "skrytá časť skončila s kódom $LASTEXITCODE"
+        "$(Zostava)"
+    }
+    Skuska 'premenné prostredia konta na skrytej časti nič nezmenia' {
+        $falosne = "$praca\falosne"
+        New-Item -ItemType Directory "$falosne\ProgramData", "$falosne\Temp", "$falosne\Windows\System32" | Out-Null
+        $null = Nastraz "$falosne\Windows\System32"
+        $premenne = [ordered]@{
+            ProgramData = "$falosne\ProgramData"; SystemDrive = $falosne; windir = "$falosne\Windows"
+            TEMP = "$falosne\Temp"; TMP = "$falosne\Temp"; PATH = "$falosne\Windows\System32"
+        }
+        Set-Content "$praca\kde.ps1" "[Environment]::GetFolderPath('CommonApplicationData'), `$env:ProgramData, `$env:SystemDrive, `$env:windir, `$env:TEMP -join ' | ' | Set-Content $praca\kde.txt"
+        SPremennymi $premenne {
+            param($nastav)
+            $pwsh = (Get-Command pwsh).Source
+            $text = AkoKonto (Prihlaseny) "$nastav; Start-Process '$pwsh' -Verb RunAs -Wait -ArgumentList '-NoProfile', '-File', '$praca\kde.ps1'; & $program\zora-cli.exe nastav $($volby -join ' ') --naozaj"
+            $dobre.Add("priečinok ProgramData a premenné, ako ich vidí program s právami správcu: $(Get-Content "$praca\kde.txt" -ErrorAction SilentlyContinue)")
+            Over ((Stav) -eq 'Central Europe Standard Time, pomoc 0, skryté 0') "stav je $(Stav): $text"
+            $navyse = Get-ChildItem "$falosne\ProgramData", "$falosne\Temp" -Recurse -Name
+            $text = AkoKonto (Prihlaseny) "$nastav; & $program\zora-cli.exe vrat --naozaj"
+            Over ((Stav) -eq $povodne) "stav je $(Stav): $text"
+            Over (-not $navyse) "v podvrhnutých priečinkoch vzniklo: $($navyse -join ', ')"
+            NicNenacitane
+        }
+    }
     Skuska 'pri štarte sa nenačíta žiadna knižnica vedľa programu' { "$(Vinnici "$program\zora-cli.exe") knižníc po jednej" }
     Skuska 'podstrčené knižnice nenačíta okno ani skrytá časť' {
         $pocet = Nastraz $program
@@ -391,6 +530,11 @@ function Sprava([string] $druh, [string] $nazov, $riadky) {
     $text = ($riadky -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
     Write-Output "::$druh title=${nazov}::$text"
 }
+# 1 vždy rovnaké, 2 zvýšené cez UAC
+Add-Type -Namespace Zora -Name Token -MemberDefinition '[DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr token, int druh, out int udaj, int dlzka, out int treba);'
+$druh = $treba = 0
+$null = [Zora.Token]::GetTokenInformation([Security.Principal.WindowsIdentity]::GetCurrent().Token, 18, [ref] $druh, 4, [ref] $treba)
+$dobre.Add("druh práv tohto stroja: $druh")
 if ($dobre.Count) { Sprava notice "Skrytá časť: prešlo $($dobre.Count)" $dobre }
 if ($chyby.Count) {
     Sprava error "Skrytá časť: neprešlo $($chyby.Count)" $chyby
