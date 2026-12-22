@@ -42,14 +42,36 @@ function Zoznam([switch] $Naraz) {
     $najdene
 }
 
-# Vyberie vzhľad v prepínači a počká, kým ho prepínač ukazuje.
+# Vyberie vzhľad v prepínači a počká, kým ho prepínač ukazuje. Zatvorený prepínač svoje možnosti
+# čítačke neukáže, preto ho najprv otvorí. Kde to nejde, stlačí klávesy ako človek.
+Add-Type -AssemblyName System.Windows.Forms
+$vzhlady = 'Obzor', 'Svetlá v oknách', 'Dlaždice'
 function Vzhlad([string] $nazov) {
     $prepinac = Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Vzhľad okna' }
     Over ($null -ne $prepinac) 'chýba prepínač vzhľadu'
-    $moznost = $prepinac.FindFirst($vsade, (Podmienka $uia::NameProperty $nazov))
-    Over ($null -ne $moznost) "prepínač nepozná vzhľad $nazov"
-    $moznost.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-    $null = Pockaj "vzhľad $nazov" { $prepinac.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $nazov } 10
+    $vybrany = { $prepinac.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $nazov }
+    $sposoby = [ordered]@{
+        'z ponuky'  = {
+            $prepinac.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+            $moznost = Pockaj 'možnosť v ponuke' {
+                $uia::RootElement.FindAll($vsade, (Podmienka $uia::NameProperty $nazov)) | Where-Object { $_.Current.ControlType -eq $druhy::ListItem } | Select-Object -First 1
+            } 5
+            $moznost.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        }
+        'klávesmi' = {
+            $prepinac.SetFocus()
+            [Windows.Forms.SendKeys]::SendWait('{HOME}' + '{DOWN}' * $vzhlady.IndexOf($nazov) + '{ENTER}')
+        }
+    }
+    $preco = @()
+    foreach ($sposob in $sposoby.Keys) {
+        try {
+            & $sposoby[$sposob]
+            $null = Pockaj 'prepnutie' $vybrany 5
+            return $sposob
+        } catch { $preco += "${sposob}: $_" }
+    }
+    throw "vzhľad $nazov sa nedá vybrať – $($preco -join '; ')"
 }
 
 $pred = StavPocitaca
@@ -82,7 +104,7 @@ try {
 
     # ---- vzhľady: každý je inak rozložený a ukazuje tie isté voľby v rovnakom stave ----
     foreach ($vzhlad in 'Svetlá v oknách', 'Dlaždice', 'Obzor') {
-        Vzhlad $vzhlad
+        $ako = Vzhlad $vzhlad
         Start-Sleep -Milliseconds 300
         $vlavo = (Tlacidlo 'režim$').Current.BoundingRectangle.X - $okno.Current.BoundingRectangle.X -lt $okno.Current.BoundingRectangle.Width / 2
         Over ($vlavo -eq ($vzhlad -eq 'Svetlá v oknách')) "rozloženie vzhľadu $vzhlad"
@@ -175,5 +197,6 @@ if ($po -ne $pred) {
     exit 1
 }
 Write-Output "::notice title=Okno::stav volieb vidno za $prvy ms, pri druhom spustení za $druhy_ ms; pamäť $spolu MB ($sama MB Zora.exe, zvyšok $($rodina.Count - 1) procesov WebView2); v pokoji $praca ms práce procesora za 10 s; počítač je bez zmeny"
+Write-Output "::notice title=Vzhľady::Svetlá v oknách, Dlaždice aj Obzor ukazujú tie isté voľby v rovnakom stave, naposledy prepnuté $ako"
 Write-Output "::notice title=Voľby v okne::$prehlad. $suhrn$(if ($upozornenie) { " Upozornenie: $upozornenie" })"
 exit 0
