@@ -203,7 +203,11 @@
     align-items: baseline;
   }
 
-  #settings li:has(:checked) {
+  #settings li:has(.drive) {
+    grid-column: 1 / -1;
+  }
+
+  #settings li:has(> :checked) {
     border: 2px solid var(--tint);
     background: var(--tint);
     color: #fff;
@@ -222,7 +226,7 @@
   }
 
   /* Políčko zakrýva celú dlaždicu, preto ju prepne kliknutie kamkoľvek. */
-  #settings [type="checkbox"] {
+  #settings li > [type="checkbox"] {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -232,16 +236,16 @@
     cursor: pointer;
   }
 
-  #settings [type="checkbox"][aria-disabled] {
+  #settings li > [type="checkbox"][aria-disabled] {
     cursor: default;
   }
 
-  #settings [type="checkbox"]:focus-visible {
+  #settings li > [type="checkbox"]:focus-visible {
     outline-color: currentColor;
     outline-offset: -3px;
   }
 
-  #settings :checked::after {
+  #settings li > :checked::after {
     content: "✓";
     position: absolute;
     right: 9px;
@@ -262,7 +266,7 @@
     text-align: left;
   }
 
-  li:has(:checked) :is(.state, .today, .help) {
+  li:has(> :checked) :is(.state, .today, .help, .quiet) {
     color: inherit;
   }
 
@@ -271,7 +275,7 @@
     padding: 0 16px 0 0;
   }
 
-  .entry input {
+  .entry :is(input:not([type="checkbox"]), select) {
     max-width: none;
     height: 32px;
     border-radius: 4px;
@@ -330,6 +334,27 @@
   @media (prefers-reduced-motion: no-preference) {
     #parts i {
       transition: background 0.3s;
+    }
+  }
+
+  @media (min-width: 1081px) {
+    /* Všetky polia sieťového disku sú vedľa seba, pod heslom to, čo k nemu patrí. */
+    .entry.drive {
+      display: grid;
+      grid-template-columns: 64px 1.2fr 1.1fr 1.1fr;
+      align-items: start;
+    }
+
+    .drive label {
+      max-width: none;
+    }
+
+    .drive .help {
+      grid-area: 2 / 1 / auto / 3;
+    }
+
+    .drive .quiet {
+      justify-self: end;
     }
   }
 

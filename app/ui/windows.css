@@ -269,6 +269,10 @@
     padding: 8px 0 2px;
   }
 
+  #settings li:has(.drive) {
+    grid-column: 1 / -1;
+  }
+
   #settings [type="checkbox"] {
     grid-area: 1 / 2 / 3 / 3;
     align-self: center;
@@ -289,11 +293,11 @@
     background: #fff;
   }
 
-  #settings :checked {
+  #settings [type="checkbox"]:checked {
     background: var(--accent);
   }
 
-  #settings :checked::before {
+  #settings [type="checkbox"]:checked::before {
     background: var(--on-accent);
     transform: translateX(18px);
   }
@@ -304,7 +308,7 @@
     height: 34vh;
     padding: 14px 20px;
     display: grid;
-    grid-template-columns: 1.3fr 1.1fr 1.15fr 0.75fr;
+    grid-template-columns: 1.5fr 1.05fr 1.15fr 0.75fr;
     align-content: start;
     gap: 6px 18px;
   }
@@ -387,6 +391,27 @@
     #settings [type="checkbox"]::before {
       transition: 0.2s;
       transition-property: background-color, transform;
+    }
+  }
+
+  @media (min-width: 1081px) {
+    /* Všetky polia sieťového disku sú vedľa seba, pod heslom to, čo k nemu patrí. */
+    .entry.drive {
+      display: grid;
+      grid-template-columns: 76px 1.5fr 1fr 1.1fr;
+      align-items: start;
+    }
+
+    .drive label {
+      max-width: none;
+    }
+
+    .drive .help {
+      grid-area: 2 / 1 / auto / 3;
+    }
+
+    .drive .quiet {
+      justify-self: end;
     }
   }
 

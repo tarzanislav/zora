@@ -226,7 +226,9 @@ function addDrive(setting) {
 
 /** Nech pri písaní vidno celú voľbu aj s radou pod poľami, ak sa do zoznamu zmestí. */
 function showWhole({ row }) {
-  const fits = row.offsetHeight <= byId("settings").clientHeight;
+  // Podľa vzhľadu sa posúva zoznam skupiny alebo všetky skupiny spolu.
+  const heights = [row.parentElement, byId("settings")].map(({ clientHeight }) => clientHeight);
+  const fits = row.offsetHeight <= Math.min(...heights);
   if (fits) row.scrollIntoView({ block: "nearest" });
 }
 

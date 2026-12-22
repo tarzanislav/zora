@@ -82,6 +82,10 @@
     #groups button {
       padding: 4px 8px;
     }
+
+    .entry.drive {
+      padding-left: 0;
+    }
   }
 
   @media (max-height: 640px) {
