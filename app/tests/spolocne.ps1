@@ -92,3 +92,41 @@ function Zatvor {
 }
 
 function StavPocitaca { (& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/stav.ps1" | Out-String) + "kód $LASTEXITCODE" }
+
+function Oznam([string] $druh, [string] $nazov, [string] $text) {
+    $text = $text.Trim().Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+    Write-Output "::$druh title=${nazov}::$text"
+}
+
+# ---- okno pod obyčajne prihláseným kontom, ako po dvojkliku ----
+
+$uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+
+# Prihlásené konto bez práv správcu, teda obyčajný dvojklik. Vstavaného správcu UAC inak
+# neobmedzuje. Náhodné heslo sa nikdy nevypíše a so strojom zanikne.
+function PripravKonto {
+    Set-ItemProperty $uac FilterAdministratorToken 1
+    $znaky = [char[]](48..57 + 65..90 + 97..122)
+    $tajne = -join (1..12 | ForEach-Object { $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }) + 'a1'
+    net user $env:USERNAME $tajne | Out-Null
+    Over ($LASTEXITCODE -eq 0) 'konto sa nepodarilo pripraviť'
+    $script:konto = [pscredential]::new("$env:COMPUTERNAME\$env:USERNAME", (ConvertTo-SecureString $tajne -AsPlainText -Force))
+}
+
+function Spusti {
+    $script:proces = Start-Process "$vedla\Zora.exe" -Credential $konto -WorkingDirectory $praca -PassThru -LoadUserProfile
+    CakajNaOkno
+}
+
+function MaText([string] $vzor) { Texty | Where-Object { $_ -match $vzor } | Select-Object -First 1 }
+
+# Stlačí tlačidlo a počká na potvrdenie. Hneď po ukázaní potvrdenie schválne neplatí.
+function Potvrdenie([string] $tlacidlo, [string] $nadpis) {
+    Stlac (Tlacidlo $tlacidlo)
+    $null = Pockaj $nadpis { (Texty) -contains $nadpis }
+    Start-Sleep 1
+}
+
+function Nadpis([string] $ktory, [int] $sekund = 180) {
+    $null = Pockaj $ktory { (Texty) -contains $ktory } $sekund
+}
