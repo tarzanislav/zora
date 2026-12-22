@@ -142,8 +142,8 @@ fn explain(code: WIN32_ERROR) -> SystemError {
         ERROR_BAD_NET_NAME | ERROR_DEV_NOT_EXIST | ERROR_PATH_NOT_FOUND | ERROR_FILE_NOT_FOUND
         | ERROR_INVALID_NAME => "na serveri taký adresár nie je",
         ERROR_SESSION_CREDENTIAL_CONFLICT => {
-            "k serveru už je pripojenie pod iným menom; odhlás sa z Windows, prihlás sa a skús to \
-             znova"
+            "k serveru už je pripojenie pod iným menom alebo s iným heslom; skontroluj ich, prípadne \
+             sa odhlás z Windows, prihlás sa a skús to znova"
         }
         ERROR_SMB_GUEST_LOGON_BLOCKED => {
             "server chce pustiť hosťa bez overenia a to Windows odmieta; na serveri vypni prístup \

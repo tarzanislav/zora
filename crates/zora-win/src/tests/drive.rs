@@ -2,6 +2,8 @@
 //! adresár a založí dve dočasné kontá, jedno s náhodným heslom a jedno bez hesla.
 
 use std::fs;
+use std::net::UdpSocket;
+use std::net::UdpSocket;
 
 use windows_sys::Win32::NetworkManagement::WNet::CONNECT_TEMPORARY;
 use zora_core::catalog::Hive;
@@ -126,45 +128,64 @@ fn disconnect(drive: &Drive) -> Result<(), String> {
     Ok(())
 }
 
-/// K serveru už vedie spojenie pod tým istým menom, napríklad z Prieskumníka. Zlé heslo musí ZORA
-/// odmietnuť aj vtedy a správne prijať. Čo na zlé heslo povie samotný Windows, ukáže správa.
+/// K serveru už vedie spojenie pod tým istým menom: so zadaným heslom, alebo také, aké Windows vytvorí
+/// sám pod prihláseným kontom, napríklad keď človek otvorí server v Prieskumníkovi. Zlé heslo musí
+/// ZORA odmietnuť vždy a správne prijať. Čo na zlé heslo povie samotný Windows, ukáže správa.
 fn password_beside_a_connection(bench: &Bench, letter: Letter) {
     const WRONG: &str = "zle-heslo";
-    const NAMES: [&str; 2] = ["zora-adresar", "zora-druhy"];
-    let share = |name: &str| format!(r"\\127.0.0.1\{name}");
-    let user = User::try_from(USER.to_owned()).unwrap();
-    let windows = |name: &str, password: &str| {
-        let login = Secret::new(password).unwrap();
-        connect_once(None, &share(name), Some((&user, &login)), CONNECT_TEMPORARY)
+    // Vlastná adresa v sieti je pre Windows iný server než 127.0.0.1. Nič sa pritom neposiela.
+    let socket = UdpSocket::bind("0.0.0.0:0").unwrap();
+    socket.connect("192.0.2.1:9").unwrap();
+    let own = socket.local_addr().unwrap().ip().to_string();
+    let logged_in = crate::process::user_name().unwrap();
+    let typed = target(letter, "127.0.0.1", SHARE, USER);
+    let other = target(letter, "127.0.0.1", r"zora-druhy\pod priečinok", USER);
+    let same = target(letter, &own, SHARE, &logged_in);
+
+    let share = |drive: &Drive| {
+        let parts: Vec<&str> = drive.path.parts().take(2).collect();
+        format!(r"\\{}", parts.join(r"\"))
     };
-    // Ktoré pokusy prešli, závisí od Windows, preto sa zruší všetko, čo ostalo.
+    let once = |drive: &Drive, password: &str| {
+        let password = Secret::new(password).unwrap();
+        let login = Some((drive.user.as_ref().unwrap(), &password));
+        connect_once(None, &share(drive), login, CONNECT_TEMPORARY)
+    };
     let clean = || {
-        for name in NAMES {
-            while cancel(&share(name), 0).is_ok() {}
+        for drive in [&typed, &other, &same] {
+            while cancel(&share(drive), 0).is_ok() {}
         }
     };
-    let told = NAMES.map(|name| {
-        windows(NAMES[0], &bench.0).unwrap();
-        let answer = windows(name, WRONG);
-        clean();
-        match answer {
-            Ok(()) => format!("{name}: Windows zlé heslo PRIJAL"),
-            Err(error) => format!("{name}: Windows zlé heslo odmietol, {error}"),
+    let mut told = Vec::new();
+    let mut fooled = false;
+    for (name, drive) in [
+        ("zadané heslo, ten istý adresár", &typed),
+        ("zadané heslo, iný adresár", &other),
+        ("prihlásené konto", &same),
+    ] {
+        // Otvorený priečinok drží spojenie, ktoré Windows vytvoril sám.
+        let mut folder = None;
+        if drive.path.server() == typed.path.server() {
+            once(&typed, &bench.0).unwrap();
+        } else {
+            folder = fs::read_dir(drive.path.to_string()).ok();
+            told.push(format!("{name}: spojenie je {}", folder.is_some()));
         }
-    });
-    message("notice", "Zlé heslo pri živom spojení k serveru", &told);
-    let told = NAMES.map(|name| {
-        windows(NAMES[0], &bench.0).unwrap();
-        let drive = target(letter, "127.0.0.1", &format!(r"{name}\pod priečinok"), USER);
-        let error = connect(&drive, WRONG).unwrap_err();
-        nothing_left(&drive);
-        connect(&drive, &bench.0).unwrap();
-        disconnect(&drive).unwrap();
-        nothing_left(&drive);
+        let windows = once(drive, WRONG).map_err(|error| error.to_string());
+        let zora = connect(drive, WRONG);
+        fooled |= zora.is_ok();
+        told.push(format!("{name}: Windows {windows:?}, ZORA {zora:?}"));
+        drop(folder);
         clean();
-        format!("{name}: ZORA zlé heslo odmietla, {error}")
-    });
-    message("notice", "Zlé heslo a ZORA", &told);
+    }
+    message("notice", "Zlé heslo pri živom spojení k serveru", &told);
+    assert!(!fooled, "{told:?}");
+
+    once(&typed, &bench.0).unwrap();
+    connect(&typed, &bench.0).unwrap();
+    disconnect(&typed).unwrap();
+    clean();
+    [typed, other, same].iter().for_each(nothing_left);
 }
 
 #[test]
