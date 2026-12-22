@@ -22,7 +22,7 @@ pub mod windows;
 
 pub use helper::serve;
 pub use session::{Last, Session, Undone};
-pub use store::Store;
+pub use store::{Folder, Records, begin, run_number};
 
 /// Spojenie s druhou časťou programu.
 pub trait Link: std::io::Read + std::io::Write {

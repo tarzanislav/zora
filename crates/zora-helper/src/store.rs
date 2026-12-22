@@ -1,96 +1,125 @@
-//! Priečinok so záznamami vrátenia, jeden súbor na jeden beh.
+//! Záznamy vrátenia, jeden na každý beh.
 
 use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zora_core::record::Record;
 
-/// Otvorí súbor záznamu na čítanie a podľa potreby overí, že mu možno veriť.
-type Open = fn(&Path) -> Result<File, String>;
-
-/// Priečinok so záznamami.
+/// Miesto so záznamami: okno ich má v priečinku konta, skrytá časť v registri počítača.
 ///
-/// Súbor sa volá podľa času začiatku behu v milisekundách, takže najväčšie číslo je posledný beh.
-#[derive(Debug)]
-pub struct Store {
-    folder: PathBuf,
-    open: Open,
-    /// Overený priečinok ostáva otvorený, aby ho nikto nevymenil, kým sa s ním pracuje.
-    _held: Option<File>,
+/// Beh je označený časom svojho začiatku v milisekundách, takže najväčšie číslo je posledný.
+pub trait Records {
+    /// Čísla všetkých behov. Čo číslo nie je, to sa preskočí.
+    fn numbers(&self) -> Result<Vec<u64>, String>;
+
+    /// Obsadí číslo pre nový beh. Ak ho má niekto iný, vráti `false` a nič nezmení.
+    fn claim(&self, number: u64) -> Result<bool, String>;
+
+    /// Prečíta záznam. Obsadený beh, do ktorého sa ešte nič nezapísalo, nič ani nezmenil.
+    fn load(&self, number: u64) -> Result<Record, String>;
+
+    /// Trvalo uloží záznam behu, ktorý obsadil volajúci.
+    fn save(&self, number: u64, record: &Record) -> Result<(), String>;
+
+    /// Zmaže záznam behu, ktorý už netreba. Chýbajúci neprekáža.
+    fn remove(&self, number: u64) -> Result<(), String>;
 }
 
-impl Store {
-    /// Priečinok so záznamami. `held` je jeho otvorený deskriptor, ak ho treba držať.
-    pub fn new(folder: PathBuf, held: Option<File>, open: Open) -> Self {
-        Self {
-            folder,
-            open,
-            _held: held,
-        }
+/// Číslo posledného behu.
+pub(crate) fn newest(records: &dyn Records) -> Result<Option<u64>, String> {
+    Ok(records.numbers()?.into_iter().max())
+}
+
+/// Začne nový beh a vráti jeho číslo: dnešný čas, vždy však viac než všetky doterajšie aj než
+/// `after`. Hodiny nového počítača bývajú posunuté a poradie behov sa pokaziť nesmie. Dve ZORY
+/// naraz nikdy nedostanú to isté číslo.
+pub fn begin(records: &dyn Records, after: Option<u64>) -> Result<u64, String> {
+    let next = |number: u64| {
+        let next = number.checked_add(1);
+        next.ok_or_else(|| "záznam má neprípustné číslo".to_owned())
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as u64);
+    let mut number = match newest(records)?.max(after) {
+        Some(last) => next(last)?.max(now),
+        None => now,
+    };
+    while !records.claim(number)? {
+        number = next(number)?;
+    }
+    Ok(number)
+}
+
+/// Priečinok so záznamami, na každý beh jeden súbor. Vznikne až s prvým behom.
+#[derive(Debug)]
+pub struct Folder(PathBuf);
+
+impl Folder {
+    /// Záznamy v tomto priečinku.
+    pub fn new(path: PathBuf) -> Self {
+        Self(path)
     }
 
     fn path(&self, number: u64) -> PathBuf {
-        self.folder.join(format!("{number}.json"))
+        self.0.join(format!("{number}.json"))
     }
 
     fn error(&self, error: &std::io::Error) -> String {
-        format!("priečinok {}: {error}", self.folder.display())
+        format!("priečinok {}: {error}", self.0.display())
     }
+}
 
-    /// Číslo posledného behu. Iné súbory v priečinku sa preskočia.
-    pub fn newest(&self) -> Result<Option<u64>, String> {
-        let mut newest = None;
-        let files = match fs::read_dir(&self.folder) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+impl Records for Folder {
+    fn numbers(&self) -> Result<Vec<u64>, String> {
+        let files = match fs::read_dir(&self.0) {
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             result => result.map_err(|error| self.error(&error))?,
         };
+        let mut numbers = Vec::new();
         for file in files {
-            let file = file.map_err(|error| self.error(&error))?;
-            let name = file.file_name();
+            let name = file.map_err(|error| self.error(&error))?.file_name();
             let number = name.to_str().and_then(|name| name.strip_suffix(".json"));
-            let number = number.and_then(|number| number.parse().ok());
-            // Iný zápis toho istého čísla, napríklad s nulou na začiatku, by našiel iný súbor.
-            newest = newest.max(number.filter(|n| self.path(*n).file_name() == Some(&name)));
+            numbers.extend(number.and_then(run_number));
         }
-        Ok(newest)
+        Ok(numbers)
     }
 
-    /// Číslo pre nový beh: dnešný čas, vždy však vyššie než všetky doterajšie aj než `after`.
-    /// Hodiny nového počítača bývajú posunuté a poradie behov sa pokaziť nesmie.
-    pub fn next(&self, after: Option<u64>) -> Result<u64, String> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |time| time.as_millis() as u64);
-        match self.newest()?.max(after) {
-            None => Ok(now),
-            Some(last) => last
-                .checked_add(1)
-                .map(|next| next.max(now))
-                .ok_or_else(|| "záznam má neprípustné číslo".to_owned()),
+    fn claim(&self, number: u64) -> Result<bool, String> {
+        fs::create_dir_all(&self.0).map_err(|error| self.error(&error))?;
+        match File::create_new(self.path(number)) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(self.error(&error)),
         }
     }
 
-    /// Prečíta záznam behu.
-    pub fn load(&self, number: u64) -> Result<Record, String> {
-        let path = self.path(number);
-        (self.open)(&path)
-            .and_then(Record::read)
-            .map_err(|reason| format!("záznam {}: {reason}", path.display()))
+    fn load(&self, number: u64) -> Result<Record, String> {
+        let file = File::open(self.path(number)).map_err(|error| self.error(&error))?;
+        let size = file.metadata().map_err(|error| self.error(&error))?.len();
+        if size == 0 {
+            return Ok(Record::default());
+        }
+        Record::read(file).map_err(|reason| format!("{}: {reason}", self.path(number).display()))
     }
 
-    /// Uloží záznam behu. Priečinok vznikne až tu, samo pozeranie po sebe nič nenechá.
-    pub fn save(&self, number: u64, record: &Record) -> Result<(), String> {
-        fs::create_dir_all(&self.folder).map_err(|error| self.error(&error))?;
+    fn save(&self, number: u64, record: &Record) -> Result<(), String> {
         record.save(&self.path(number))
     }
 
-    /// Zmaže záznam behu, ktorý už netreba. Chýbajúci neprekáža.
-    pub fn remove(&self, number: u64) -> Result<(), String> {
+    fn remove(&self, number: u64) -> Result<(), String> {
         match fs::remove_file(self.path(number)) {
             Err(error) if error.kind() != ErrorKind::NotFound => Err(self.error(&error)),
             _ => Ok(()),
         }
     }
+}
+
+/// Číslo behu z jeho názvu. Iný zápis toho istého čísla, napríklad s nulou na začiatku, by ukázal
+/// na iný záznam, preto sa neuzná.
+pub fn run_number(name: &str) -> Option<u64> {
+    let number: u64 = name.parse().ok()?;
+    (number.to_string() == name).then_some(number)
 }

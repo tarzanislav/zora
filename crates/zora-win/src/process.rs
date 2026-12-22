@@ -7,10 +7,9 @@ use std::ptr;
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{
-    CheckTokenMembership, CreateWellKnownSid, DACL_SECURITY_INFORMATION, GetTokenInformation,
-    SetKernelObjectSecurity, TOKEN_ACCESS_MASK, TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER,
-    TokenElevation, TokenElevationType, TokenElevationTypeDefault, TokenUser,
-    WinBuiltinAdministratorsSid,
+    CheckTokenMembership, CreateWellKnownSid, GetTokenInformation, TOKEN_ACCESS_MASK,
+    TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenElevationType,
+    TokenElevationTypeDefault, TokenUser, WinBuiltinAdministratorsSid,
 };
 use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
@@ -24,21 +23,20 @@ use windows_sys::Win32::System::RemoteDesktop::{
     WTSUserName,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessId, OpenProcess, OpenProcessToken, PROCESS_NAME_NATIVE,
-    PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     ShellExecuteExW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    MB_ICONWARNING, MB_OK, MB_SERVICE_NOTIFICATION, MessageBoxW, SW_HIDE,
+};
 use windows_sys::core::{PWSTR, w};
 use zora_core::system::SystemError;
 
 use crate::error::{check_bool, error, last_code, wide};
-use crate::security::{Descriptor, Local, copy_text, wide_path};
+use crate::security::{Local, copy_text, wide_path};
 
 /// Najdlhšia cesta, akú Windows pozná.
 const MAX_PATH: usize = 32 * 1024;
@@ -202,23 +200,6 @@ pub fn is_administrator() -> Result<bool, SystemError> {
     Ok(member != 0)
 }
 
-/// Dovolí správcom zistiť, ktorý súbor je tento proces, a nič viac.
-///
-/// Skrytá časť môže bežať pod iným kontom správcu a bez tohto by svojho rodiča neoverila. Konto
-/// a systém si ponechajú všetky práva, ktoré na proces mali.
-pub fn let_administrators_identify() -> Result<(), SystemError> {
-    let account = account_sid()?;
-    let descriptor = Descriptor::new(&format!(
-        "D:(A;;0x1fffff;;;SY)(A;;0x1fffff;;;{account})(A;;{PROCESS_QUERY_LIMITED_INFORMATION:#x};;;BA)"
-    ))?;
-    // SAFETY: volanie nemá podmienky; vracia stálu značku tohto programu, nezatvára sa.
-    let process = unsafe { GetCurrentProcess() };
-    // SAFETY: `process` je platný a `descriptor` vyplnil Windows a volanie prežije.
-    check_bool(unsafe {
-        SetKernelObjectSecurity(process, DACL_SECURITY_INFORMATION, descriptor.as_ptr())
-    })
-}
-
 /// Číslo procesu, ktorý tento spustil. Pri spustení cez UAC je ním ten, kto oň požiadal.
 pub(crate) fn parent() -> Result<u32, SystemError> {
     // SAFETY: volanie nemá podmienky.
@@ -242,59 +223,6 @@ pub(crate) fn parent() -> Result<u32, SystemError> {
         more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
     }
     Err(SystemError::Other("proces nemá záznam".to_owned()))
-}
-
-/// Či proces s týmto číslom beží z toho istého súboru ako tento.
-pub(crate) fn is_same_program(id: u32) -> Result<bool, SystemError> {
-    // SAFETY: volanie nemá podmienky; vracia stálu značku tohto programu, nezatvára sa.
-    let own = image(unsafe { GetCurrentProcess() })?;
-    // SAFETY: volanie nemá podmienky, na neznáme číslo odpovie chybou.
-    let other = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id) };
-    if other.is_null() {
-        return Err(error(last_code()));
-    }
-    // SAFETY: proces je práve otvorený, patrí iba tejto hodnote a zatvára sa cez CloseHandle.
-    let other = unsafe { OwnedHandle::from_raw_handle(other) };
-    let other = image(other.as_raw_handle())?;
-    if own.to_lowercase() == other.to_lowercase() {
-        return Ok(true);
-    }
-    // Cesta v sieti sa neotvára: cudzí server by tak dostal prihlásenie správcu.
-    if own.starts_with(NETWORK) || other.starts_with(NETWORK) {
-        return Ok(false);
-    }
-    // Ten istý súbor môže mať aj krátke meno (8.3); skutočnú cestu povie až otvorenie.
-    let path = |name: &str| {
-        let path = Path::new(r"\\?\GLOBALROOT").join(name.trim_start_matches('\\'));
-        path.canonicalize()
-            .map_err(|error| SystemError::Other(error.to_string()))
-    };
-    Ok(path(&own)? == path(&other)?)
-}
-
-/// Začiatok vnútorného názvu každého súboru v sieti.
-const NETWORK: &str = r"\Device\Mup\";
-
-/// Súbor procesu pod názvom, ktorý používa jadro Windows. Nezávisí od písmen diskov, ktoré môže
-/// mať každé konto iné.
-fn image(process: HANDLE) -> Result<String, SystemError> {
-    let mut name = vec![0; MAX_PATH];
-    let mut size = MAX_PATH as u32;
-    // SAFETY: proces je otvorený s právom na túto otázku, `name` je miesto na výsledok a `size`
-    // jeho skutočná dĺžka.
-    check_bool(unsafe {
-        QueryFullProcessImageNameW(process, PROCESS_NAME_NATIVE, name.as_mut_ptr(), &mut size)
-    })?;
-    let name = String::from_utf16(name.get(..size as usize).unwrap_or_default())
-        .map_err(|_| SystemError::UnexpectedType)?;
-    Ok(match name.strip_prefix(NETWORK) {
-        // Pripojený sieťový disk pridá pred server časti začínajúce sa bodkočiarkou.
-        Some(rest) => {
-            let parts: Vec<&str> = rest.split('\\').filter(|p| !p.starts_with(';')).collect();
-            format!("{NETWORK}{}", parts.join("\\"))
-        }
-        None => name,
-    })
 }
 
 /// Spustený proces. Kým hodnota žije, jeho číslo nemôže dostať iný.
@@ -340,6 +268,19 @@ pub fn launch_elevated(program: &Path, parameters: &str) -> Result<Option<Proces
     match unsafe { GetProcessId(handle.as_raw_handle()) } {
         0 => Err(error(last_code())),
         id => Ok(Some(Process { handle, id })),
+    }
+}
+
+/// Ukáže systémové okienko a počká, kým ho človek zatvorí.
+///
+/// Kreslí ho samotný Windows, nie tento program: bežné okienko by si načítalo vzhľad okien
+/// (`comctl32`) a s právami správcu sa má načítať čo najmenej.
+pub fn show_message(text: &str) {
+    let style = MB_OK | MB_ICONWARNING | MB_SERVICE_NOTIFICATION;
+    if let Ok(text) = wide(text) {
+        // SAFETY: oba texty sú ukončené nulou a volanie prežijú; pri tejto voľbe má byť okno, ku
+        // ktorému okienko patrí, nulové.
+        unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w!("ZORA"), style) };
     }
 }
 

@@ -11,46 +11,41 @@ use zora_core::catalog::{Scope, Setting};
 use zora_core::record::Record;
 use zora_core::system::System;
 
+use crate::part::{self, Target};
 use crate::protocol::{MAX_REQUEST, Reply, Request, receive, send};
-use crate::{Link, Store, part};
+use crate::store::newest;
+use crate::{Link, Records, begin};
 
 /// Okno pošle žiadosť hneď po ohlásení a správy stále číta. Kto mlčí dlhšie, okno nie je.
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Vykoná jednu žiadosť a skončí. Každá chyba v reči znamená koniec bez odpovede.
-///
-/// `store` pripraví priečinok na záznamy počítača, a keď mu nemožno veriť, povie prečo.
 pub fn serve(
     link: &mut dyn Link,
     system: &mut dyn System,
     catalog: &[Setting],
-    store: &dyn Fn() -> Result<Store, String>,
+    records: &dyn Records,
 ) -> io::Result<()> {
     send(link, PATIENCE, &Reply::Ready)?;
     match receive(link, PATIENCE, MAX_REQUEST)? {
         Request::Set(ids) => {
             let settings = choose(catalog, &ids)?;
-            let store = store();
-            let target = match &store {
-                Ok(store) => store.next(None).map(|number| (store, number)),
-                Err(reason) => Err(reason.clone()),
-            };
+            let target: Target<'_> = begin(records, None).map(|number| (records, number));
             let mut record = Record::default();
             let mut sink = |reply| send(link, PATIENCE, &reply);
             let computer = Scope::Computer;
             let done = part::set(system, computer, &settings, &target, &mut record, &mut sink);
-            if let (true, Ok((store, number))) = (record.entries.is_empty(), &target) {
-                // Po neúspešnej zmene mohol ostať prázdny záznam. Neškodí, iba by zavadzal.
-                let _ = store.remove(*number);
+            if let (true, Ok((_, number))) = (record.entries.is_empty(), &target) {
+                // Nič sa nezmenilo. Prázdny beh neškodí, pri vrátení by iba zavadzal.
+                let _ = records.remove(*number);
             }
             done?;
         }
         Request::Undo => {
-            if let Err(reason) = undo(link, system, catalog, store) {
+            if let Err(reason) = undo(link, system, catalog, records) {
                 return send(link, PATIENCE, &Reply::Refused(reason));
             }
         }
-        Request::Quit => {}
     }
     send(link, PATIENCE, &Reply::Finished)
 }
@@ -76,19 +71,18 @@ fn undo(
     link: &mut dyn Link,
     system: &mut dyn System,
     catalog: &[Setting],
-    store: &dyn Fn() -> Result<Store, String>,
+    records: &dyn Records,
 ) -> Result<(), String> {
-    let store = store()?;
-    let Some(number) = store.newest()? else {
+    let Some(number) = newest(records)? else {
         return Ok(());
     };
-    let record = store.load(number)?;
+    let record = records.load(number)?;
     let settled = part::undo(system, Scope::Computer, catalog, &record, &mut |reply| {
         // Prerušené spojenie sa prejaví pri poslednej správe.
         let _ = send(link, PATIENCE, &reply);
     });
     if settled {
-        store.remove(number)?;
+        records.remove(number)?;
     }
     Ok(())
 }

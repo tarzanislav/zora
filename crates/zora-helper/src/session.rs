@@ -11,7 +11,8 @@ use zora_core::system::System;
 
 use crate::part::{self, Target};
 use crate::protocol::{MAX_REPLY, Reply, Request, SetReport, SetResult, UndoResult, receive, send};
-use crate::{Link, Store};
+use crate::store::newest;
+use crate::{Folder, Link, Records, begin};
 
 /// Najdlhšie čakanie na ďalšiu správu. Jedna voľba môže zastavovať viac služieb a pri neúspechu
 /// ich aj spúšťať späť, na každú sa čaká najviac pol minúty.
@@ -27,9 +28,9 @@ pub struct Session<'a> {
     /// Tento počítač.
     pub system: Box<dyn System + 'a>,
     /// Záznamy konta, alebo dôvod, prečo sa voľby konta vynechajú.
-    pub account: Result<Store, String>,
-    /// Otvorí záznamy počítača na čítanie; `None`, keď ešte žiadne nie sú.
-    pub computer: Box<dyn Fn() -> Result<Option<Store>, String> + 'a>,
+    pub account: Result<Folder, String>,
+    /// Záznamy počítača. Okno ich iba číta.
+    pub computer: Box<dyn Records + 'a>,
     /// Spustenie skrytej časti.
     pub helper: Start<'a>,
 }
@@ -123,20 +124,16 @@ impl Session<'_> {
         }
         let own = distinct(settings, Scope::Account);
         let target: Target<'_> = match &self.account {
-            Ok(store) => {
-                let computer = (self.computer)().ok().flatten();
-                let newest = computer.and_then(|store| store.newest().ok().flatten());
-                store.next(newest).map(|number| (store, number))
+            // Beh konta sa začne vždy, aj keď sa mení iba počítač: podľa neho sa pri vrátení pozná,
+            // že novší záznam počítača patrí k tomuto behu.
+            Ok(records) => {
+                let after = newest(&*self.computer).unwrap_or_default();
+                begin(records, after).map(|number| (records as &dyn Records, number))
             }
             Err(reason) => Err(reason.clone()),
         };
         let mut record = Record::default();
         if !remote.is_empty() {
-            // Aj prázdny záznam konta označí začiatok behu: podľa neho sa pri vrátení pozná, že
-            // novší záznam počítača patrí k tomuto behu.
-            if let Ok((store, number)) = &target {
-                let _ = store.save(*number, &record);
-            }
             set_computer(&mut self.helper, &remote, &mut results);
         }
         let computer_changed = remote.iter().any(|setting| {
@@ -173,11 +170,11 @@ impl Session<'_> {
                 }
             }
         }
-        if let (true, false, Ok((store, number))) =
+        if let (true, false, Ok((records, number))) =
             (record.entries.is_empty(), computer_changed, &target)
         {
             // Nič sa nezmenilo, prázdny beh by pri vrátení iba zavadzal.
-            let _ = store.remove(*number);
+            let _ = records.remove(*number);
         }
         settings
             .iter()
@@ -192,20 +189,17 @@ impl Session<'_> {
 
     /// Ako [`Session::last`], a k tomu, či záznamy počítača vôbec možno čítať.
     fn find_last(&self) -> (Last, bool) {
-        let newest = |store: &Store| match store.newest()? {
-            Some(number) => Ok(Some((number, store.load(number)?))),
+        let load = |records: &dyn Records| match newest(records)? {
+            Some(number) => Ok(Some((number, records.load(number)?))),
             None => Ok(None),
         };
         let mut last = Last::default();
-        match self.account.as_ref().map_err(Clone::clone).and_then(newest) {
+        let account = self.account.as_ref().map_err(Clone::clone);
+        match account.and_then(|records| load(records)) {
             Ok(found) => last.account = found,
             Err(reason) => last.problems.push(reason),
         }
-        let computer = (self.computer)().and_then(|store| match store {
-            Some(store) => newest(&store),
-            None => Ok(None),
-        });
-        match computer {
+        match load(&*self.computer) {
             Ok(found) => {
                 // Starší záznam počítača patrí k skoršiemu behu, príde naň rad nabudúce.
                 let start = last.account.as_ref().map_or(0, |(number, _)| *number);
@@ -244,12 +238,12 @@ impl Session<'_> {
                 undone.problems.push(reason);
             }
         }
-        if let (Some((number, record)), Ok(store)) = (&last.account, &self.account) {
+        if let (Some((number, record)), Ok(records)) = (&last.account, &self.account) {
             let (scope, catalog) = (Scope::Account, self.catalog);
             settled &= part::undo(&mut *self.system, scope, catalog, record, &mut note);
             // Kým nie je hotová aj časť pre počítač, ostáva záznam oboch: nabudúce sa podľa neho
             // nájde ten istý beh a čo už je vrátené, to sa iba potvrdí.
-            if settled && let Err(reason) = store.remove(*number) {
+            if settled && let Err(reason) = records.remove(*number) {
                 undone.problems.push(reason);
             }
         }

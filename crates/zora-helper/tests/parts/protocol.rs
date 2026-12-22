@@ -68,7 +68,6 @@ fn messages_survive_the_way_there_and_back() {
     for message in [
         Request::Set(vec![EDGE.to_owned(), "žltý \"kôň\"".to_owned()]),
         Request::Undo,
-        Request::Quit,
     ] {
         let mut tape = Tape::default();
         send(&mut tape, TIME, &message).unwrap();
@@ -93,11 +92,11 @@ fn messages_survive_the_way_there_and_back() {
 
 #[test]
 fn length_has_a_hard_limit_and_is_not_trusted() {
-    let quit = br#"{"version":1,"message":"quit"}"#;
+    let undo = br#"{"version":1,"message":"undo"}"#;
     // Presne po strop áno, o bajt viac nie.
-    let mut text = quit.to_vec();
+    let mut text = undo.to_vec();
     text.resize(MAX_REQUEST as usize, b' ');
-    assert_eq!(request(&mut Tape::frame(&text)), Ok(Request::Quit));
+    assert_eq!(request(&mut Tape::frame(&text)), Ok(Request::Undo));
     text.push(b' ');
     assert_eq!(
         request(&mut Tape::frame(&text)),
@@ -110,7 +109,7 @@ fn length_has_a_hard_limit_and_is_not_trusted() {
     }
     // Ohlásených 64 KB, prišlo 30 bajtov: miesto sa nesmie pripraviť podľa ohlásenej dĺžky.
     let mut input = MAX_REQUEST.to_le_bytes().to_vec();
-    input.extend_from_slice(quit);
+    input.extend_from_slice(undo);
     let mut tape = Tape::new(input);
     assert_eq!(request(&mut tape), Err(ErrorKind::UnexpectedEof));
     assert!(tape.largest_read <= 1024, "{}", tape.largest_read);
@@ -139,20 +138,21 @@ fn only_exact_messages_are_understood() {
     );
     for text in [
         r#"{"version":1,"message":"spusti"}"#,
+        r#"{"version":1,"message":"quit"}"#,
         r#"{"version":1,"message":{"run":"cmd.exe"}}"#,
         r#"{"version":1,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
         r#"{"version":1,"message":{"set":[1]}}"#,
         r#"{"version":1,"message":{"set":["a"],"undo":null}}"#,
         r#"{"version":1,"message":{"undo":{"entries":[]}}}"#,
         r#"{"version":1,"message":"undo","record":"C:\\x"}"#,
-        r#"{"version":1,"version":1,"message":"quit"}"#,
-        r#"{"version":1,"message":"quit"}{"version":1,"message":"undo"}"#,
+        r#"{"version":1,"version":1,"message":"undo"}"#,
+        r#"{"version":1,"message":"undo"}{"version":1,"message":"undo"}"#,
         r#"{"version":1}"#,
-        r#"{"message":"quit"}"#,
-        r#"{"version":2,"message":"quit"}"#,
-        r#"{"version":0,"message":"quit"}"#,
-        r#"{"version":"1","message":"quit"}"#,
-        r#"{"version":-1,"message":"quit"}"#,
+        r#"{"message":"undo"}"#,
+        r#"{"version":2,"message":"undo"}"#,
+        r#"{"version":0,"message":"undo"}"#,
+        r#"{"version":"1","message":"undo"}"#,
+        r#"{"version":-1,"message":"undo"}"#,
         "null",
         "\u{feff}{}",
         &nested,

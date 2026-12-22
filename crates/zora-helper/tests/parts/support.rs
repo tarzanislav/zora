@@ -1,6 +1,6 @@
 //! Počítač v pamäti a spojenie bez Windows.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -10,7 +10,7 @@ use std::time::Duration;
 use zora_core::catalog::{Edition, Setting, embedded};
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
-use zora_helper::{Link, Store};
+use zora_helper::{Folder, Link};
 
 /// Voľby počítača, ktoré menia iba register.
 pub const EDGE: &str = "pocitac.edge-na-pozadi";
@@ -111,9 +111,9 @@ impl Link for Wire {
 }
 
 /// Prázdny priečinok iba pre jednu skúšku; na konci sa zmaže.
-pub struct Folder(pub PathBuf);
+pub struct TestFolder(pub PathBuf);
 
-impl Folder {
+impl TestFolder {
     pub fn new(name: &str) -> Self {
         let path = std::env::temp_dir().join(format!("zora-cast-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
@@ -121,8 +121,8 @@ impl Folder {
         Self(path)
     }
 
-    pub fn store(&self) -> Store {
-        store(&self.0)
+    pub fn records(&self) -> Folder {
+        Folder::new(self.0.clone())
     }
 
     pub fn count(&self) -> usize {
@@ -130,15 +130,10 @@ impl Folder {
     }
 }
 
-impl Drop for Folder {
+impl Drop for TestFolder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
-}
-
-pub fn store(folder: &Path) -> Store {
-    let open = |path: &Path| File::open(path).map_err(|error| error.to_string());
-    Store::new(folder.to_owned(), None, open)
 }
 
 /// Spustí skrytú časť v inom vlákne a vráti druhý koniec spojenia.
@@ -146,7 +141,7 @@ pub fn start_helper(computer: &Computer, folder: &Path) -> (Wire, JoinHandle<io:
     let (window, mut link) = Wire::pair();
     let (mut computer, folder) = (computer.clone(), folder.to_owned());
     let thread = thread::spawn(move || {
-        zora_helper::serve(&mut link, &mut computer, &catalog(), &|| Ok(store(&folder)))
+        zora_helper::serve(&mut link, &mut computer, &catalog(), &Folder::new(folder))
     });
     (window, thread)
 }

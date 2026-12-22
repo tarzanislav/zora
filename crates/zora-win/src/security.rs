@@ -1,19 +1,19 @@
-//! Zabezpečenie súborov a objektov Windows v textovom tvare (SDDL), známe priečinky a náhodné
+//! Zabezpečenie súborov a objektov Windows v textovom tvare (SDDL), priečinok konta a náhodné
 //! čísla. Čo je bezpečné, posudzuje `zora-helper`; tu sú iba volania.
 
 use std::ffi::{OsStr, OsString, c_void};
 use std::fs::File;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::AsRawHandle;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::ptr;
 
-use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, HANDLE, LocalFree, S_OK};
+use windows_sys::Win32::Foundation::{LocalFree, S_OK};
 use windows_sys::Win32::Globalization::lstrlenW;
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW,
     ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SE_OBJECT_TYPE,
+    SE_FILE_OBJECT,
 };
 use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
@@ -22,15 +22,12 @@ use windows_sys::Win32::Security::{
     DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
     SECURITY_ATTRIBUTES,
 };
-use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::System::Com::CoTaskMemFree;
-use windows_sys::Win32::UI::Shell::{
-    FOLDERID_LocalAppData, FOLDERID_ProgramData, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
-};
+use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows_sys::core::PWSTR;
 use zora_core::system::SystemError;
 
-use crate::error::{check, check_bool, error, last_code, wide};
+use crate::error::{check, check_bool, wide};
 
 /// Pamäť, ktorú pridelil Windows a uvoľňuje sa cez `LocalFree`; uvoľní sa sama.
 pub(crate) struct Local<T>(pub(crate) *mut T);
@@ -98,20 +95,16 @@ impl Descriptor {
     }
 }
 
-/// Vlastník a prístupy otvoreného súboru alebo priečinka v tvare SDDL.
+/// Vlastník a prístupy otvoreného priečinka v tvare SDDL.
 pub fn describe(file: &File) -> Result<String, SystemError> {
-    describe_object(file.as_raw_handle(), SE_FILE_OBJECT)
-}
-
-pub(crate) fn describe_object(object: HANDLE, kind: SE_OBJECT_TYPE) -> Result<String, SystemError> {
     let parts = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     let mut descriptor: PSECURITY_DESCRIPTOR = ptr::null_mut();
-    // SAFETY: neplatný `object` ohlási chybu, `descriptor` je miesto na výsledok a nulové ukazovatele
+    // SAFETY: `file` je otvorený, `descriptor` je miesto na výsledok a nulové ukazovatele
     // znamenajú, že jednotlivé časti osobitne nechceme.
     check(unsafe {
         GetSecurityInfo(
-            object,
-            kind,
+            file.as_raw_handle(),
+            SE_FILE_OBJECT,
             parts,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -137,39 +130,12 @@ pub(crate) fn describe_object(object: HANDLE, kind: SE_OBJECT_TYPE) -> Result<St
     Ok(unsafe { copy_text(text.0) }.to_string_lossy().into_owned())
 }
 
-/// Vytvorí priečinok rovno s daným zabezpečením. Existujúci nechá tak; či mu možno veriť, musí
-/// volajúci overiť vždy, aj po vytvorení.
-pub fn create_folder(path: &Path, sddl: &str) -> Result<(), SystemError> {
-    let descriptor = Descriptor::new(sddl)?;
-    let attributes = descriptor.attributes();
-    let path = wide_path(path.as_os_str())?;
-    // SAFETY: `path` je ukončená nulou, `attributes` aj `descriptor` volanie prežijú.
-    let created = unsafe { CreateDirectoryW(path.as_ptr(), &attributes) };
-    match last_code() {
-        code if created == 0 && code != ERROR_ALREADY_EXISTS => Err(error(code)),
-        _ => Ok(()),
-    }
-}
-
-/// Priečinky, ktorých umiestnenie určuje Windows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KnownFolder {
-    /// Spoločné údaje programov, spravidla `C:\ProgramData`.
-    ProgramData,
-    /// Údaje programov prihláseného konta na tomto počítači.
-    LocalAppData,
-}
-
-/// Cesta podľa Windows. Premenné prostredia sa nepoužívajú, môže ich zmeniť každý program.
-pub fn known_folder(folder: KnownFolder) -> Result<PathBuf, SystemError> {
-    let id = match folder {
-        KnownFolder::ProgramData => FOLDERID_ProgramData,
-        KnownFolder::LocalAppData => FOLDERID_LocalAppData,
-    };
+/// Priečinok s údajmi programov prihláseného konta na tomto počítači.
+pub fn local_app_data() -> Result<PathBuf, SystemError> {
     let mut path: PWSTR = ptr::null_mut();
-    let flags = KF_FLAG_DEFAULT.cast_unsigned();
+    let (id, flags) = (&FOLDERID_LocalAppData, KF_FLAG_DEFAULT.cast_unsigned());
     // SAFETY: `id` a `path` volanie prežijú; nulový token znamená konto, pod ktorým program beží.
-    let result = unsafe { SHGetKnownFolderPath(&id, flags, ptr::null_mut(), &mut path) };
+    let result = unsafe { SHGetKnownFolderPath(id, flags, ptr::null_mut(), &mut path) };
     let text = if result == S_OK {
         // SAFETY: po úspechu je `path` platný text ukončený nulou.
         Ok(unsafe { copy_text(path) }.into())

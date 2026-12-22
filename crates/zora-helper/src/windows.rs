@@ -1,36 +1,32 @@
-//! Spojenie so skutočným Windows: spustenie oboch častí, ich vzájomné overenie a priečinky na
-//! záznamy.
+//! Spojenie so skutočným Windows: spustenie oboch častí, ich vzájomné overenie a miesta na záznamy.
 
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::path::{Component, Path, PathBuf, Prefix};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use zora_core::catalog::{Setting, embedded};
+use zora_core::record::Record;
 use zora_core::system::SystemError;
 use zora_win::ThisComputer;
-use zora_win::files::{is_link, open_file, open_folder};
+use zora_win::files::{lock_file, open_folder};
 use zora_win::pipe::{self, Pipe};
+pub use zora_win::process::show_message;
 use zora_win::process::{self, Rights};
-use zora_win::security::{KnownFolder, create_folder, describe, known_folder, random_key};
+use zora_win::records::ComputerRecords;
+use zora_win::security::{describe, local_app_data, random_key};
 
 use crate::access::{self, FolderAccess};
 use crate::protocol::{Reply, send};
-use crate::{Link, Session, Store, serve};
+use crate::{Folder, Link, Records, Session, run_number, serve};
 
 /// Prvý parameter skrytej časti, za ním nasleduje kľúč kanála. Nikomu inému neslúži.
 const SWITCH: &str = "--skryta-cast";
 
 /// Najdlhšie čakanie na druhú časť. Program z pomalého USB kľúča kontroluje aj antivírus.
 const CONNECT: Duration = Duration::from_secs(60);
-
-const FOLDER: &str = "Zora";
-
-/// Priečinok záznamov počítača: vlastnia ho správcovia, zapisujú iba oni a systém, ostatní čítajú
-/// a nič sa nededí z nadradeného priečinka.
-const RECORDS: &str = "O:BAG:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)";
 
 const REFUSED: &str = "práva správcu neboli potvrdené, na počítači sa nič nezmenilo";
 const ELEVATED: &str = "ZORA beží s právami správcu, takže by voľby konta mohla zapísať inému \
@@ -40,11 +36,43 @@ const ALWAYS_ELEVATED: &str = "toto konto má práva správcu stále (UAC je vyp
                                a spusti ZORU obyčajným dvojklikom.";
 const OTHER_ACCOUNT: &str = "ZORA beží pod iným kontom, než ktoré je prihlásené. Spusti ju \
                              obyčajným dvojklikom.";
+const NO_WINDOW: &str = "ZORA sa nespúšťa ako správca. Spusti ju obyčajným dvojklikom; o práva \
+                         správcu si povie sama, keď ich bude treba.";
 
 impl Link for Pipe {
     fn limit(&mut self, time: Duration) {
         self.set_limit(time);
     }
+}
+
+impl Records for ComputerRecords {
+    fn numbers(&self) -> Result<Vec<u64>, String> {
+        let names = self.names().map_err(unusable)?;
+        Ok(names.iter().filter_map(|name| run_number(name)).collect())
+    }
+
+    fn claim(&self, number: u64) -> Result<bool, String> {
+        self.claim(number).map_err(unusable)
+    }
+
+    fn load(&self, number: u64) -> Result<Record, String> {
+        match self.read(number).map_err(unusable)? {
+            Some(text) => Record::from_json(&text).map_err(unusable),
+            None => Ok(Record::default()),
+        }
+    }
+
+    fn save(&self, number: u64, record: &Record) -> Result<(), String> {
+        self.write(number, &record.to_json()?).map_err(unusable)
+    }
+
+    fn remove(&self, number: u64) -> Result<(), String> {
+        self.remove(number).map_err(unusable)
+    }
+}
+
+fn unusable(reason: impl ToString) -> String {
+    format!("záznamy počítača v registri: {}", reason.to_string())
 }
 
 /// Ktorá časť programu sa práve spustila.
@@ -58,11 +86,11 @@ pub enum Start {
 
 /// Volá sa ako úplne prvé v `main`, skôr než sa načíta okno.
 pub fn start() -> Result<Start, String> {
-    process::harden().map_err(text)?;
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let program = prepare();
     match &args[..] {
         [first, rest @ ..] if first == SWITCH => {
-            let done = run_helper(rest);
+            let done = program.and_then(|_| run_helper(rest));
             // Skrytá časť nemá kam písať. Prečo skončila, povie oknu; cudziemu programu nič.
             Ok(Start::Helper(if done.is_ok() {
                 ExitCode::SUCCESS
@@ -70,7 +98,30 @@ pub fn start() -> Result<Start, String> {
                 ExitCode::FAILURE
             }))
         }
-        _ => Window::new().map(Start::Window),
+        _ => program.and_then(Window::new).map(Start::Window),
+    }
+}
+
+/// Ochrany spoločné pre obe časti. Vráti cestu, ktorou bol program spustený.
+fn prepare() -> Result<PathBuf, String> {
+    process::harden().map_err(text)?;
+    let program = std::env::current_exe().map_err(text)?;
+    refuse_redirection(&program)?;
+    Ok(program)
+}
+
+/// Keď je vedľa programu priečinok „<program>.local“, Windows z neho pri štarte procesu berie
+/// knižnice zostáv (WinSxS) namiesto svojich, a to aj programu s právami správcu.
+fn refuse_redirection(program: &Path) -> Result<(), String> {
+    let mut local = program.as_os_str().to_owned();
+    local.push(".local");
+    match fs::symlink_metadata(&local) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        _ => Err(format!(
+            "Vedľa programu je „{}“, odkiaľ by Windows mohol načítať cudzie knižnice. Zmaž ho \
+             alebo skopíruj samotný program do iného priečinka.",
+            Path::new(&local).display()
+        )),
     }
 }
 
@@ -85,8 +136,8 @@ fn run_helper(args: &[OsString]) -> Result<(), String> {
         return send(&mut pipe, CONNECT, &Reply::Refused(reason)).map_err(text);
     }
     let catalog = embedded().map_err(|_| "katalóg je chybný")?;
-    let store = || computer_store(true)?.ok_or_else(|| "priečinok zmizol".to_owned());
-    serve(&mut pipe, &mut ThisComputer, &catalog, &store).map_err(text)
+    let records = ComputerRecords::default();
+    serve(&mut pipe, &mut ThisComputer, &catalog, &records).map_err(text)
 }
 
 /// Program bez práv správcu. Kým žije, súbor programu sa nedá vymeniť.
@@ -98,12 +149,10 @@ pub struct Window {
 }
 
 impl Window {
-    fn new() -> Result<Self, String> {
+    fn new(program: PathBuf) -> Result<Self, String> {
         // Skutočná cesta bez odkazov a písmen sieťových diskov; iné konto správcu ich nevidí.
-        let program = std::env::current_exe()
-            .and_then(|path| path.canonicalize())
-            .map_err(text)?;
-        let locked = open_file(&program)
+        let program = program.canonicalize().map_err(text)?;
+        let locked = lock_file(&program)
             .map_err(|error| format!("súbor programu sa nedá ochrániť pred výmenou: {error}"));
         Ok(Self {
             program: without_prefix(program),
@@ -112,13 +161,25 @@ impl Window {
         })
     }
 
+    /// Či sa smie otvoriť okno s WebView2. Po voľbe „Spustiť ako správca“ nie: premennou prostredia
+    /// alebo politikou vie konto WebView2 určiť, odkiaľ načíta prehliadač, a ten by dostal práva,
+    /// ktoré konto samo nemá.
+    ///
+    /// Kontu, ktoré má práva správcu stále, sa okno otvorí. Kto ho ovláda, tie práva už má.
+    pub fn may_show(&self) -> Result<(), String> {
+        match self.rights {
+            Rights::Elevated => Err(NO_WINDOW.to_owned()),
+            Rights::AlwaysElevated | Rights::Ordinary | Rights::OtherAccount => Ok(()),
+        }
+    }
+
     /// Beh pre túto verziu katalógu.
     pub fn session<'a>(&'a self, catalog: &'a [Setting]) -> Session<'a> {
         Session {
             catalog,
             system: Box::new(ThisComputer),
-            account: self.account_store(),
-            computer: Box::new(|| computer_store(false)),
+            account: self.account_records(),
+            computer: Box::new(ComputerRecords::default()),
             helper: Box::new(|| self.start_helper()),
         }
     }
@@ -142,23 +203,22 @@ impl Window {
 
     /// So zvýšenými právami sa do priečinka ani registra konta nesmie zapisovať: konto si tam môže
     /// nastražiť odkaz a zápis by skončil na mieste, kam samo nesmie.
-    fn account_store(&self) -> Result<Store, String> {
+    fn account_records(&self) -> Result<Folder, String> {
         match self.rights {
             Rights::Ordinary => {}
             Rights::Elevated => return Err(ELEVATED.to_owned()),
             Rights::AlwaysElevated => return Err(ALWAYS_ELEVATED.to_owned()),
             Rights::OtherAccount => return Err(OTHER_ACCOUNT.to_owned()),
         }
-        let folder = known_folder(KnownFolder::LocalAppData).map_err(text)?;
-        let open = |path: &Path| open_file(path).map_err(text);
-        Ok(Store::new(folder.join(FOLDER), None, open))
+        Ok(Folder::new(local_app_data().map_err(text)?.join("Zora")))
     }
 
     fn start_helper(&self) -> Result<Box<dyn Link>, String> {
         self.locked.as_ref().map_err(Clone::clone)?;
         let key = random_key().map_err(text)?;
         let server = pipe::Server::create(&key).map_err(text)?;
-        process::let_administrators_identify().map_err(text)?;
+        // Mohol pribudnúť až počas behu.
+        refuse_redirection(&self.program)?;
         let helper = match process::launch_elevated(&self.program, &format!("{SWITCH} {key}")) {
             Ok(Some(helper)) => helper,
             Ok(None) => return Err(REFUSED.to_owned()),
@@ -181,51 +241,6 @@ fn without_prefix(path: PathBuf) -> PathBuf {
         },
         None => path,
     }
-}
-
-/// Záznamy počítača. S `create` priečinok podľa potreby vznikne; `None`, keď nie je a vzniknúť
-/// nemal. Overuje sa vždy až otvorený priečinok, aj ten práve vytvorený, a ostáva otvorený.
-fn computer_store(create: bool) -> Result<Option<Store>, String> {
-    let folder = known_folder(KnownFolder::ProgramData)
-        .map_err(text)?
-        .join(FOLDER);
-    let untrusted = |reason: String| {
-        format!(
-            "priečinku {} nemožno veriť: {reason}. Nechaj ho správcom preveriť a odstrániť, ZORA \
-             si potom vytvorí vlastný",
-            folder.display()
-        )
-    };
-    // Práva priečinka v sieti hlási server a ten môže tvrdiť čokoľvek.
-    let local = matches!(folder.components().next(), Some(Component::Prefix(start))
-        if matches!(start.kind(), Prefix::Disk(_)));
-    if !local {
-        return Err(untrusted("nie je na tomto počítači".to_owned()));
-    }
-    if create {
-        create_folder(&folder, RECORDS)
-            .map_err(|error| format!("priečinok {} nevznikol: {error}", folder.display()))?;
-    }
-    let held = match open_folder(&folder) {
-        Err(error) if error.kind() == ErrorKind::NotFound && !create => return Ok(None),
-        result => result.map_err(|error| untrusted(text(error)))?,
-    };
-    trust(&held, true).map_err(untrusted)?;
-    Ok(Some(Store::new(folder, Some(held), |path| {
-        let file = open_file(path).map_err(text)?;
-        trust(&file, false).map(|()| file)
-    })))
-}
-
-/// Overí otvorený priečinok alebo súbor so záznamami počítača.
-fn trust(file: &File, folder: bool) -> Result<(), String> {
-    if is_link(file).map_err(text)? {
-        return Err("je to odkaz na iné miesto".to_owned());
-    }
-    if file.metadata().map_err(text)?.is_dir() != folder {
-        return Err("nie je to, čo má byť".to_owned());
-    }
-    access::is_protected(&describe(file).map_err(text)?)
 }
 
 fn text(error: impl ToString) -> String {

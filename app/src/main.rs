@@ -22,17 +22,41 @@ fn app_info() -> AppInfo {
     }
 }
 
+/// Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Keď sa okno otvoriť nemá,
+/// vráti kód, s ktorým má program skončiť.
+#[cfg(windows)]
+fn prepare() -> Result<zora_helper::windows::Window, ExitCode> {
+    use zora_helper::windows::{Start, start};
+
+    let refused = match start() {
+        Ok(Start::Helper(code)) => return Err(code),
+        Ok(Start::Window(window)) => match window.may_show() {
+            Ok(()) => return Ok(window),
+            Err(reason) => reason,
+        },
+        Err(reason) => reason,
+    };
+    show_error(&refused);
+    Err(ExitCode::FAILURE)
+}
+
+/// Program nemá konzolu, chybu treba ukázať v okienku.
+#[cfg(windows)]
+fn show_error(text: &str) {
+    zora_helper::windows::show_message(text);
+}
+
+#[cfg(not(windows))]
+fn show_error(text: &str) {
+    eprintln!("ZORA: {text}");
+}
+
 fn main() -> ExitCode {
-    // Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Hodnota žije do konca
-    // programu, dovtedy sa súbor programu nedá vymeniť.
+    // Hodnota žije do konca programu, dovtedy sa jeho súbor nedá vymeniť.
     #[cfg(windows)]
-    let _window = match zora_helper::windows::start() {
-        Ok(zora_helper::windows::Start::Window(window)) => window,
-        Ok(zora_helper::windows::Start::Helper(code)) => return code,
-        Err(error) => {
-            eprintln!("ZORA: {error}");
-            return ExitCode::FAILURE;
-        }
+    let _window = match prepare() {
+        Ok(window) => window,
+        Err(code) => return code,
     };
     let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![app_info])
@@ -40,7 +64,7 @@ fn main() -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("ZORA: okno sa nepodarilo otvoriť: {error}");
+            show_error(&format!("Okno sa nepodarilo otvoriť: {error}"));
             ExitCode::FAILURE
         }
     }

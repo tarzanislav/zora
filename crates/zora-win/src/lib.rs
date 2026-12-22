@@ -17,6 +17,7 @@ pub mod files;
 pub mod pipe;
 mod power;
 pub mod process;
+pub mod records;
 mod registry;
 pub mod security;
 mod service;

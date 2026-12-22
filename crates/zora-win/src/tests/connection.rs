@@ -2,22 +2,26 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Security::Authorization::SE_KERNEL_OBJECT;
+use windows_sys::Win32::Security::RevertToSelf;
+use windows_sys::Win32::Storage::FileSystem::{SECURITY_IDENTIFICATION, SECURITY_IMPERSONATION};
+use windows_sys::Win32::System::Pipes::{ImpersonateNamedPipeClient, PIPE_REJECT_REMOTE_CLIENTS};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use zora_core::system::SystemError;
 
-use crate::files::{is_link, open_file, open_folder};
-use crate::pipe::{Pipe, Server, connect, open};
+use crate::files::{lock_file, open_folder};
+use crate::pipe::{CLIENT_ACCESS, Pipe, Server, connect};
 use crate::process::{self, Process};
-use crate::security::{KnownFolder, describe, describe_object, known_folder, random_key};
+use crate::security::{describe, local_app_data, random_key};
+use crate::tests::{message, permitted};
 
 const TIME: Duration = Duration::from_secs(20);
 const SHORT: Duration = Duration::from_millis(300);
@@ -35,6 +39,10 @@ fn process(id: u32) -> Process {
     // SAFETY: proces je práve otvorený a patrí iba tejto hodnote.
     let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
     Process { handle, id }
+}
+
+fn open(key: &str, time: Duration) -> Result<Pipe, SystemError> {
+    crate::pipe::open(key, time, SECURITY_IDENTIFICATION)
 }
 
 /// Iný program, ktorý beží, kým mu niekto nezatvorí vstup.
@@ -176,32 +184,15 @@ fn helper_refuses_a_server_that_did_not_start_it() {
     let _server = Server::create(&key).unwrap();
     let error = connect(&key, TIME).unwrap_err().to_string();
     assert!(error.contains("ktorý túto časť spustil"), "{error}");
-
-    assert_eq!(process::is_same_program(std::process::id()), Ok(true));
-    let mut child = stranger();
-    assert_eq!(process::is_same_program(child.id()), Ok(false));
-    child.kill().unwrap();
-    child.wait().unwrap();
 }
 
 #[test]
-fn administrators_may_only_identify_this_process() {
-    process::let_administrators_identify().unwrap();
-    // SAFETY: volanie nemá podmienky; vracia stálu značku tohto programu, nezatvára sa.
-    let this = unsafe { GetCurrentProcess() };
-    let sddl = describe_object(this, SE_KERNEL_OBJECT).unwrap();
-    assert!(sddl.contains("(A;;0x1000;;;BA)"), "{sddl}");
-    assert_eq!(sddl.matches("(A;").count(), 3, "{sddl}");
-    assert_eq!(process::is_same_program(std::process::id()), Ok(true));
-}
-
-#[test]
-fn held_file_and_folder_cannot_be_replaced() {
+fn held_program_cannot_be_replaced() {
     let folder = folder("drzanie");
     let program = folder.join("Vzor.exe");
     let other = folder.join("Iny.exe");
     fs::write(&program, "pravý").unwrap();
-    let held = open_file(&program).unwrap();
+    let held = lock_file(&program).unwrap();
     assert!(fs::write(&program, "podvrh").is_err());
     assert!(OpenOptions::new().append(true).open(&program).is_err());
     assert!(fs::rename(&program, &other).is_err());
@@ -212,32 +203,8 @@ fn held_file_and_folder_cannot_be_replaced() {
     drop(held);
     fs::rename(&other, &program).unwrap();
 
-    let inside = folder.join("zaznamy");
-    fs::create_dir(&inside).unwrap();
-    let held = open_folder(&inside).unwrap();
-    assert!(fs::rename(&inside, folder.join("ine")).is_err());
-    assert!(fs::remove_dir(&inside).is_err());
-    fs::write(inside.join("1.json"), "").unwrap();
-    drop(held);
-    fs::remove_dir_all(&folder).unwrap();
-}
-
-#[test]
-fn link_is_recognised_instead_of_followed() {
-    let folder = folder("odkaz");
-    let (target, link) = (folder.join("ciel"), folder.join("odkaz"));
-    fs::create_dir(&target).unwrap();
-    let made = Command::new("cmd")
-        .args(["/d", "/c", "mklink", "/J"])
-        .args([&link, &target])
-        .output()
-        .unwrap();
-    assert!(made.status.success());
-    assert!(is_link(&open_folder(&link).unwrap()).unwrap());
-    assert!(!is_link(&open_folder(&target).unwrap()).unwrap());
-    let sddl = describe(&open_folder(&target).unwrap()).unwrap();
+    let sddl = describe(&open_folder(&folder).unwrap()).unwrap();
     assert!(sddl.starts_with("O:") && sddl.contains("D:"), "{sddl}");
-    fs::remove_dir(&link).unwrap();
     fs::remove_dir_all(&folder).unwrap();
 }
 
@@ -247,8 +214,58 @@ fn windows_tells_who_runs_the_program_and_where_data_belong() {
     assert!(sid.starts_with("S-1-5-"), "{sid}");
     process::rights().unwrap();
     process::is_administrator().unwrap();
-    for id in [KnownFolder::ProgramData, KnownFolder::LocalAppData] {
-        let path = known_folder(id).unwrap();
-        assert!(path.is_absolute() && path.is_dir(), "{}", path.display());
+    let path = local_app_data().unwrap();
+    assert!(path.is_absolute() && path.is_dir(), "{}", path.display());
+}
+
+#[test]
+fn server_learns_who_connected_but_cannot_act_for_them() {
+    // Druhý prípad je ten istý pokus bez ochrany: dokazuje, že skúška rozdiel naozaj vidí.
+    for (level, may_act) in [
+        (SECURITY_IDENTIFICATION, false),
+        (SECURITY_IMPERSONATION, true),
+    ] {
+        let key = random_key().unwrap();
+        let server = Server::create(&key).unwrap();
+        let mut client = crate::pipe::open(&key, TIME, level).unwrap();
+        let mut server = server.accept(&process(std::process::id()), TIME).unwrap();
+        client.write_all(&[1]).unwrap();
+        server.read_exact(&mut [0]).unwrap();
+        let program = std::env::current_exe().unwrap();
+        // SAFETY: kanál je otvorený a je to jeho strana servera.
+        let accepted = unsafe { ImpersonateNamedPipeClient(server.handle.as_raw_handle()) };
+        let opened = fs::File::open(&program);
+        // SAFETY: volanie nemá podmienky; vlákno sa vráti k vlastným právam.
+        let reverted = unsafe { RevertToSelf() };
+        assert_ne!((accepted, reverted), (0, 0));
+        assert_ne!(reverted, 0);
+        assert_eq!(accepted != 0 && opened.is_ok(), may_act, "{opened:?}");
     }
+}
+
+#[test]
+#[ignore = "nič nemení, ale výsledok má byť vidno pri zmene na GitHube"]
+fn remote_client_is_refused() {
+    /// Tento počítač, ale cez sieťové služby.
+    const THIS: &str = "localhost";
+    let _one = permitted();
+    let connect = |remote| {
+        let key = random_key().unwrap();
+        let _server = Server::new(&key, remote).unwrap();
+        OpenOptions::new()
+            .access_mode(CLIENT_ACCESS)
+            .open(format!(r"\\{THIS}\pipe\zora-{key}"))
+    };
+    // Bez ochrany; dokazuje, že cesta cez sieťové služby na tomto stroji vôbec funguje.
+    let (kind, text) = match connect(0) {
+        Err(error) => (
+            "warning",
+            format!("NEOVERENÉ, cez localhost sa nedá pripojiť ani bez ochrany: {error}"),
+        ),
+        Ok(_) => {
+            let error = connect(PIPE_REJECT_REMOTE_CLIENTS).expect_err("pripojil sa");
+            ("notice", format!("odmietnutý: {error}"))
+        }
+    };
+    message(kind, "Vzdialený klient kanála", &[text]);
 }

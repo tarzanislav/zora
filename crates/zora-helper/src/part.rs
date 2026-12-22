@@ -8,11 +8,11 @@ use zora_core::record::{Change, Record};
 use zora_core::revert::{RevertOutcome, revert};
 use zora_core::system::System;
 
-use crate::Store;
+use crate::Records;
 use crate::protocol::{Reply, SetReport, SetResult, UndoReport, UndoResult};
 
 /// Kam sa ukladá záznam behu, alebo prečo sa nedá. Bez záznamu sa nič nezmení.
-pub(crate) type Target<'a> = Result<(&'a Store, u64), String>;
+pub(crate) type Target<'a> = Result<(&'a dyn Records, u64), String>;
 
 /// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne.
 pub(crate) fn set(
@@ -24,7 +24,7 @@ pub(crate) fn set(
     sink: &mut dyn FnMut(Reply) -> io::Result<()>,
 ) -> io::Result<()> {
     let mut save = |record: &Record| match target {
-        Ok((store, number)) => store.save(*number, record),
+        Ok((records, number)) => records.save(*number, record),
         Err(reason) => Err(reason.clone()),
     };
     for setting in settings {

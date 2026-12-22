@@ -24,6 +24,7 @@ use zora_core::state::{Place, PowerValues, ServiceState, State, TimeZoneState};
 use zora_core::system::{Reading, System, SystemError, Windows};
 
 use crate::ThisComputer;
+use crate::records::ComputerRecords;
 use crate::registry::Key;
 
 mod connection;
@@ -172,7 +173,7 @@ fn registry_keeps_type_and_data() {
     }
 
     // Údaje, ktoré v registri nemajú byť, ale môžu.
-    let key = Key::create(Hive::CurrentUser, KEY).unwrap();
+    let (key, _) = Key::create(Hive::CurrentUser, KEY).unwrap();
     let place = value(Hive::CurrentUser, "Zvláštne");
     for (kind, bytes) in [
         (REG_DWORD, &[1, 2, 3][..]),
@@ -204,6 +205,60 @@ fn registry_keeps_type_and_data() {
     powershell(&[
         "-Command",
         r"Remove-Item -Recurse HKCU:\Software\ZORA-skuska, HKLM:\Software\ZORA-skuska",
+    ]);
+}
+
+#[test]
+#[ignore = "mení register"]
+fn computer_records_are_strict_and_never_shared() {
+    let _one = permitted();
+    let records = ComputerRecords {
+        key: r"SOFTWARE\ZORA-skuska\Behy",
+    };
+    assert_eq!(records.names(), Ok(vec![]));
+
+    // Osem ZOR naraz si berie rovnaké čísla; každé smie dostať iba jedna.
+    let claimed: usize = std::thread::scope(|scope| {
+        let claims = || (0..50).filter(|n| records.claim(*n).unwrap()).count();
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(claims)).collect();
+        threads
+            .into_iter()
+            .map(|thread| thread.join().unwrap())
+            .sum()
+    });
+    assert_eq!(claimed, 50);
+    assert_eq!(records.names().unwrap().len(), 50);
+
+    assert_eq!(records.read(7), Ok(None));
+    for text in ["{}", "", "ž😀\n\"x\"", &"a".repeat(500_000)] {
+        records.write(7, text).unwrap();
+        assert_eq!(records.read(7).unwrap().as_deref(), Some(text));
+    }
+    assert!(records.write(7, &"a".repeat(600_000)).is_err());
+    assert_eq!(records.read(8), Ok(None));
+    assert!(records.write(50, "{}").is_err() && records.read(50).is_err());
+
+    // Hodnota iného druhu, neplatný text a priveľký údaj sa neuznajú.
+    let (key, new) = Key::create(Hive::LocalMachine, &format!(r"{}\9", records.key)).unwrap();
+    assert!(!new);
+    for (kind, bytes) in [
+        (REG_DWORD, vec![1, 0, 0, 0]),
+        (REG_BINARY, b"{\0}\0\0\0".to_vec()),
+        (REG_EXPAND_SZ, b"{\0}\0\0\0".to_vec()),
+        (REG_SZ, b"{\0\0\0}\0\0\0".to_vec()),
+        (REG_SZ, vec![b'a'; 1024 * 1024 + 2]),
+    ] {
+        key.set("Zaznam", kind, &bytes).unwrap();
+        assert!(records.read(9).is_err(), "{kind}");
+    }
+    drop(key);
+    for number in 0..51 {
+        records.remove(number).unwrap();
+    }
+    assert_eq!(records.names(), Ok(vec![]));
+    powershell(&[
+        "-Command",
+        r"Remove-Item -Recurse HKLM:\Software\ZORA-skuska",
     ]);
 }
 

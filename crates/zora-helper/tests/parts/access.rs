@@ -1,35 +1,35 @@
 //! Posúdenie zabezpečenia priečinkov.
 
-use zora_helper::access::{FolderAccess, is_protected, of_folder};
+use zora_helper::access::{FolderAccess, of_folder};
 
 const ME: &str = "S-1-5-21-1-2-3-1001";
 
 #[test]
-fn only_administrators_may_own_and_change_records() {
+fn everything_that_can_change_the_folder_counts() {
     for good in [
         "O:BAD:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)",
-        "O:SYD:AI(A;ID;FA;;;BA)(A;ID;FA;;;SY)(A;ID;0x1200a9;;;BU)",
         "O:BAD:P(D;;FA;;;WD)(A;;FA;;;BA)(A;;FRFX;;;AU)(A;;GXGR;;;WD)",
+        "O:BAD:P(A;;FA;;;BA)(A;OICIIO;FA;;;CO)",
     ] {
-        assert_eq!(is_protected(good), Ok(()), "{good}");
+        assert_eq!(
+            of_folder(good, ME),
+            FolderAccess::OnlyAdministrators,
+            "{good}"
+        );
     }
     for bad in [
-        // cudzí vlastník, aj keď sú práva v poriadku
-        "O:S-1-5-21-1-2-3-1001D:PAI(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)",
         "O:BUD:P(A;;FA;;;BA)",
-        // bežné kontá smú pridávať, meniť, mazať alebo meniť práva
-        "O:BAD:P(A;;FA;;;BA)(A;;0x1301bf;;;BU)",
-        "O:BAD:P(A;;FA;;;BA)(A;CI;DCLCRPCR;;;BU)",
-        "O:BAD:P(A;;FA;;;BA)(A;;0x100002;;;BU)",
-        "O:BAD:P(A;;FA;;;BA)(A;;SD;;;AU)",
-        "O:BAD:P(A;;FA;;;BA)(A;;WD;;;IU)",
-        "O:BAD:P(A;;FA;;;BA)(A;;GW;;;WD)",
-        // práva iba pre nový obsah
-        "O:BAD:P(A;;FA;;;BA)(A;OICIIO;FA;;;CO)",
-        // bez zoznamu prístupov smie všetko každý
-        "O:BAD:NO_ACCESS_CONTROL",
+        "O:BAD:P(A;;0x1301bf;;;BU)",
+        "O:BAD:P(A;CI;DCLCRPCR;;;BU)",
+        "O:BAD:P(A;;0x100002;;;BU)",
+        "O:BAD:P(A;;SD;;;AU)",
+        "O:BAD:P(A;;WD;;;IU)",
+        "O:BAD:P(A;;GW;;;WD)",
         "O:BAD:P",
-        // čomu ZORA nerozumie
+    ] {
+        assert_eq!(of_folder(bad, ME), FolderAccess::Others, "{bad}");
+    }
+    for unclear in [
         "O:BAD:P(XA;;FA;;;BU;(WIN://x))",
         "O:BAD:P(OA;;FA;;;BA)",
         "O:BAD:P(A;;QQ;;;BA)",
@@ -37,12 +37,13 @@ fn only_administrators_may_own_and_change_records() {
         "O:BAD:P(A;;FA;;;BA",
         "O:BAD:P(A;;FA;;;BA)x",
         "O:BAD:P(A;;FA;x;;BA)",
+        "O:BAD:P(A;ž;FA;;;BA)",
         "O:BA",
         "D:P(A;;FA;;;BA)",
         "",
-        "O:BAD:P(A;ž;FA;;;BA)",
     ] {
-        assert!(is_protected(bad).is_err(), "{bad}");
+        let judged = of_folder(unclear, ME);
+        assert!(matches!(judged, FolderAccess::Unknown(_)), "{unclear}");
     }
 }
 
@@ -62,5 +63,4 @@ fn program_folder_is_judged_without_false_certainty() {
     ] {
         assert_eq!(of_folder(sddl, ME), expected, "{sddl}");
     }
-    assert!(matches!(of_folder("?", ME), FolderAccess::Unknown(_)));
 }

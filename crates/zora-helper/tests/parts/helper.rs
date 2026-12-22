@@ -8,7 +8,7 @@ use zora_core::state::Place;
 use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, receive, send};
 
 use crate::support::{
-    Computer, EDGE, EXTENSIONS, Folder, HELP, PLAY, Random, Wire, catalog, start_helper,
+    Computer, EDGE, EXTENSIONS, HELP, PLAY, Random, TestFolder, Wire, catalog, start_helper,
 };
 
 const TIME: Duration = Duration::from_secs(5);
@@ -22,7 +22,7 @@ fn set(ids: &[&str]) -> Request {
 }
 
 /// Pošle žiadosť a prečíta všetko až do konca spojenia.
-fn exchange(computer: &Computer, folder: &Folder, request: &Request) -> (Vec<Reply>, bool) {
+fn exchange(computer: &Computer, folder: &TestFolder, request: &Request) -> (Vec<Reply>, bool) {
     let (mut window, helper) = start_helper(computer, &folder.0);
     assert_eq!(next(&mut window).unwrap(), Reply::Ready);
     send(&mut window, TIME, request).unwrap();
@@ -35,7 +35,7 @@ fn exchange(computer: &Computer, folder: &Folder, request: &Request) -> (Vec<Rep
 
 #[test]
 fn only_known_computer_settings_are_accepted() {
-    let folder = Folder::new("odmietnute");
+    let folder = TestFolder::new("odmietnute");
     let computer = Computer::default();
     for ids in [
         &[][..],
@@ -58,7 +58,7 @@ fn only_known_computer_settings_are_accepted() {
 
 #[test]
 fn one_request_is_done_reported_and_then_it_ends() {
-    let folder = Folder::new("jedna");
+    let folder = TestFolder::new("jedna");
     let computer = Computer::default();
     let (replies, ok) = exchange(&computer, &folder, &set(&[EDGE, HELP]));
     assert!(ok);
@@ -90,16 +90,12 @@ fn one_request_is_done_reported_and_then_it_ends() {
         exchange(&computer, &folder, &Request::Undo),
         (vec![Reply::Finished], true)
     );
-    assert_eq!(
-        exchange(&computer, &folder, &Request::Quit),
-        (vec![Reply::Finished], true)
-    );
     assert_eq!(computer.write_count(), writes);
 }
 
 #[test]
 fn lost_window_stops_the_work_before_the_next_setting() {
-    let folder = Folder::new("strata");
+    let folder = TestFolder::new("strata");
     let computer = Computer::default();
     let (mut window, helper) = start_helper(&computer, &folder.0);
     next(&mut window).unwrap();
@@ -117,44 +113,38 @@ fn lost_window_stops_the_work_before_the_next_setting() {
 }
 
 #[test]
-fn untrusted_folder_or_record_changes_nothing() {
+fn unusable_records_change_nothing() {
+    // Na mieste priečinka je súbor, takže sa záznam nedá ani založiť, ani prečítať.
+    let folder = TestFolder::new("bez-zaznamu");
     let computer = Computer::default();
-    for request in [set(&[EDGE]), Request::Undo] {
-        let (mut window, mut link) = Wire::pair();
-        let mut system = computer.clone();
-        let helper = std::thread::spawn(move || {
-            let store = || Err("priečinok patrí inému kontu".to_owned());
-            zora_helper::serve(&mut link, &mut system, &catalog(), &store)
-        });
-        next(&mut window).unwrap();
-        send(&mut window, TIME, &request).unwrap();
-        let mut refused = false;
-        while let Ok(reply) = next(&mut window) {
-            refused |= match reply {
-                Reply::Refused(reason) => reason.contains("inému kontu"),
-                Reply::Set(result) => matches!(
-                    result.report,
-                    SetReport::Failed { reason, restored: true } if reason.contains("inému kontu")
-                ),
-                _ => false,
-            };
-        }
-        assert!(refused, "{request:?}");
-        helper.join().unwrap().unwrap();
-    }
+    let file = TestFolder(folder.0.join("subor"));
+    std::fs::write(&file.0, "").unwrap();
+    let (replies, ok) = exchange(&computer, &file, &set(&[EDGE]));
+    assert!(ok);
+    assert!(
+        matches!(&replies[1], Reply::Set(result) if matches!(
+            result.report, SetReport::Failed { restored: true, .. })),
+        "{replies:?}"
+    );
+    let (replies, _) = exchange(&computer, &file, &Request::Undo);
+    assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
 
-    // Poškodený záznam sa nepoužije ani nezmaže.
-    let folder = Folder::new("poskodeny");
+    // Poškodený záznam sa nepoužije ani nezmaže; prázdny beh nič nezmenil a zmaže sa.
+    let folder = TestFolder::new("poskodeny");
     std::fs::write(folder.0.join("5.json"), "{}").unwrap();
     let (replies, _) = exchange(&computer, &folder, &Request::Undo);
     assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
+    assert_eq!(folder.count(), 1);
+    std::fs::write(folder.0.join("6.json"), "").unwrap();
+    let (replies, _) = exchange(&computer, &folder, &Request::Undo);
+    assert_eq!(replies, [Reply::Finished]);
     assert_eq!(folder.count(), 1);
     assert_eq!(computer.write_count(), 0);
 }
 
 #[test]
 fn forged_messages_never_reach_beyond_the_catalog() {
-    let folder = Folder::new("nahoda");
+    let folder = TestFolder::new("nahoda");
     let computer = Computer::default();
     let allowed: Vec<Place> = catalog()
         .iter()

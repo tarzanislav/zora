@@ -30,8 +30,6 @@ pub enum Request {
     Set(Vec<String>),
     /// Vráť posledné zmeny počítača.
     Undo,
-    /// Skonči bez práce.
-    Quit,
 }
 
 /// Správy skrytej časti. Rovnakými hlási priebeh aj časť, ktorú vykoná okno samo.

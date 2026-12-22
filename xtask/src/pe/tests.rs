@@ -149,6 +149,7 @@ fn visual_c_libraries_are_found_in_both_lists() {
 fn only_known_libraries_may_load_at_start() {
     for name in [
         &b"POWRPROF.dll\0"[..],
+        b"comctl32.dll\0",
         b"version.dll\0",
         b"kernel32\0",
         b"kernel32.dll.x\0",

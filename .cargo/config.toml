@@ -4,9 +4,10 @@ xtask = "run --quiet --locked --package xtask --"
 # Zora.exe sa spúšťa z USB kľúča a zo zdieľaného priečinka, kam môže niekto podstrčiť knižnicu.
 #  - crt-static: knižnica jazyka C je vnútri programu, na PC netreba nič doinštalovať;
 #  - DEPENDENTLOADFLAG 0x800: Windows hľadá knižnice programu iba v System32, nie vedľa neho;
-#  - DELAYLOAD: knižnice Windows mimo zoznamu KnownDLLs sa načítajú až pri prvom použití. Pri
-#    štarte by si svoje vlastné knižnice hľadali aj vedľa programu, na tie DEPENDENTLOADFLAG
-#    neplatí; neskôr to už zakáže prvý riadok programu (zora_win::process::harden);
+#  - DELAYLOAD: knižnice mimo zoznamu KnownDLLs sa načítajú až pri prvom použití. Pri štarte by si
+#    svoje vlastné knižnice hľadali aj vedľa programu, na tie DEPENDENTLOADFLAG neplatí, a comctl32
+#    by sa dala podvrhnúť priečinkom „<program>.local“. Prvý riadok programu to už zakáže
+#    (zora_helper::windows::start);
 #  - control-flow-guard: ochrana proti zneužitiu nepriamych volaní.
 # Premenná prostredia RUSTFLAGS tieto riadky potichu nahradí. Preto výsledný súbor vždy
 # kontroluje `cargo xtask verify-exe`.
@@ -16,6 +17,7 @@ rustflags = [
     "-C", "control-flow-guard=yes",
     "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
     "-C", "link-arg=/DELAYLOAD:bcrypt.dll",
+    "-C", "link-arg=/DELAYLOAD:comctl32.dll",
     "-C", "link-arg=/DELAYLOAD:dwmapi.dll",
     "-C", "link-arg=/DELAYLOAD:msimg32.dll",
     "-C", "link-arg=/DELAYLOAD:powrprof.dll",
@@ -31,6 +33,7 @@ rustflags = [
     "-C", "control-flow-guard=yes",
     "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
     "-C", "link-arg=/DELAYLOAD:bcrypt.dll",
+    "-C", "link-arg=/DELAYLOAD:comctl32.dll",
     "-C", "link-arg=/DELAYLOAD:dwmapi.dll",
     "-C", "link-arg=/DELAYLOAD:msimg32.dll",
     "-C", "link-arg=/DELAYLOAD:powrprof.dll",

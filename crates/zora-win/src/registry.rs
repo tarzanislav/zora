@@ -3,13 +3,13 @@
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_NO_MORE_ITEMS, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
 };
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY,
-    REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SAM_FLAGS, REG_SZ,
-    REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-    RegSetValueExW,
+    REG_CREATED_NEW_KEY, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD,
+    REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW,
+    RegDeleteValueW, RegEnumKeyExW, RegFlushKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
 };
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::system::SystemError;
@@ -28,7 +28,7 @@ pub(crate) fn read(
     let Some(key) = Key::open(hive, key, KEY_QUERY_VALUE)? else {
         return Ok(None);
     };
-    match key.get(value)? {
+    match key.get(value, MAX_DATA)? {
         Some((kind, bytes)) => decode(kind, &bytes)
             .map(Some)
             .ok_or(SystemError::UnexpectedType),
@@ -46,7 +46,7 @@ pub(crate) fn write(
 ) -> Result<(), SystemError> {
     if let Some(data) = data {
         let (kind, bytes) = encode(data)?;
-        Key::create(hive, key)?.set(value, kind, &bytes)
+        Key::create(hive, key)?.0.set(value, kind, &bytes)
     } else if let Some(key) = Key::open(hive, key, KEY_SET_VALUE)? {
         key.delete(value)
     } else {
@@ -73,7 +73,11 @@ fn root(hive: Hive) -> HKEY {
 
 impl Key {
     /// Otvorí kľúč iba s právami `access`; `None`, keď neexistuje.
-    fn open(hive: Hive, key: &str, access: REG_SAM_FLAGS) -> Result<Option<Self>, SystemError> {
+    pub(crate) fn open(
+        hive: Hive,
+        key: &str,
+        access: REG_SAM_FLAGS,
+    ) -> Result<Option<Self>, SystemError> {
         let path = wide(key)?;
         let access = access | KEY_WOW64_64KEY;
         let mut handle: HKEY = ptr::null_mut();
@@ -86,12 +90,13 @@ impl Key {
         }
     }
 
-    /// Otvorí kľúč na zápis hodnôt, a ak neexistuje, vytvorí ho.
-    pub(crate) fn create(hive: Hive, key: &str) -> Result<Self, SystemError> {
+    /// Otvorí kľúč na zápis hodnôt, a ak neexistuje, vytvorí ho. Povie aj, či vznikol až teraz.
+    pub(crate) fn create(hive: Hive, key: &str) -> Result<(Self, bool), SystemError> {
         let path = wide(key)?;
         let mut handle: HKEY = ptr::null_mut();
-        // SAFETY: `path` je ukončený nulou, `handle` je miesto na výsledok; oboje volanie prežije.
-        // Nulové ukazovatele sú povolené: druh kľúča, zabezpečenie (zdedí sa) a správa, či je nový.
+        let mut origin = 0;
+        // SAFETY: `path` je ukončený nulou, `handle` a `origin` sú miesta na výsledok; všetko
+        // volanie prežije. Nulové ukazovatele sú povolené: druh kľúča a zabezpečenie (zdedí sa).
         check(unsafe {
             RegCreateKeyExW(
                 root(hive),
@@ -102,18 +107,23 @@ impl Key {
                 KEY_SET_VALUE | KEY_WOW64_64KEY,
                 ptr::null(),
                 &mut handle,
-                ptr::null_mut(),
+                &mut origin,
             )
         })?;
-        Ok(Self(handle))
+        Ok((Self(handle), origin == REG_CREATED_NEW_KEY))
     }
 
-    /// Typ a údaj hodnoty, presne ako je uložený; `None`, keď hodnota neexistuje.
-    fn get(&self, value: &str) -> Result<Option<(REG_VALUE_TYPE, Vec<u8>)>, SystemError> {
+    /// Typ a údaj hodnoty, presne ako je uložený; `None`, keď hodnota neexistuje. Údaj dlhší než
+    /// `max` bajtov je chyba.
+    pub(crate) fn get(
+        &self,
+        value: &str,
+        max: u32,
+    ) -> Result<Option<(REG_VALUE_TYPE, Vec<u8>)>, SystemError> {
         let name = wide(value)?;
         let mut kind = 0;
-        let mut size = MAX_DATA;
-        let mut data = vec![0; MAX_DATA as usize];
+        let mut size = max;
+        let mut data = vec![0; max as usize];
         // SAFETY: kľúč je otvorený, `name` je ukončený nulou a `size` je skutočná dĺžka `data`,
         // takže Windows nezapíše viac, než sa tam zmestí.
         let code = unsafe {
@@ -151,6 +161,43 @@ impl Key {
         check(unsafe { RegSetValueExW(self.0, name.as_ptr(), 0, kind, data.as_ptr(), size) })
     }
 
+    /// Názvy podkľúčov.
+    pub(crate) fn names(&self) -> Result<Vec<String>, SystemError> {
+        let mut names = Vec::new();
+        for index in 0.. {
+            // Názov kľúča má najviac 255 znakov.
+            let mut name = [0; 256];
+            let mut size = name.len() as u32;
+            // SAFETY: kľúč je otvorený, `name` je miesto na výsledok a `size` jeho skutočná dĺžka;
+            // druh kľúča ani čas zmeny netreba, tie ukazovatele smú byť nulové.
+            let code = unsafe {
+                RegEnumKeyExW(
+                    self.0,
+                    index,
+                    name.as_mut_ptr(),
+                    &mut size,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            };
+            match code {
+                ERROR_NO_MORE_ITEMS => break,
+                code => check(code)?,
+            }
+            let name = name.get(..size as usize).unwrap_or_default();
+            names.push(String::from_utf16_lossy(name));
+        }
+        Ok(names)
+    }
+
+    /// Počká, kým sú zmeny kľúča na disku.
+    pub(crate) fn flush(&self) -> Result<(), SystemError> {
+        // SAFETY: kľúč je otvorený.
+        check(unsafe { RegFlushKey(self.0) })
+    }
+
     fn delete(&self, value: &str) -> Result<(), SystemError> {
         let name = wide(value)?;
         // SAFETY: kľúč je otvorený a `name` je ukončený nulou.
@@ -161,8 +208,18 @@ impl Key {
     }
 }
 
+/// Zmaže kľúč bez podkľúčov aj s jeho hodnotami; chýbajúci neprekáža.
+pub(crate) fn delete_key(hive: Hive, key: &str) -> Result<(), SystemError> {
+    let path = wide(key)?;
+    // SAFETY: `path` je ukončený nulou.
+    match unsafe { RegDeleteKeyExW(root(hive), path.as_ptr(), KEY_WOW64_64KEY, 0) } {
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(()),
+        code => check(code),
+    }
+}
+
 /// Údaj pre register; text aj s ukončovacou nulou.
-fn encode(data: &RegistryData) -> Result<(REG_VALUE_TYPE, Vec<u8>), SystemError> {
+pub(crate) fn encode(data: &RegistryData) -> Result<(REG_VALUE_TYPE, Vec<u8>), SystemError> {
     let text = |text| Ok(wide(text)?.into_iter().flat_map(u16::to_le_bytes).collect());
     Ok(match data {
         RegistryData::Dword(number) => (REG_DWORD, number.to_le_bytes().to_vec()),
@@ -174,7 +231,7 @@ fn encode(data: &RegistryData) -> Result<(REG_VALUE_TYPE, Vec<u8>), SystemError>
 
 /// Register nezaručuje, že dĺžka údaja sedí s typom, ani že text je platný a končí sa nulou.
 /// Čo by ZORA nevedela zapísať späť rovnaké, je `None`.
-fn decode(kind: REG_VALUE_TYPE, bytes: &[u8]) -> Option<RegistryData> {
+pub(crate) fn decode(kind: REG_VALUE_TYPE, bytes: &[u8]) -> Option<RegistryData> {
     match kind {
         REG_DWORD => Some(RegistryData::Dword(u32::from_le_bytes(
             bytes.try_into().ok()?,

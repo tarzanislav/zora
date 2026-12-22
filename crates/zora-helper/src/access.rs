@@ -1,14 +1,12 @@
-//! Kto môže zapisovať do priečinka alebo súboru. Rozhoduje sa z textového tvaru zabezpečenia
-//! (SDDL), ktorý Windows prečíta z otvoreného deskriptora.
+//! Kto môže zapisovať do priečinka programu. Rozhoduje sa z textového tvaru zabezpečenia (SDDL),
+//! ktorý Windows prečíta z otvoreného priečinka.
 //!
 //! Čomu sa tu nerozumie, to sa nikdy nevyhlási za bezpečné.
 
-/// Skupina Administrators a systém: iba tie smú zapisovať záznamy počítača.
-const PRIVILEGED: [&str; 2] = ["BA", "SY"];
-
-/// Ďalšie správcovské kontá pri priečinku programu: vstavaný správca, správcovia domény
-/// a inštalátor Windows.
-const ALSO_ADMINISTRATORS: [&str; 3] = [
+/// Správcovia, systém, vstavaný správca, správcovia domény a inštalátor Windows.
+const ADMINISTRATORS: [&str; 5] = [
+    "BA",
+    "SY",
     "LA",
     "DA",
     "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464",
@@ -64,10 +62,10 @@ pub enum FolderAccess {
 
 /// Posúdi priečinok programu. `account` je SID konta, pod ktorým ZORA beží.
 pub fn of_folder(sddl: &str, account: &str) -> FolderAccess {
-    match writers(sddl, false) {
+    match writers(sddl) {
         Err(reason) => FolderAccess::Unknown(reason),
         Ok(mut writers) => {
-            writers.retain(|sid| !PRIVILEGED.contains(sid) && !ALSO_ADMINISTRATORS.contains(sid));
+            writers.retain(|sid| !ADMINISTRATORS.contains(sid));
             if writers.is_empty() {
                 FolderAccess::OnlyAdministrators
             } else if writers.iter().all(|sid| *sid == account) {
@@ -79,22 +77,10 @@ pub fn of_folder(sddl: &str, account: &str) -> FolderAccess {
     }
 }
 
-/// Či priečinok alebo súbor vlastnia a menia iba správcovia a systém. Ak nie, vráti dôvod.
-pub fn is_protected(sddl: &str) -> Result<(), String> {
-    if writers(sddl, true)?
-        .iter()
-        .all(|sid| PRIVILEGED.contains(sid))
-    {
-        Ok(())
-    } else {
-        Err("môže ho meniť aj bežné konto".to_owned())
-    }
-}
-
 /// Všetci, kto môžu niečo zmeniť, vrátane vlastníka: ten si práva vie kedykoľvek pridať. Zákazy sa
-/// nepočítajú, výsledok je preto skôr prísnejší. `inherited` pridá práva, ktoré sa priečinka
-/// samého netýkajú a platia iba pre nový obsah.
-fn writers(sddl: &str, inherited: bool) -> Result<Vec<&str>, String> {
+/// nepočítajú, výsledok je preto skôr prísnejší. Práva, ktoré platia iba pre nový obsah priečinka,
+/// sa ho samého netýkajú.
+fn writers(sddl: &str) -> Result<Vec<&str>, String> {
     let unclear = || "zabezpečeniu priečinka ZORA nerozumie".to_owned();
     let (owner, list) = sddl
         .strip_prefix("O:")
@@ -125,7 +111,7 @@ fn writers(sddl: &str, inherited: bool) -> Result<Vec<&str>, String> {
         let only_for_children = flags.contains(&"IO");
         match kind {
             "D" => {}
-            "A" if only_for_children && !inherited => {}
+            "A" if only_for_children => {}
             "A" if mask(rights).ok_or_else(unclear)? & !HARMLESS != 0 => writers.push(sid),
             "A" => {}
             _ => return Err(unclear()),

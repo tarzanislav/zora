@@ -7,10 +7,10 @@ use zora_core::catalog::Setting;
 use zora_helper::protocol::{
     MAX_REQUEST, Reply, Request, SetReport, SetResult, UndoReport, receive, send,
 };
-use zora_helper::{Link, Session};
+use zora_helper::{Folder, Link, Records, Session, begin};
 
 use crate::support::{
-    Computer, EDGE, EXTENSIONS, Folder, HELP, PLAY, Wire, catalog, start_helper, store,
+    Computer, EDGE, EXTENSIONS, HELP, PLAY, TestFolder, Wire, catalog, start_helper,
 };
 
 const ANIMATIONS: &str = "konto.bez-animacii";
@@ -21,8 +21,8 @@ const TIME: Duration = Duration::from_secs(5);
 struct Bench {
     catalog: Vec<Setting>,
     computer: Computer,
-    account: Folder,
-    shared: Folder,
+    account: TestFolder,
+    shared: TestFolder,
     starts: Cell<usize>,
 }
 
@@ -31,8 +31,8 @@ impl Bench {
         Self {
             catalog: catalog(),
             computer: Computer::default(),
-            account: Folder::new(&format!("{name}-konto")),
-            shared: Folder::new(&format!("{name}-pocitac")),
+            account: TestFolder::new(&format!("{name}-konto")),
+            shared: TestFolder::new(&format!("{name}-pocitac")),
             starts: Cell::new(0),
         }
     }
@@ -41,8 +41,8 @@ impl Bench {
         Session {
             catalog: &self.catalog,
             system: Box::new(self.computer.clone()),
-            account: Ok(self.account.store()),
-            computer: Box::new(|| Ok(Some(self.shared.store()))),
+            account: Ok(self.account.records()),
+            computer: Box::new(self.shared.records()),
             helper: Box::new(|| {
                 self.starts.set(self.starts.get() + 1);
                 Ok(Box::new(start_helper(&self.computer, &self.shared.0).0))
@@ -279,29 +279,27 @@ fn elevated_window_skips_the_account_and_writes_nothing_there() {
 }
 
 #[test]
-fn untrusted_computer_records_are_reported_and_left_alone() {
+fn unusable_computer_records_are_reported_and_left_alone() {
     let bench = Bench::new("podozrive");
     let mut session = bench.session();
     bench.set(&mut session, &[EDGE, EXTENSIONS]);
-    session.computer = Box::new(|| Err("priečinok patrí inému kontu".to_owned()));
+    std::fs::write(bench.shared.0.join("9999999999999999.json"), "x").unwrap();
     let undone = session.undo(&mut |_| {});
-    assert_eq!(undone.problems, ["priečinok patrí inému kontu"]);
+    assert_eq!(undone.problems.len(), 1);
     assert_eq!(undone.results.len(), 1);
     assert_eq!(bench.starts.get(), 1);
-    assert_eq!(bench.account.count(), 1);
+    assert_eq!((bench.account.count(), bench.shared.count()), (1, 2));
 }
 
 #[test]
 fn order_of_runs_survives_a_wrong_clock() {
-    let folder = Folder::new("hodiny");
-    let store = store(&folder.0);
-    let empty = zora_core::record::Record::default();
-    let first = store.next(None).unwrap();
-    assert!(store.next(Some(u64::MAX)).is_err());
+    let folder = TestFolder::new("hodiny");
+    let records = folder.records();
+    let first = begin(&records, None).unwrap();
+    assert!(begin(&records, Some(u64::MAX)).is_err());
     let future = first + 1_000_000_000;
-    store.save(future, &empty).unwrap();
-    assert_eq!(store.next(None).unwrap(), future + 1);
-    assert_eq!(store.next(Some(future + 9)).unwrap(), future + 10);
+    assert_eq!(begin(&records, Some(future - 1)).unwrap(), future);
+    assert_eq!(begin(&records, None).unwrap(), future + 1);
     // Cudzie názvy sa nepočítajú.
     for name in [
         "9999999999999999.txt",
@@ -312,5 +310,42 @@ fn order_of_runs_survives_a_wrong_clock() {
     ] {
         std::fs::write(folder.0.join(name), "").unwrap();
     }
-    assert_eq!(store.newest().unwrap(), Some(future));
+    assert_eq!(records.numbers().unwrap().len(), 3);
+    assert_eq!(begin(&records, None).unwrap(), future + 2);
+}
+
+#[test]
+fn two_programs_at_once_never_share_a_record() {
+    let folder = TestFolder::new("subeh");
+    let mut numbers: Vec<u64> = std::thread::scope(|scope| {
+        let work = |thread: usize| {
+            let records = Folder::new(folder.0.clone());
+            let mut own = Vec::new();
+            for _ in 0..40 {
+                // všetky chcú to isté číslo
+                let number = begin(&records, Some(1 << 50)).unwrap();
+                let mut record = zora_core::record::Record::default();
+                record.entries.push(zora_core::record::Entry {
+                    setting: format!("{thread}-{number}"),
+                    changes: vec![],
+                });
+                records.save(number, &record).unwrap();
+                own.push((number, record));
+            }
+            for (number, record) in &own {
+                assert_eq!(records.load(*number).unwrap(), *record);
+            }
+            own.into_iter()
+                .map(|(number, _)| number)
+                .collect::<Vec<_>>()
+        };
+        let threads: Vec<_> = (0..8).map(|n| scope.spawn(move || work(n))).collect();
+        threads
+            .into_iter()
+            .flat_map(|t| t.join().unwrap())
+            .collect()
+    });
+    numbers.sort_unstable();
+    numbers.dedup();
+    assert_eq!(numbers.len(), 320);
 }

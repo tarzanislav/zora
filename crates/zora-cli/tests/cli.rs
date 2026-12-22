@@ -1,7 +1,7 @@
 //! Skúšky textového režimu na počítači v pamäti, ktorý pozná iba register. Skrytú časť nahrádza
 //! vlákno; jej vlastné skúšky sú v `zora-helper`.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -11,7 +11,7 @@ use std::time::Duration;
 use zora_core::catalog::{Edition, embedded};
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
-use zora_helper::{Link, Session, Store, serve};
+use zora_helper::{Folder, Link, Session, serve};
 
 const EDGE: &str = "pocitac.edge-na-pozadi";
 
@@ -95,19 +95,14 @@ fn folder(name: &str) -> PathBuf {
     path
 }
 
-fn store(folder: &Path) -> Store {
-    let open = |path: &Path| File::open(path).map_err(|error| error.to_string());
-    Store::new(folder.to_owned(), None, open)
-}
-
 fn start_helper(system: &Registry, folder: &Path) -> Box<dyn Link> {
     let (reader, other_writer) = io::pipe().unwrap();
     let (other_reader, writer) = io::pipe().unwrap();
     let (mut system, folder) = (system.clone(), folder.to_owned());
     thread::spawn(move || {
         let mut link = Wire(other_reader, other_writer);
-        let store = || Ok(store(&folder));
-        serve(&mut link, &mut system, &embedded().unwrap(), &store)
+        let records = Folder::new(folder);
+        serve(&mut link, &mut system, &embedded().unwrap(), &records)
     });
     Box::new(Wire(reader, writer))
 }
@@ -119,7 +114,7 @@ fn run(system: &Registry, folder: &Path, args: &[&str]) -> Result<(bool, String)
         catalog: &catalog,
         system: Box::new(system.clone()),
         account: Err("záznamy konta táto skúška nemá".to_owned()),
-        computer: Box::new(|| Ok(Some(store(folder)))),
+        computer: Box::new(Folder::new(folder.to_owned())),
         helper: Box::new(|| Ok(start_helper(system, folder))),
     };
     let mut out = Vec::new();

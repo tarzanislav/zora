@@ -18,22 +18,22 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
-    PIPE_WAIT,
+    GetNamedPipeServerProcessId, NAMED_PIPE_MODE, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS,
+    PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects};
 use windows_sys::core::BOOL;
 use zora_core::system::SystemError;
 
 use crate::error::{check_bool, error, last_code, wide};
-use crate::process::{Process, account_sid, is_same_program, parent};
+use crate::process::{Process, account_sid, parent};
 use crate::security::Descriptor;
 
 /// Koľko bajtov kanál podrží, kým ich druhá strana neprečíta.
 const BUFFER: u32 = 64 * 1024;
 
 /// Čítanie a zápis údajov, bez práva vytvoriť ďalšiu inštanciu kanála alebo mu zmeniť práva.
-const CLIENT_ACCESS: u32 = FILE_GENERIC_READ | FILE_WRITE_DATA;
+pub(crate) const CLIENT_ACCESS: u32 = FILE_GENERIC_READ | FILE_WRITE_DATA;
 
 /// Celý názov kanála. Prijme iba kľúč z [`crate::security::random_key`], takže sa ním nedá ukázať
 /// na súbor ani na iný počítač.
@@ -57,7 +57,7 @@ fn own(handle: HANDLE) -> Result<OwnedHandle, u32> {
 /// Pripojený kanál.
 #[derive(Debug)]
 pub struct Pipe {
-    handle: OwnedHandle,
+    pub(crate) handle: OwnedHandle,
     /// Oznámi, že sa čítanie alebo zápis skončili. Naraz beží najviac jedno.
     done: OwnedHandle,
     deadline: Instant,
@@ -192,8 +192,12 @@ pub struct Server(Pipe);
 
 impl Server {
     /// Vytvorí jedinú inštanciu kanála. Prístup má iba konto, pod ktorým program beží,
-    /// Administrators a SYSTEM. Ak taký kanál už niekto vytvoril, zlyhá.
+    /// Administrators a SYSTEM, a to iba z tohto počítača. Ak taký kanál už niekto vytvoril, zlyhá.
     pub fn create(key: &str) -> Result<Self, SystemError> {
+        Self::new(key, PIPE_REJECT_REMOTE_CLIENTS)
+    }
+
+    pub(crate) fn new(key: &str, remote: NAMED_PIPE_MODE) -> Result<Self, SystemError> {
         let account = account_sid()?;
         let descriptor = Descriptor::new(&format!(
             "D:P(A;;{CLIENT_ACCESS:#x};;;{account})(A;;{CLIENT_ACCESS:#x};;;BA)(A;;{CLIENT_ACCESS:#x};;;SY)"
@@ -205,7 +209,7 @@ impl Server {
             CreateNamedPipeW(
                 name.as_ptr(),
                 PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
-                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | remote,
                 1,
                 BUFFER,
                 BUFFER,
@@ -257,10 +261,10 @@ impl Server {
     }
 }
 
-/// Pripojí skrytú časť k oknu a overí, že na druhej strane je proces, ktorý ju spustil, a že beží
-/// z toho istého súboru programu.
+/// Pripojí skrytú časť k oknu a overí, že na druhej strane je proces, ktorý ju spustil. Druhá
+/// strana smie zistiť, kto sa pripojil, ale nesmie konať v jeho mene.
 pub fn connect(key: &str, time: Duration) -> Result<Pipe, SystemError> {
-    let pipe = open(key, time)?;
+    let pipe = open(key, time, SECURITY_IDENTIFICATION)?;
     let mut server = 0;
     // SAFETY: kanál je otvorený a `server` je miesto na výsledok.
     check_bool(unsafe { GetNamedPipeServerProcessId(pipe.handle.as_raw_handle(), &mut server) })?;
@@ -269,15 +273,11 @@ pub fn connect(key: &str, time: Duration) -> Result<Pipe, SystemError> {
             "kanál nevytvoril proces, ktorý túto časť spustil".to_owned(),
         ));
     }
-    if !is_same_program(server)? {
-        return Err(SystemError::Other("kanál vytvoril iný program".to_owned()));
-    }
     Ok(pipe)
 }
 
-/// Pripojí sa bez overenia druhej strany. Druhá strana smie zistiť, kto sa pripojil, ale nesmie
-/// konať v jeho mene.
-pub(crate) fn open(key: &str, time: Duration) -> Result<Pipe, SystemError> {
+/// Pripojí sa bez overenia druhej strany; `level` určuje, čo tá smie robiť v mene pripojeného.
+pub(crate) fn open(key: &str, time: Duration, level: u32) -> Result<Pipe, SystemError> {
     let name = name(key)?;
     let end = Instant::now() + time;
     loop {
@@ -290,7 +290,7 @@ pub(crate) fn open(key: &str, time: Duration) -> Result<Pipe, SystemError> {
                 0,
                 ptr::null(),
                 OPEN_EXISTING,
-                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | level,
                 ptr::null_mut(),
             )
         };

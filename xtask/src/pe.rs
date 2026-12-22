@@ -25,13 +25,13 @@ const CHARACTERISTICS: &[(u16, &str)] = &[
     (0x4000, "Control Flow Guard (GUARD_CF)"),
 ];
 /// Knižnice, ktoré smie Windows načítať už pri štarte: sú na jeho zozname KnownDLLs, takže sa vždy
-/// berú zo systému aj so svojimi vlastnými, a `comctl32` určuje manifest. Každá iná by si svoje
-/// knižnice hľadala aj vedľa programu, preto patrí medzi oneskorené (`.cargo/config.toml`).
+/// berú zo systému aj so svojimi vlastnými. Každá iná by si svoje knižnice hľadala aj vedľa
+/// programu, preto patrí medzi oneskorené (`.cargo/config.toml`). Aj `comctl32`: vyberá ju manifest
+/// a dá sa podvrhnúť priečinkom „<program>.local“.
 const SAFE_AT_START: &[&str] = &[
     "advapi32.dll",
     "bcryptprimitives.dll",
     "combase.dll",
-    "comctl32.dll",
     "gdi32.dll",
     "imm32.dll",
     "kernel32.dll",

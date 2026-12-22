@@ -1,0 +1,87 @@
+//! Záznamy zmien počítača v registri: `HKLM\SOFTWARE\Zora`, na každý beh jeden podkľúč.
+//!
+//! Do `HKLM\SOFTWARE` zapisujú iba správcovia a systém, čítať smie každý. Bežné konto tam nič
+//! nevytvorí ani nezmení, takže netreba overovať, kto kľúč vytvoril. Cesta nezávisí od premenných
+//! prostredia.
+
+use windows_sys::Win32::System::Registry::{
+    KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ,
+};
+use zora_core::catalog::{Hive, RegistryData};
+use zora_core::system::SystemError;
+
+use crate::registry::{Key, decode, delete_key, encode};
+
+/// Jediná hodnota v kľúči behu: záznam ako text JSON.
+const VALUE: &str = "Zaznam";
+
+/// Najdlhší záznam v bajtoch. Skutočný má niekoľko KB a 1 MB je najviac, čo má mať jedna hodnota
+/// registra.
+const MAX_RECORD: u32 = 1024 * 1024;
+
+/// Záznamy zmien počítača.
+#[derive(Debug)]
+pub struct ComputerRecords {
+    pub(crate) key: &'static str,
+}
+
+impl Default for ComputerRecords {
+    fn default() -> Self {
+        Self {
+            key: r"SOFTWARE\Zora",
+        }
+    }
+}
+
+impl ComputerRecords {
+    fn run(&self, number: u64) -> String {
+        format!(r"{}\{number}", self.key)
+    }
+
+    /// Názvy všetkých podkľúčov.
+    pub fn names(&self) -> Result<Vec<String>, SystemError> {
+        match Key::open(Hive::LocalMachine, self.key, KEY_ENUMERATE_SUB_KEYS)? {
+            Some(key) => key.names(),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Vytvorí kľúč behu; `false`, keď už existuje.
+    pub fn claim(&self, number: u64) -> Result<bool, SystemError> {
+        Ok(Key::create(Hive::LocalMachine, &self.run(number))?.1)
+    }
+
+    /// Prečíta záznam; `None`, keď sa do behu ešte nezapísal.
+    pub fn read(&self, number: u64) -> Result<Option<String>, SystemError> {
+        let key = self.open(number, KEY_QUERY_VALUE)?;
+        match key.get(VALUE, MAX_RECORD)? {
+            None => Ok(None),
+            Some((kind, bytes)) => match decode(kind, &bytes) {
+                Some(RegistryData::String(text)) => Ok(Some(text)),
+                _ => Err(SystemError::UnexpectedType),
+            },
+        }
+    }
+
+    /// Zapíše záznam a počká, kým je na disku. Zmena nastavenia môže byť v inom súbore registra
+    /// a po výpadku by na disku mohla byť skôr než záznam o nej.
+    pub fn write(&self, number: u64, text: &str) -> Result<(), SystemError> {
+        let (_, bytes) = encode(&RegistryData::String(text.to_owned()))?;
+        if bytes.len() > MAX_RECORD as usize {
+            return Err(SystemError::Other("záznam je príliš veľký".to_owned()));
+        }
+        let key = self.open(number, KEY_SET_VALUE | KEY_QUERY_VALUE)?;
+        key.set(VALUE, REG_SZ, &bytes)?;
+        key.flush()
+    }
+
+    /// Zmaže kľúč behu; chýbajúci neprekáža.
+    pub fn remove(&self, number: u64) -> Result<(), SystemError> {
+        delete_key(Hive::LocalMachine, &self.run(number))
+    }
+
+    fn open(&self, number: u64, access: u32) -> Result<Key, SystemError> {
+        Key::open(Hive::LocalMachine, &self.run(number), access)?
+            .ok_or_else(|| SystemError::Other("záznam behu zmizol".to_owned()))
+    }
+}
