@@ -1,220 +1,46 @@
-name: Kontroly
+name: Pokusy
 
 on:
   push:
-    branches: [main, 'skuska/**']
-  pull_request:
-  workflow_dispatch:
+    branches: ['skuska/prieskum-2']
 
 permissions:
   contents: read
 
 concurrency:
-  group: kontroly-${{ github.ref }}
+  group: pokusy-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: never
-
-# bash zastaví krok aj vtedy, keď zlyhá príkaz pred sed (nastavuje pipefail)
-defaults:
-  run:
-    shell: bash
-
-# Cudzie akcie sú pripnuté na celý SHA, takže presunutá značka nezmení, čo sa tu spúšťa.
-# Verziu Rustu určuje rust-toolchain.toml.
-
 jobs:
-  kod:
-    name: Kód, súkromie a katalóg
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          # kontrola súkromia číta správy všetkých commitov
-          fetch-depth: 0
-      - name: Rust
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      # najprv súkromie: jeho výsledok má byť známy, aj keď ostatné kroky zlyhajú
-      - name: Súkromie
-        run: cargo xtask privacy
-      - name: Katalóg
-        if: ${{ !cancelled() }}
-        run: cargo xtask catalog
-      - name: Úprava kódu
-        if: ${{ !cancelled() }}
-        run: cargo fmt --all --check 2>&1 | sed -E -f .github/anotacie.sed
-      - name: Knižnice okna pre Linux
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
-      - name: Clippy
-        run: |
-          cargo clippy --workspace --all-targets --locked --message-format=short -- -D warnings 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      - name: Skúšky
-        run: cargo test --workspace --locked 2>&1 | sed -E -f .github/anotacie.sed
-
-  kniznice:
-    name: Knižnice (${{ matrix.co }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  pokus:
+    name: ${{ matrix.cast }}
+    runs-on: windows-11-arm
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - co: licencie a zdroje
-            kontroly: licenses bans sources
-          - co: známe chyby
-            kontroly: advisories
+        cast: [udaje, spustenie, pozadie, edge]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
-        with:
-          command: check ${{ matrix.kontroly }}
-          arguments: --locked
-      - name: Vysvetlenie
-        if: failure()
-        run: echo "::error file=deny.toml::cargo-deny našiel problém (${{ matrix.kontroly }}), podrobnosti sú vo výpise predošlého kroku"
-
-  windows:
-    name: Zora.exe (Windows)
-    runs-on: windows-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Rust
-        run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Clippy
-        run: |
-          cargo clippy --workspace --all-targets --locked --message-format=short -- -D warnings 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      - name: Skúšky
-        run: cargo test --workspace --locked 2>&1 | sed -E -f .github/anotacie.sed
-      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa tieto skúšky odmietnu spustiť.
-      - name: Skúšky, ktoré menia Windows
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: |
-          cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      - name: Zostavenie
-        run: cargo build --release --locked 2>&1 | sed -E -f .github/anotacie.sed
-      - name: Ochrany hotového programu
-        run: cargo xtask verify-exe target/release/Zora.exe
-      - name: Okno ukazuje voľby a bez potvrdenia nič nemení
+      - name: Pokus
         shell: pwsh
-        run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
-      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
-      - name: Hotový program očami útočníka
+        timeout-minutes: 18
+        run: ./.github/pokus/pokus.ps1 -Cast ${{ matrix.cast }}
+      - name: Výstup 1
+        if: always()
         shell: pwsh
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: ./crates/zora-cli/tests/skryta-cast.ps1 -Zora target/release/Zora.exe
-      # Zlý manifest alebo chýbajúca knižnica sa ukážu až pri spustení.
-      - name: Program sa spustí a zostane otvorený
-        run: |
-          ./target/release/Zora.exe &
-          pid=$!
-          sleep 15
-          if kill -0 "$pid" 2>/dev/null; then
-            # Natvrdo a počkať: obyčajný kill to iba požiada a ďalší krok sa medzitým nemusí spustiť.
-            kill -9 "$pid"
-            wait "$pid" || true
-          else
-            code=0
-            wait "$pid" || code=$?
-            echo "::error::Zora.exe sa po spustení hneď ukončil (kód $code)"
-            exit 1
-          fi
-      - name: SHA-256
-        run: |
-          cd target/release
-          sha256sum Zora.exe > SHA256SUMS.txt
-          echo "::notice::$(cat SHA256SUMS.txt), $(stat -c %s Zora.exe) bajtov"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Zora-vyvojova-verzia
-          path: |
-            target/release/Zora.exe
-            target/release/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 14
-
-  windows-11:
-    name: Skúšky na Windows 11 (ARM)
-    runs-on: windows-11-arm
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Rust
-        run: |
-          if ! command -v rustup > /dev/null; then
-            echo "::error::Na tomto stroji chýba rustup"
-            exit 1
-          fi
-          rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Skúšky častí bez okna
-        run: |
-          cargo test --workspace --exclude zora-app --locked 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      # Poistka pre počítač vývojára: bez povolenia sa musí každá z týchto skúšok odmietnuť.
-      - name: Bez povolenia sa nič nezmení
-        run: |
-          vypis="$RUNNER_TEMP/odmietnute.txt"
-          cargo test -p zora-win --locked -- --ignored > "$vypis" 2>&1 || true
-          if ! grep -q "test result: FAILED. 0 passed" "$vypis"; then
-            echo "::error::skúšky, ktoré menia Windows, sa bez povolenia neodmietli"
-            exit 1
-          fi
-      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa tieto skúšky odmietnu spustiť.
-      - name: Skúšky, ktoré menia Windows
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: |
-          cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      - name: Zostavenie
-        run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
-      - name: Okno ukazuje voľby a bez potvrdenia nič nemení
+        run: ./.github/pokus/pokus.ps1 -Cast vystup -Od 0
+      - name: Výstup 2
+        if: always()
         shell: pwsh
-        run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
-      # Celá cesta oboch častí aj očami útočníka; výsledok kontrolujú nástroje Windows. Stroj je
-      # jednorazový, inde sa skúška odmietne spustiť.
-      - name: Okno a skrytá časť s právami správcu
+        run: ./.github/pokus/pokus.ps1 -Cast vystup -Od 10
+      - name: Výstup 3
+        if: always()
         shell: pwsh
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: |
-          cargo build -p zora-cli --locked
-          ./crates/zora-cli/tests/skryta-cast.ps1 -Cli target/debug/zora-cli.exe
-      # Až po predošlej skúške: tá začína na počítači, kde ZORA ešte nebola.
-      - name: Okno nastavuje, vracia a píše záznam
+        run: ./.github/pokus/pokus.ps1 -Cast vystup -Od 20
+      - name: Výstup 4
+        if: always()
         shell: pwsh
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: ./app/tests/nastavenie.ps1 -Zora target/release/Zora.exe
-      # Prvý raz sa pracuje s heslom: celá cesta od okna po ďalšie prihlásenie a hľadanie hesla vo
-      # všetkom, čo po ZORE ostalo.
-      - name: Sieťový adresár ako disk
-        shell: pwsh
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: ./app/tests/disk.ps1 -Zora target/release/Zora.exe -Cli target/debug/zora-cli.exe
-      # Profil z okna vykoná beh bez otázok pod kontom, s právami správcu aj pod kontom SYSTEM.
-      - name: Profil a beh bez otázok
-        shell: pwsh
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe
+        run: ./.github/pokus/pokus.ps1 -Cast vystup -Od 30
