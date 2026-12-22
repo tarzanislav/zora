@@ -69,7 +69,12 @@ function Vysledok { BezMien (Get-ItemProperty HKLM:\SOFTWARE\Zora).PoslednyBeh }
 function Behy { @(Get-ChildItem HKLM:\SOFTWARE\Zora -ErrorAction SilentlyContinue).Count }
 
 # Všetko, čo je v priečinku programu a v profile konta. S právami správcu sa tam nesmie pohnúť nič.
-function Subory { (Get-ChildItem $vedla, $profil -Recurse -Force | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }) -join "`n" }
+# Čas sa číta z každého súboru zvlášť, výpis priečinka ho vo Windows ukazuje s oneskorením.
+function Subory {
+    $script:odcitane = [DateTime]::UtcNow
+    (Get-ChildItem $vedla, $profil -Recurse -Force | ForEach-Object { "$($_.FullName) $([IO.File]::GetLastWriteTimeUtc($_.FullName).ToString('HH:mm:ss.fff')) $($_.Length)" }) -join "`n"
+}
+function BezZapisu([string] $kto) { $pred = $odcitane; Rovnake $subory (Subory) "$kto zapísal do profilu konta alebo vedľa programu (beh od $($pred.ToString('HH:mm:ss.fff')))" }
 
 # ---- stav ----
 
@@ -211,7 +216,7 @@ try {
     Rovnake (Cast $pred $true) (Cast $teraz $true) 'správca zmenil konto'
     $kod = AkoSpravca '--bez-otazok Zora'
     Over ($kod -eq 6 -and (Behy) -eq 1) "druhý beh správcu: kód $kod, behov v registri $(Behy)"
-    Rovnake $subory (Subory) 'správca zapísal do profilu konta alebo vedľa programu'
+    BezZapisu 'správca'
     VratOknom
 
     # ---- pod kontom SYSTEM v relácii 0 ----
@@ -222,7 +227,7 @@ try {
     Over ($kod -eq '6' -and $text -match 'kód 6') "SYSTEM: kód $kod, $text"
     Rovnake (Cast $plne $false) (Cast $teraz $false) 'SYSTEM nenastavil počítač rovnako ako beh pod kontom'
     Rovnake (Cast $pred $true) (Cast $teraz $true) 'SYSTEM zmenil konto'
-    Rovnake $subory (Subory) 'SYSTEM zapísal do profilu konta alebo vedľa programu'
+    BezZapisu 'SYSTEM'
     Over (-not (Test-Path "$env:SystemRoot\System32\config\systemprofile\AppData\Local\Zora")) 'v profile konta SYSTEM ostal priečinok'
     $dobre.Add("správca aj SYSTEM: kód 6, počítač rovnaký ako po behu pod kontom, konto ani súbory nedotknuté; SYSTEM za $sekund s; výsledok v registri ($($text.Length) znakov): $text")
     $zapis = AkoKonto "try { Set-ItemProperty HKLM:\SOFTWARE\Zora PoslednyBeh x -ErrorAction Stop; 'zapísal' } catch { 'odmietnuté' }"
