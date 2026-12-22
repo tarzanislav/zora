@@ -38,6 +38,8 @@ const OTHER_ACCOUNT: &str = "ZORA beží pod iným kontom, než ktoré je prihl�
                              obyčajným dvojklikom.";
 const NO_WINDOW: &str = "ZORA sa nespúšťa ako správca. Spusti ju obyčajným dvojklikom; o práva \
                          správcu si povie sama, keď ich bude treba.";
+const OTHER_DESKTOP: &str = "ZORA otvorí okno iba kontu, ktoré je prihlásené pri tejto obrazovke. \
+                             Spusti ju pod ním, obyčajným dvojklikom.";
 
 impl Link for Pipe {
     fn limit(&mut self, time: Duration) {
@@ -166,11 +168,15 @@ impl Window {
     /// alebo politikou vie konto WebView2 určiť, odkiaľ načíta prehliadač, a ten by dostal práva,
     /// ktoré konto samo nemá.
     ///
-    /// Kontu, ktoré má práva správcu stále, sa okno otvorí. Kto ho ovláda, tie práva už má.
+    /// Na ploche iného konta sa okno neotvorí nikdy: jeho programy by ho mohli ovládať. Kontu, ktoré
+    /// má práva správcu stále, sa na vlastnej ploche otvorí. Kto ho ovláda, tie práva už má.
     pub fn may_show(&self) -> Result<(), String> {
-        match self.rights {
-            Rights::Elevated => Err(NO_WINDOW.to_owned()),
-            Rights::AlwaysElevated | Rights::Ordinary | Rights::OtherAccount => Ok(()),
+        if self.rights == Rights::Elevated {
+            Err(NO_WINDOW.to_owned())
+        } else if !process::is_on_own_desktop() {
+            Err(OTHER_DESKTOP.to_owned())
+        } else {
+            Ok(())
         }
     }
 

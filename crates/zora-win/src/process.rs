@@ -126,6 +126,18 @@ pub fn rights() -> Result<Rights, SystemError> {
     )
 }
 
+/// Či je pri tejto obrazovke prihlásené konto, pod ktorým program beží. Keď sa to zistiť nedá, nie.
+///
+/// Porovnávajú sa iba mená, tak ako v [`rights`].
+pub fn is_on_own_desktop() -> bool {
+    match (session_user(), user_name()) {
+        (Ok(logged_in), Ok(own)) => {
+            !own.is_empty() && logged_in.to_lowercase() == own.to_lowercase()
+        }
+        _ => false,
+    }
+}
+
 /// Meno konta, ktoré je prihlásené pri tejto obrazovke.
 fn session_user() -> Result<String, SystemError> {
     let mut text: PWSTR = ptr::null_mut();

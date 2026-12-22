@@ -214,6 +214,7 @@ fn windows_tells_who_runs_the_program_and_where_data_belong() {
     let sid = process::account_sid().unwrap();
     assert!(sid.starts_with("S-1-5-"), "{sid}");
     process::rights().unwrap();
+    assert!(process::is_on_own_desktop());
     process::is_administrator().unwrap();
     let path = local_app_data().unwrap();
     assert!(path.is_absolute() && path.is_dir(), "{}", path.display());
