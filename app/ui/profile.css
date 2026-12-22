@@ -103,7 +103,13 @@ h1 {
 [data-look="windows"] {
   --top: 194px;
 
+  /* V úzkom okne je vedľa denného režimu, zoznamu skupín tak neuberá z výšky. */
+  #profile {
+    flex: 1 1 64px;
+    max-width: max-content;
+  }
+
   @media (max-width: 1080px) {
-    --top: 228px;
+    --top: 206px;
   }
 }

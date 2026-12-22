@@ -11,7 +11,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
 4. V súhrne je, ako každá voľba dopadla a kde je záznam. „Vrátiť zmeny“ vráti posledný beh.
 
-5. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber.
+5. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
 
 ## Viac počítačov
 
