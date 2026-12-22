@@ -42,9 +42,9 @@ function AkoSpravca([string] $parametre) {
 }
 
 # Naplánovaná úloha v relácii 0, kde nikto nie je pri obrazovke. Vráti kód a koľko sekúnd trvala.
-function AkoUloha($principal, [string] $parametre) {
+function AkoUloha([hashtable] $kto, [string] $parametre) {
     $uloha = New-ScheduledTaskAction -Execute "$vedla\Zora.exe" -Argument $parametre
-    Register-ScheduledTask zora-skuska -Action $uloha -Principal $principal -Force | Out-Null
+    Register-ScheduledTask zora-skuska -Action $uloha @kto -Force | Out-Null
     $hodiny = [Diagnostics.Stopwatch]::StartNew()
     Start-ScheduledTask zora-skuska
     # 267009 beží, 267011 ešte nebežala
@@ -197,8 +197,7 @@ try {
     VratOknom
 
     # ---- pod kontom SYSTEM v relácii 0 ----
-    $system = New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount
-    $kod, $sekund = AkoUloha $system '--bez-otazok Zora'
+    $kod, $sekund = AkoUloha @{ User = 'SYSTEM' } '--bez-otazok Zora'
     $text = Zaznam $spravca
     $teraz = StavPocitaca
     Over ($kod -eq '6') "SYSTEM: kód $kod, $text"
@@ -212,10 +211,11 @@ try {
 
     # ---- konto, pri ktorom nikto nesedí ----
     Set-Content "$vedla\Pomoc.json" '{ "format": 1, "volby": [{ "id": "pocitac.pomoc-na-dialku" }] }'
-    PytajSa $true
-    $sam = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType S4U -RunLevel Limited
-    $kod, $sekund = AkoUloha $sam '--bez-otazok Pomoc'
-    PytajSa $false
+    # Konto správcu by úloha dostala rovno s jeho právami, preto bežné. Spúšťať úlohy smie táto skupina.
+    $tajne = "$([guid]::NewGuid())A1"
+    New-LocalUser zora-uloha -Password (ConvertTo-SecureString $tajne -AsPlainText -Force) | Out-Null
+    Add-LocalGroupMember -SID S-1-5-32-559 -Member zora-uloha
+    $kod, $sekund = AkoUloha @{ User = "$env:COMPUTERNAME\zora-uloha"; Password = $tajne } '--bez-otazok Pomoc'
     $text = Zaznam $vedla
     Over ($kod -eq '5' -and $text -match 'nikto nie je pri obrazovke') "úloha konta na pozadí: kód $kod za $sekund s, $text"
     Rovnake $pred (StavPocitaca) 'úloha konta na pozadí niečo zmenila'
@@ -249,6 +249,7 @@ try {
     exit 1
 } finally {
     if ($politika) { PytajSa $false }
+    Remove-LocalUser zora-uloha -ErrorAction SilentlyContinue
 }
 Oznam notice 'Profil a beh bez otázok' ($dobre -join "`n")
 exit 0
