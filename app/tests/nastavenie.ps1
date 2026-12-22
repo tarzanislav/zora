@@ -1,0 +1,250 @@
+# Celá cesta človeka v hotovom Zora.exe na Windows 11: Spustiť vybrané, potvrdiť, súhrn, druhý beh,
+# Vrátiť zmeny; potom odmietnuté povolenie, zavretie okna počas práce, dve okná a pád. Okno beží bez
+# práv správcu ako po obyčajnom dvojkliku. Výsledok kontrolujú nástroje Windows, nie ZORA.
+#
+# Mení Windows a heslo konta, preto patrí iba na jednorazový stroj.
+param([Parameter(Mandatory)] [string] $Zora)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+if ($env:ZORA_ALLOW_SYSTEM_CHANGES -ne '1') {
+    Write-Output '::error::táto skúška mení Windows, spúšťaj ju iba na jednorazovom stroji'
+    exit 1
+}
+. $PSScriptRoot/spolocne.ps1
+Add-Type -Namespace Zora -Name Popredie -MemberDefinition @'
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr okno, uint vztah);
+    [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr okno);
+    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr okno, uint sprava, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr okno, out int proces);
+'@
+
+$praca = "$env:SystemDrive\zora-okno"
+$vedla = "$praca\program"
+$profil = "$env:LOCALAPPDATA\Zora"
+$uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$dobre = [Collections.Generic.List[string]]::new()
+
+function Oznam([string] $druh, [string] $nazov, [string] $text) {
+    $text = $text.Trim().Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+    Write-Output "::$druh title=${nazov}::$text"
+}
+
+# Prihlásené konto bez práv správcu, teda obyčajný dvojklik. Vstavaného správcu UAC inak
+# neobmedzuje. Náhodné heslo sa nikdy nevypíše a so strojom zanikne.
+function PripravKonto {
+    Set-ItemProperty $uac FilterAdministratorToken 1
+    $znaky = [char[]](48..57 + 65..90 + 97..122)
+    $tajne = -join (1..12 | ForEach-Object { $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }) + 'a1'
+    net user $env:USERNAME $tajne | Out-Null
+    Over ($LASTEXITCODE -eq 0) 'konto sa nepodarilo pripraviť'
+    $script:konto = [pscredential]::new("$env:COMPUTERNAME\$env:USERNAME", (ConvertTo-SecureString $tajne -AsPlainText -Force))
+}
+
+function Spusti {
+    $script:proces = Start-Process "$vedla\Zora.exe" -Credential $konto -WorkingDirectory $praca -PassThru -LoadUserProfile
+    CakajNaOkno
+}
+
+function MaText([string] $vzor) { Texty | Where-Object { $_ -match $vzor } | Select-Object -First 1 }
+
+# Stlačí tlačidlo a počká na potvrdenie. Hneď po ukázaní potvrdenie schválne neplatí.
+function Potvrdenie([string] $tlacidlo, [string] $nadpis) {
+    Stlac (Tlacidlo $tlacidlo)
+    $null = Pockaj $nadpis { (Texty) -contains $nadpis }
+    Start-Sleep 1
+}
+
+function Nadpis([string] $ktory, [int] $sekund = 180) {
+    $null = Pockaj $ktory { (Texty) -contains $ktory } $sekund
+}
+
+function Zaznamy { Get-ChildItem HKLM:\SOFTWARE\Zora -ErrorAction SilentlyContinue }
+function ZaznamyKonta { Get-ChildItem "$profil\*.json" -ErrorAction SilentlyContinue }
+function NajnovsiLog { Get-ChildItem "$profil\logy" | Sort-Object CreationTimeUtc, Name | Select-Object -Last 1 }
+
+# Overí posledný záznam pre človeka v oboch kópiách a vráti jeho text.
+function Log([string] $koniec) {
+    $subor = NajnovsiLog
+    Over ($subor.Name -match "^log-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}(-\d+)?\.txt$") "názov záznamu: $($subor.Name)"
+    $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($subor.FullName))
+    foreach ($tajne in $env:USERNAME, $env:COMPUTERNAME, '\\', $env:USERPROFILE) { Over (-not $text.Contains($tajne, 'OrdinalIgnoreCase')) 'v zázname je meno konta, počítača alebo cesta v sieti' }
+    if ($koniec) {
+        Over ($text.Contains("`n$koniec`r`n") -and $text.EndsWith("Koniec záznamu.`r`n")) "záznam nekončí „$koniec“: $text"
+        Over ((Get-Content "$vedla\logy\$($subor.Name)" -Raw) -eq $text) 'kópia vedľa programu je iná'
+    }
+    $text
+}
+
+function Rozdiel([string] $a, [string] $b) {
+    (Compare-Object ($a -split "`r?`n") ($b -split "`r?`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; '
+}
+
+# Čo voľby konta samy o sebe zmenia; zvyšok stavu je počítač.
+function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty)' }) -join "`n" }
+
+# Odteraz sa Windows naozaj pýta a čaká na človeka.
+function PytajSa([bool] $ano) {
+    Set-ItemProperty $uac ConsentPromptBehaviorAdmin $(if ($ano) { 2 } else { $politika.ConsentPromptBehaviorAdmin })
+    Set-ItemProperty $uac PromptOnSecureDesktop $(if ($ano) { 0 } else { $politika.PromptOnSecureDesktop })
+}
+function CakajNaOtazku { $null = Pockaj 'otázka Windows' { Get-Process consent -ErrorAction SilentlyContinue } 40; Start-Sleep 1 }
+function ZavriOtazku { taskkill /f /im consent.exe 2>&1 | Out-Null }
+
+function Obsahy { Get-ChildItem $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP, $env:USERPROFILE, $env:ProgramData -Force -ErrorAction SilentlyContinue | ForEach-Object FullName }
+
+try {
+    $politika = Get-ItemProperty $uac
+    if (Test-Path $profil) { Remove-Item $profil -Recurse -Force }
+    New-Item -ItemType Directory $vedla | Out-Null
+    Copy-Item $Zora "$vedla\Zora.exe"
+    tzutil /s 'Pacific Standard Time'
+    PripravKonto
+    $predtym = Obsahy
+    $pred = StavPocitaca
+    Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
+
+    # ---- nastavenie ----
+    Spusti
+    Over (-not (MaText 'Voľby konta sa nezmenia')) 'okno nebeží ako obyčajne prihlásené konto'
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    $sucet = MaText '^Zmen(í|ia) sa \d+'
+    Over ($sucet -match '^Zmen(?:í|ia) sa (\d+) \w+: (\d+) v počítači, (\d+) v konte\.$' -and [int] $Matches[1] -eq [int] $Matches[2] + [int] $Matches[3] -and [int] $Matches[2] -ge 5) "počty: $sucet"
+    Over ([bool] (MaText 'Windows sa pri tom opýta na povolenie')) 'chýba veta o povolení'
+    Over ((StavPocitaca) -eq $pred) 'počítač sa zmenil ešte pred potvrdením'
+    $hodiny = [Diagnostics.Stopwatch]::StartNew()
+    Stlac (Tlacidlo '^Nastaviť \d+')
+    Nadpis 'Hotovo'
+    $nastavenie = $hodiny.Elapsed.TotalSeconds
+    $suhrn = (Texty | Where-Object { $_ -match '^(Počet volieb|Až po|Keď budeš|Záznam:|Kópia:)' }) -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%' -replace [regex]::Escape($env:COMPUTERNAME), '<PC>' -join ' '
+    foreach ($cast in 'zmenené: \d', 'Až po reštarte počítača', 'Záznam: ', 'Kópia: ') { Over ($suhrn -match $cast) "v súhrne chýba ${cast}: $suhrn" }
+    $po = StavPocitaca
+    foreach ($riadok in 'pasmo = Central Europe Standard Time', 'sluzba = Disabled Stopped', 'edge pozadie = DWord 0', 'edge start = DWord 0', 'pomoc = DWord 0', 'prehravanie = DWord 255', 'pripony skryte = DWord 0', 'efekty = 0 0 0', 'siet 3c0bc021 \S+ = 900', 'siet 29f6c1db \S+ = 0') {
+        Over ($po -match "(?m)^$riadok") "po nastavení neplatí „$riadok“: $po"
+    }
+    $textNastavenia = Log 'Hotovo'
+    Over (@(Zaznamy).Count -eq 1 -and @(ZaznamyKonta).Count -eq 1) 'má byť jeden záznam na vrátenie pre počítač a jeden pre konto'
+    $dobre.Add("nastavenie: $sucet $suhrn")
+
+    # ---- priečinok so záznamom ----
+    Stlac (Tlacidlo '^Otvoriť priečinok so záznamom$')
+    Start-Sleep 5
+    $chyba = MaText 'Priečinok sa nepodarilo otvoriť'
+    $okna = $uia::RootElement.FindAll($dieta, (Podmienka $uia::ClassNameProperty 'CabinetWClass')) | ForEach-Object { $_.Current.Name }
+    $dobre.Add("otvorenie priečinka: $(if ($chyba) { $chyba } else { 'bez chyby' }); okná Prieskumníka: $($okna -join ', '); Prieskumník beží: $([bool] (Get-Process explorer -ErrorAction SilentlyContinue))")
+
+    # ---- druhý beh nič nemení ----
+    Stlac (Tlacidlo '^Späť na výber$')
+    $null = Pockaj 'návrat na výber' { Tlacidlo '^Spustiť vybrané$' } 10
+    Start-Sleep 2
+    Stlac (Tlacidlo '^Spustiť vybrané$')
+    Nadpis 'Netreba zmeniť nič' 30
+    Over (-not (Prvky $druhy::Button | Where-Object { $_.Current.Name -match '^Nastaviť|^Skúsiť|^Spustiť' })) 'druhý beh ponúka zmenu'
+    Over ((StavPocitaca) -eq $po) 'druhý beh niečo zmenil'
+
+    # ---- vrátenie ----
+    Stlac (Tlacidlo '^Späť na výber$')
+    $null = Pockaj 'návrat na výber' { Tlacidlo '^Vrátiť zmeny$' } 10
+    Potvrdenie '^Vrátiť zmeny$' 'Naozaj vrátiť posledné zmeny?'
+    $plan = (Texty | Where-Object { $_ -match '^(Vracia sa|Vrátia? sa \d|Windows sa)' }) -join ' '
+    Over ((StavPocitaca) -eq $po) 'počítač sa zmenil ešte pred potvrdením vrátenia'
+    $hodiny.Restart()
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    Nadpis 'Hotovo'
+    $vratenie = $hodiny.Elapsed.TotalSeconds
+    $teraz = StavPocitaca
+    Over ($teraz -eq $pred) "pôvodný stav nie je presný: $(Rozdiel $pred $teraz)"
+    Over (-not (Zaznamy) -and -not (ZaznamyKonta)) 'záznam na vrátenie ostal'
+    $null = Log 'Hotovo'
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    $null = Pockaj 'niet čo vrátiť' { MaText '^Niet čo vrátiť\.$' } 10
+    $dobre.Add("vrátenie: $plan Stav je presne pôvodný.")
+    Zatvor
+
+    # ---- človek povolenie odmietne; medzitým zavretie okna a druhé okno ----
+    PytajSa $true
+    Spusti
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    Stlac (Tlacidlo '^Nastaviť \d+')
+    CakajNaOtazku
+    Over ([bool] (MaText 'Windows sa pýta na povolenie')) 'okno nehovorí, že sa Windows pýta'
+    $hlavne = (Get-Process -Id $proces.Id).MainWindowHandle
+    $popredie = [Zora.Popredie]::GetForegroundWindow()
+    $majitel = 0
+    $null = [Zora.Popredie]::GetWindowThreadProcessId($popredie, [ref] $majitel)
+    $okienko = (Get-Process consent | Select-Object -First 1).MainWindowHandle
+    $otazka = "v popredí je $((Get-Process -Id $majitel -ErrorAction SilentlyContinue).ProcessName), okno otázky $okienko má za vlastníka okno ZORY: $([Zora.Popredie]::GetWindow($okienko, 4) -eq $hlavne); na okno ZORY sa dá medzitým klikať: $([Zora.Popredie]::IsWindowEnabled($hlavne))"
+    # Windows okno počas otázky vypne, krížik preto nefunguje. Zavrieť ho môže skúsiť iný program.
+    $null = [Zora.Popredie]::PostMessageW($hlavne, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    $zavretie = Pockaj 'vysvetlenie, prečo sa okno nedá zavrieť' { MaText '^Okno sa teraz nedá zavrieť' } 15
+    Over (-not $proces.HasExited) 'okno sa počas práce zavrelo'
+    $prve = $proces, $okno
+    Spusti
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    Stlac (Tlacidlo '^Nastaviť \d+')
+    Nadpis 'Práca sa nezačala' 30
+    Over ([bool] (MaText 'iné okno ZORY')) 'druhé okno nepovedalo, že pracuje prvé'
+    Zatvor
+    $proces, $okno = $prve
+    # Na otázku nikto neodpovie. Windows ju po dvoch minútach zavrie sám, rovnako ako po „Nie“.
+    try { Nadpis 'Hotovo iba čiastočne' 200 } catch { ZavriOtazku; $otazka += '; otázku musela zavrieť skúška' }
+    Nadpis 'Hotovo iba čiastočne'
+    $odmietnute = (NajnovsiLog | Get-Content | Where-Object { $_ -match 'Vynechané' } | Select-Object -First 1).Trim()
+    Over ([bool] (Tlacidlo '^Skúsiť znova$')) 'chýba Skúsiť znova'
+    $teraz = StavPocitaca
+    Over ((IbaPocitac $teraz) -eq (IbaPocitac $pred)) "bez povolenia sa zmenil počítač: $(Rozdiel $pred $teraz)"
+    Over ($teraz -match '(?m)^pripony skryte = DWord 0' -and $teraz -match '(?m)^efekty = 0 0 0') 'voľby konta sa bez povolenia nenastavili'
+    Over (-not (Zaznamy) -and @(ZaznamyKonta).Count -eq 1) 'záznamy na vrátenie nesedia'
+    $textOdmietnutia = Log 'Hotovo iba čiastočne'
+    Over ($textOdmietnutia -match 'Povolenie na zmenu počítača: nie') $textOdmietnutia
+
+    # Vrátiť treba iba konto, na to sa Windows nepýta.
+    Potvrdenie '^Vrátiť zmeny$' 'Naozaj vrátiť posledné zmeny?'
+    Over (-not (MaText 'opýta na povolenie')) 'vrátenie konta nemá pýtať povolenie'
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    Nadpis 'Hotovo'
+    $teraz = StavPocitaca
+    Over ($teraz -eq $pred) "pôvodný stav nie je presný: $(Rozdiel $pred $teraz)"
+    $dobre.Add("odmietnuté povolenie: $odmietnute; $otazka; zavretie počas práce: $zavretie")
+
+    # ---- program niekto násilne ukončí uprostred ----
+    Stlac (Tlacidlo '^Späť na výber$')
+    $null = Pockaj 'návrat na výber' { Tlacidlo '^Spustiť vybrané$' } 10
+    Start-Sleep 2
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    Stlac (Tlacidlo '^Nastaviť \d+')
+    CakajNaOtazku
+    Stop-Process -Id $proces.Id -Force
+    ZavriOtazku
+    Start-Sleep 2
+    Over ((Log '') -match '^ZORA .*nastavenie') 'po páde neostal začatý záznam'
+    PytajSa $false
+    Spusti
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    $null = Pockaj 'niet čo vrátiť' { MaText '^Niet čo vrátiť\.$' } 10
+    Zatvor
+    Over ((StavPocitaca) -eq $pred) 'po páde ostala zmena'
+    $dobre.Add('násilné ukončenie: záznam ostal, ďalšie spustenie je v poriadku')
+
+    # ---- čo po ZORE ostane ----
+    $nove = Obsahy | Where-Object { $_ -notin $predtym } | ForEach-Object { $_ -replace [regex]::Escape($env:USERPROFILE), '~' }
+    $webview = Get-ChildItem "$profil\WebView2" -Recurse -Force -File | Measure-Object Length -Sum
+    $moje = (Get-ChildItem $profil -Force -Name) -join ', '
+    $priProgrameJe = (Get-ChildItem $vedla -Force -Name | Sort-Object) -join ', '
+    Over ($priProgrameJe -eq 'logy, Zora.exe') "vedľa programu je: $priProgrameJe"
+    Over (-not (Test-Path "$env:LOCALAPPDATA\io.github.tarzanislav.zora")) 'WebView2 má súbory aj inde'
+    $kluc = Test-Path HKLM:\SOFTWARE\Zora
+    $dobre.Add("po piatich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
+} catch {
+    $vidno = try { (Texty | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' | ' } catch { 'nič' }
+    $vidno = $vidno -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%'
+    Oznam error "Okno nastavuje: riadok $($_.InvocationInfo.ScriptLineNumber)" "$_`nv okne vidno: $vidno`nprešlo:`n$($dobre -join "`n")"
+    ZavriOtazku
+    if ($proces) { Stop-Process -Id $proces.Id -Force -ErrorAction SilentlyContinue }
+    exit 1
+} finally {
+    if ($politika) { PytajSa $false }
+}
+Oznam notice 'Okno nastavuje a vracia' ("celé nastavenie {0:n1} s, vrátenie {1:n1} s`n" -f $nastavenie, $vratenie + ($dobre -join "`n"))
+Oznam notice 'Záznam pre človeka' $textNastavenia
+exit 0

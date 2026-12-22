@@ -515,11 +515,11 @@ if ($Cli) {
         $text = AkoKonto $ja "& $program\zora-cli.exe nastav $($volby -join ' ') --naozaj; 'kod ' + `$LASTEXITCODE"
         Over ((Stav) -eq 'Central Europe Standard Time, pomoc 0, skryté 0') "stav je $(Stav): $text"
         Obsahuje $text 'kod 0'
-        Over (@(Zaznamy).Count -eq 1 -and @(Get-ChildItem "$env:LOCALAPPDATA\Zora").Count -eq 1) 'má byť jeden záznam počítača a jeden konta'
+        Over (@(Zaznamy).Count -eq 1 -and @(Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json").Count -eq 1) 'má byť jeden záznam počítača a jeden konta'
         Obsahuje (AkoKonto $ja "& $program\zora-cli.exe nastav $($volby -join ' ') --naozaj") 'vracať netreba nič'
         $text = AkoKonto $ja "& $program\zora-cli.exe vrat --naozaj"
         Over ((Stav) -eq $povodne) "stav je $(Stav): $text"
-        Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora")) 'záznam ostal'
+        Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json")) 'záznam ostal'
     }
 
     ZostavNastrahu

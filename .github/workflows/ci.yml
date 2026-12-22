@@ -110,7 +110,7 @@ jobs:
         run: cargo build --release --locked 2>&1 | sed -E -f .github/anotacie.sed
       - name: Ochrany hotového programu
         run: cargo xtask verify-exe target/release/Zora.exe
-      - name: Okno ukazuje voľby a nič nemení
+      - name: Okno ukazuje voľby a bez potvrdenia nič nemení
         shell: pwsh
         run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
@@ -187,11 +187,11 @@ jobs:
             | sed -E -f .github/anotacie.sed
       - name: Zostavenie
         run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
-      - name: Okno ukazuje voľby a nič nemení
+      - name: Okno ukazuje voľby a bez potvrdenia nič nemení
         shell: pwsh
         run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
-      # Celá cesta tak, ako ju spustí človek, aj očami útočníka; výsledok kontrolujú nástroje
-      # Windows. Stroj je jednorazový, inde sa skúška odmietne spustiť.
+      # Celá cesta oboch častí aj očami útočníka; výsledok kontrolujú nástroje Windows. Stroj je
+      # jednorazový, inde sa skúška odmietne spustiť.
       - name: Okno a skrytá časť s právami správcu
         shell: pwsh
         env:
@@ -199,3 +199,9 @@ jobs:
         run: |
           cargo build -p zora-cli --locked
           ./crates/zora-cli/tests/skryta-cast.ps1 -Cli target/debug/zora-cli.exe
+      # Až po predošlej skúške: tá začína na počítači, kde ZORA ešte nebola.
+      - name: Okno nastavuje, vracia a píše záznam
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/nastavenie.ps1 -Zora target/release/Zora.exe

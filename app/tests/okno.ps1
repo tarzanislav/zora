@@ -1,86 +1,24 @@
 # Hotový Zora.exe očami čítačky obrazovky (UI Automation): ukazuje všetky voľby katalógu so
-# skutočným stavom, Popis aj „Iba ukáž“, a počítač pri tom nezmení. Iba číta a kliká v okne ZORY.
+# skutočným stavom, Popis aj „Iba ukáž“, a bez potvrdenia počítač nezmení. Iba číta a kliká v okne
+# ZORY. Skutočné nastavenie skúša nastavenie.ps1.
 param([Parameter(Mandatory)] [string] $Zora)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+. $PSScriptRoot/spolocne.ps1
 
 $Zora = (Resolve-Path $Zora).Path
 $koren = "$PSScriptRoot/../.."
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$koren/catalog/$_.json" -Raw | ConvertFrom-Json).settings }
 # Server katalóg nepozná, tam sa žiadna voľba netýka.
 $windows11 = (Get-CimInstance Win32_OperatingSystem).ProductType -eq 1
-$stavy = 'Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť'
-
-$uia = [Windows.Automation.AutomationElement]
-$druhy = [Windows.Automation.ControlType]
-$vsade = [Windows.Automation.TreeScope]::Descendants
-$dieta = [Windows.Automation.TreeScope]::Children
-
-function Over([bool] $plati, [string] $inak) { if (-not $plati) { throw $inak } }
-function Podmienka($vlastnost, $hodnota) { [Windows.Automation.PropertyCondition]::new($vlastnost, $hodnota) }
-
-function Prvky($druh) { $script:okno.FindAll($vsade, (Podmienka $uia::ControlTypeProperty $druh)) }
-
-# Všetko, čo okno čítačke povie, v poradí na stránke: druh prvku a jeho názov.
-function Obsah {
-    $script:okno.FindAll($vsade, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
-        $udaje = $_.Current
-        if ($udaje.Name.Trim()) {
-            [pscustomobject]@{ Druh = $udaje.ControlType.ProgrammaticName -replace '^ControlType\.'; Nazov = $udaje.Name.Trim(); Prvok = $_ }
-        }
-    }
-}
-
-function Texty { (Obsah).Nazov }
-
-function Tlacidlo([string] $vzor) {
-    $najdene = Prvky $druhy::Button | Where-Object { $_.Current.Name -match $vzor } | Select-Object -First 1
-    Over ($null -ne $najdene) "chýba tlačidlo $vzor"
-    $najdene
-}
-
-function Stlac($tlacidlo) { $tlacidlo.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
-
-# Okno sa počas čítania prekresľuje, zmiznutý prvok preto nie je chyba.
-function Pockaj([string] $naco, [scriptblock] $kym, [int] $sekund = 60) {
-    $dokedy = [DateTime]::UtcNow.AddSeconds($sekund)
-    while ([DateTime]::UtcNow -lt $dokedy) {
-        try { $vysledok = & $kym } catch { $vysledok = $null }
-        if ($vysledok) { return $vysledok }
-        Start-Sleep -Milliseconds 50
-    }
-    throw "nedočkal som sa: $naco"
-}
 
 # Spustí ZORU a počká, kým ukáže stav. Vráti čas v milisekundách.
 function Spusti {
     $hodiny = [Diagnostics.Stopwatch]::StartNew()
     $script:proces = Start-Process $Zora -PassThru
-    $moje = Podmienka $uia::ProcessIdProperty $proces.Id
-    $script:okno = Pockaj 'okno' { $uia::RootElement.FindFirst($dieta, $moje) }
-    $stav = [Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
-            $stavy | ForEach-Object { Podmienka $uia::NameProperty $_ }))
-    $null = Pockaj 'stav volieb' { $okno.FindFirst($vsade, $stav) }
+    CakajNaOkno
     $hodiny.ElapsedMilliseconds
 }
-
-function Rodina([int] $id) {
-    $vsetky = Get-CimInstance Win32_Process
-    $moje = @($id)
-    do { $pocet = $moje.Count; $moje = @($id) + @($vsetky | Where-Object { $_.ParentProcessId -in $moje -and $_.ProcessId -ne $id } | ForEach-Object ProcessId) } while ($moje.Count -ne $pocet)
-    $moje
-}
-
-function Zatvor {
-    $rodina = Rodina $proces.Id
-    $null = (Get-Process -Id $proces.Id).CloseMainWindow()
-    Over $proces.WaitForExit(20000) 'okno sa nezatvorilo'
-    $null = Pockaj 'koniec procesov okna' { -not (Get-Process -Id $rodina -ErrorAction SilentlyContinue) } 20
-}
-
-function StavPocitaca { (& pwsh -NoProfile -File "$koren/crates/zora-win/src/tests/stav.ps1" | Out-String) + "kód $LASTEXITCODE" }
 
 $pred = StavPocitaca
 Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
@@ -149,9 +87,21 @@ try {
         Over (-not (Tlacidlo '^Iba ukáž$').Current.IsEnabled) '„Iba ukáž“ má byť bez vybraných volieb vypnuté'
         $suhrn = 'žiadna voľba sa netýka, „Iba ukáž“ je vypnuté'
     }
-    $zmena = Prvky $druhy::Button | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match 'Spustiť|Vrátiť|Nastaviť' }
-    Over (-not $zmena) "okno má tlačidlo na zmenu: $zmena"
-    $upozornenie = Texty | Where-Object { $_ -match 'v tomto priečinku' } | Select-Object -First 1
+    # ---- bez potvrdenia sa nezmení nič; niet čo vrátiť ----
+    if ($windows11) {
+        Stlac (Tlacidlo '^Spustiť vybrané$')
+        $null = Pockaj 'potvrdenie' { (Texty) -contains 'Naozaj to nastaviť?' }
+        Stlac (Tlacidlo '^Späť na výber$')
+        $null = Pockaj 'návrat na výber' { Tlacidlo '^Spustiť vybrané$' } 10
+    } else {
+        Over (-not (Tlacidlo '^Spustiť vybrané$').Current.IsEnabled) '„Spustiť vybrané“ má byť bez vybraných volieb vypnuté'
+    }
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    $null = Pockaj 'niet čo vrátiť' { Texty | Where-Object { $_ -match 'Niet čo vrátiť' } } 10
+    $upozornenie = (Texty | Where-Object { $_ -match 'v tomto priečinku|Voľby konta sa nezmenia' }) -join ' '
+    # Vstavaný správca týchto strojov má práva stále, okno na to musí upozorniť.
+    $spravca = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')
+    Over (-not $spravca -or $upozornenie -match 'Voľby konta sa nezmenia: toto konto má práva správcu stále') "chýba upozornenie na konto: $upozornenie"
     Zatvor
     $druhy_ = Spusti
     Zatvor

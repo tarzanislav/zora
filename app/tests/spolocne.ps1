@@ -1,0 +1,85 @@
+# Spoločné časti skúšok okna: ovládanie cez UI Automation, tak ako čítačka obrazovky. Načíta sa
+# bodkou, prvky hľadá v okne $okno procesu $proces.
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+
+$stavy = 'Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť'
+
+$uia = [Windows.Automation.AutomationElement]
+$druhy = [Windows.Automation.ControlType]
+$vsade = [Windows.Automation.TreeScope]::Descendants
+$dieta = [Windows.Automation.TreeScope]::Children
+
+function Over([bool] $plati, [string] $inak) { if (-not $plati) { throw $inak } }
+function Podmienka($vlastnost, $hodnota) { [Windows.Automation.PropertyCondition]::new($vlastnost, $hodnota) }
+
+function Prvky($druh) { $script:okno.FindAll($vsade, (Podmienka $uia::ControlTypeProperty $druh)) }
+
+# Všetko, čo okno čítačke povie, v poradí na stránke: druh prvku a jeho názov.
+function Obsah {
+    $script:okno.FindAll($vsade, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
+        $udaje = $_.Current
+        if ($udaje.Name.Trim()) {
+            [pscustomobject]@{ Druh = $udaje.ControlType.ProgrammaticName -replace '^ControlType\.'; Nazov = $udaje.Name.Trim(); Prvok = $_ }
+        }
+    }
+}
+
+function Texty { (Obsah).Nazov }
+
+function Tlacidlo([string] $vzor) {
+    $najdene = Prvky $druhy::Button | Where-Object { $_.Current.Name -match $vzor } | Select-Object -First 1
+    Over ($null -ne $najdene) "chýba tlačidlo $vzor"
+    $najdene
+}
+
+function Stlac($tlacidlo) { $tlacidlo.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+
+# Okno sa počas čítania prekresľuje, zmiznutý prvok preto nie je chyba.
+function Pockaj([string] $naco, [scriptblock] $kym, [int] $sekund = 60) {
+    $dokedy = [DateTime]::UtcNow.AddSeconds($sekund)
+    while ([DateTime]::UtcNow -lt $dokedy) {
+        try { $vysledok = & $kym } catch { $vysledok = $null }
+        if ($vysledok) { return $vysledok }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "nedočkal som sa: $naco"
+}
+
+# Počká na okno procesu $proces a na stav volieb v ňom.
+function CakajNaOkno {
+    # Názov okna rozhoduje: program má pri štarte na chvíľu aj pomocné okná.
+    $moje = [Windows.Automation.AndCondition]::new((Podmienka $uia::ProcessIdProperty $proces.Id), (Podmienka $uia::NameProperty 'ZORA – nastavenie PC'))
+    $stav = [Windows.Automation.OrCondition]::new([Windows.Automation.Condition[]]@(
+            $stavy | ForEach-Object { Podmienka $uia::NameProperty $_ }))
+    try {
+        $null = Pockaj 'stav volieb' {
+            $script:okno = $uia::RootElement.FindFirst($dieta, $moje)
+            $okno.FindFirst($vsade, $stav)
+        }
+    } catch {
+        $okna = $uia::RootElement.FindAll($dieta, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.Name) [$($_.Current.ProcessId)]" }
+        $bezia = Get-Process Zora, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id)" }
+        throw "$_; ZORA $($proces.Id) skončila: $($proces.HasExited) $($proces.ExitCode); okná: $($okna -join ', '); beží: $($bezia -join ', ')"
+    }
+}
+
+# Program a jeho WebView2. Podľa názvu, lebo číslo rodiča mohol kedysi mať aj cudzí proces.
+function Rodina([int] $id) {
+    $vsetky = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'"
+    $moje = @($id)
+    do { $pocet = $moje.Count; $moje = @($id) + @($vsetky | Where-Object { $_.ParentProcessId -in $moje -and $_.ProcessId -ne $id } | ForEach-Object ProcessId) } while ($moje.Count -ne $pocet)
+    $moje
+}
+
+function Zatvor {
+    $rodina = Rodina $proces.Id
+    $null = (Get-Process -Id $proces.Id).CloseMainWindow()
+    Over $proces.WaitForExit(20000) 'okno sa nezatvorilo'
+    $zije = { Get-Process Zora, msedgewebview2 -ErrorAction SilentlyContinue | Where-Object Id -In $rodina }
+    try { $null = Pockaj 'koniec procesov okna' { -not (& $zije) } 40 } catch {
+        throw "$_; ostalo: $((& $zije | ForEach-Object { "$($_.Name) $($_.Id) od $($_.StartTime)" }) -join ', '); ZORA bola $($proces.Id)"
+    }
+}
+
+function StavPocitaca { (& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/stav.ps1" | Out-String) + "kód $LASTEXITCODE" }
