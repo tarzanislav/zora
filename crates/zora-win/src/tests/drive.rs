@@ -3,6 +3,7 @@
 
 use std::fs;
 
+use windows_sys::Win32::NetworkManagement::WNet::CONNECT_TEMPORARY;
 use zora_core::catalog::Hive;
 use zora_core::drive::{
     Connection, Drive, Letter, Login, Password, Server, SharePath, User, free_letters,
@@ -12,6 +13,7 @@ use zora_core::state::{Place, State};
 use zora_core::system::System;
 
 use super::{ThisComputer, found, message, permitted, powershell};
+use crate::drive::{cancel, connect as connect_once};
 use crate::security::random_key;
 use crate::{Connector, registry};
 
@@ -34,6 +36,7 @@ secedit /configure /db "$folder\politika.sdb" /cfg $policy /areas SECURITYPOLICY
 cmd /c 'net user zora-bez-hesla "" /add' | Out-Null
 Start-Service LanmanServer
 New-SmbShare zora-adresar $folder -FullAccess Everyone | Out-Null
+New-SmbShare zora-druhy $folder -FullAccess Everyone | Out-Null
 New-SmbShare zora-zakaz $folder -FullAccess SYSTEM | Out-Null
 icacls $folder /grant 'zora-konto:(OI)(CI)F' 'zora-bez-hesla:(OI)(CI)F' | Out-Null
 "#;
@@ -123,6 +126,47 @@ fn disconnect(drive: &Drive) -> Result<(), String> {
     Ok(())
 }
 
+/// K serveru už vedie spojenie pod tým istým menom, napríklad z Prieskumníka. Zlé heslo musí ZORA
+/// odmietnuť aj vtedy a správne prijať. Čo na zlé heslo povie samotný Windows, ukáže správa.
+fn password_beside_a_connection(bench: &Bench, letter: Letter) {
+    const WRONG: &str = "zle-heslo";
+    const NAMES: [&str; 2] = ["zora-adresar", "zora-druhy"];
+    let share = |name: &str| format!(r"\\127.0.0.1\{name}");
+    let user = User::try_from(USER.to_owned()).unwrap();
+    let windows = |name: &str, password: &str| {
+        let login = Secret::new(password).unwrap();
+        connect_once(None, &share(name), Some((&user, &login)), CONNECT_TEMPORARY)
+    };
+    // Ktoré pokusy prešli, závisí od Windows, preto sa zruší všetko, čo ostalo.
+    let clean = || {
+        for name in NAMES {
+            while cancel(&share(name), 0).is_ok() {}
+        }
+    };
+    let told = NAMES.map(|name| {
+        windows(NAMES[0], &bench.0).unwrap();
+        let answer = windows(name, WRONG);
+        clean();
+        match answer {
+            Ok(()) => format!("{name}: Windows zlé heslo PRIJAL"),
+            Err(error) => format!("{name}: Windows zlé heslo odmietol, {error}"),
+        }
+    });
+    message("notice", "Zlé heslo pri živom spojení k serveru", &told);
+    let told = NAMES.map(|name| {
+        windows(NAMES[0], &bench.0).unwrap();
+        let drive = target(letter, "127.0.0.1", &format!(r"{name}\pod priečinok"), USER);
+        let error = connect(&drive, WRONG).unwrap_err();
+        nothing_left(&drive);
+        connect(&drive, &bench.0).unwrap();
+        disconnect(&drive).unwrap();
+        nothing_left(&drive);
+        clean();
+        format!("{name}: ZORA zlé heslo odmietla, {error}")
+    });
+    message("notice", "Zlé heslo a ZORA", &told);
+}
+
 #[test]
 #[ignore = "mení sieťové disky, kontá a zdieľanie"]
 fn network_drive_is_connected_remembered_and_removed() {
@@ -171,6 +215,8 @@ fn network_drive_is_connected_remembered_and_removed() {
         assert!(error.contains(expected), "čakám „{expected}“: {error}");
         nothing_left(&drive);
     }
+
+    password_beside_a_connection(&bench, letter);
 
     let drive = target(letter, server, SHARE, USER);
     connect(&drive, &bench.0).unwrap();

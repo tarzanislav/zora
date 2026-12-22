@@ -6,8 +6,10 @@
 
 use std::fs;
 use std::io;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::ptr;
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Foundation::{
@@ -33,8 +35,12 @@ use windows_sys::Win32::Security::Credentials::{
     CRED_TYPE_MAXIMUM, CREDENTIALW, CredDeleteW, CredFree, CredGetSessionTypes, CredReadW,
     CredWriteW,
 };
+use windows_sys::Win32::Security::{
+    ImpersonateLoggedOnUser, LOGON32_LOGON_NEW_CREDENTIALS, LOGON32_PROVIDER_WINNT50, LogonUserW,
+};
 use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
 use windows_sys::Win32::Storage::InstallableFileSystems::WNNC_NET_SMB;
+use windows_sys::core::w;
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::drive::{Connection, Drive, Letter, Login, Server, SharePath, User};
 use zora_core::names::Name;
@@ -182,8 +188,41 @@ fn provider() -> Result<[u16; 64], SystemError> {
     Ok(name)
 }
 
+/// Vykoná prácu v novom sieťovom prihlásení, ktoré nemá so spojeniami človeka nič spoločné: Windows
+/// v ňom nájde iba tie, ktoré si vytvorí samo. Na tomto počítači ostáva programom to isté konto.
+fn in_new_logon(work: impl FnOnce() -> Result<(), SystemError> + Send) -> Result<(), SystemError> {
+    let mut token = ptr::null_mut();
+    // Meno a heslo Windows pri tomto druhu neoveruje. Použil by ich, iba keby pripojenie nemalo
+    // vlastné, a tieto nikde neplatia.
+    // SAFETY: texty sú stále a ukončené nulou, `token` je miesto na výsledok.
+    check_bool(unsafe {
+        LogonUserW(
+            w!("zora"),
+            w!("."),
+            w!(""),
+            LOGON32_LOGON_NEW_CREDENTIALS,
+            LOGON32_PROVIDER_WINNT50,
+            &mut token,
+        )
+    })?;
+    // SAFETY: token je práve otvorený, patrí iba tejto hodnote a zatvára sa cez CloseHandle.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    // Prihlásenie platí iba pre vlákno, ktoré ho prijme, a zanikne s ním.
+    thread::scope(|scope| {
+        let work = || {
+            // SAFETY: token je otvorený a volanie prežije.
+            check_bool(unsafe { ImpersonateLoggedOnUser(token.as_raw_handle()) })?;
+            work()
+        };
+        let thread = thread::Builder::new().spawn_scoped(scope, work);
+        let thread = thread.map_err(|error| SystemError::Other(error.to_string()))?;
+        let interrupted = |_| Err(SystemError::Other("overenie hesla sa prerušilo".to_owned()));
+        thread.join().unwrap_or_else(interrupted)
+    })
+}
+
 /// Pripojí adresár, s písmenom alebo bez neho. Bez `login` použije údaje, ktoré Windows už má.
-fn connect(
+pub(crate) fn connect(
     letter: Option<Letter>,
     path: &str,
     login: Option<(&User, &Secret)>,
@@ -207,7 +246,7 @@ fn connect(
 }
 
 /// Zruší pripojenie. Kým sú na ňom otvorené súbory, Windows to odmietne; násilím sa neruší nič.
-fn cancel(name: &str, flags: NET_CONNECT_FLAGS) -> Result<(), SystemError> {
+pub(crate) fn cancel(name: &str, flags: NET_CONNECT_FLAGS) -> Result<(), SystemError> {
     let name = wide(name)?;
     // SAFETY: `name` je text ukončený nulou a volanie prežije.
     check(unsafe { WNetCancelConnection2W(name.as_ptr(), flags, 0) })
@@ -223,14 +262,23 @@ fn open(folder: &Path) -> Result<(), SystemError> {
 }
 
 /// Pripojí sa k adresáru zadanými údajmi, zatiaľ bez písmena. Iba keď sa dá otvoriť, údaje zapamätá.
-/// Overovacie pripojenie zruší vždy.
+/// Overovacie pripojenia zruší vždy.
 fn sign_in(path: &SharePath, user: &User, password: &Secret) -> Result<(), SystemError> {
     // Bez písmena sa pripája iba celý zdieľaný adresár.
     let parts: Vec<&str> = path.parts().take(2).collect();
     let share = format!(r"\\{}", parts.join(r"\"));
-    connect(None, &share, Some((user, password)), CONNECT_TEMPORARY)?;
+    let connect = || connect(None, &share, Some((user, password)), CONNECT_TEMPORARY);
+    // Toto ukáže, či spojeniam človeka neprekáža iné meno. Heslo však overiť nemusí: keď už k serveru
+    // vedie spojenie pod tým istým menom, Windows použije to. Rozhodne až nové prihlásenie.
+    connect()?;
+    let checked = in_new_logon(|| {
+        connect()?;
+        let opened = open(Path::new(&path.to_string()));
+        let _ = cancel(&share, 0);
+        opened
+    });
     let server = path.server();
-    let done = open(Path::new(&path.to_string())).and_then(|()| {
+    let done = checked.and_then(|()| {
         // Na server sa mohlo čakať dlho; čo medzitým pribudlo, to sa neprepíše.
         if login(&server)?.is_some() {
             let reason = "Windows medzitým k serveru zapamätal iné údaje";
