@@ -87,7 +87,8 @@ async function loadProfile(profile) {
   else if (opened.look) notes.push("Vzhľad okna z profilu táto verzia nemá.");
   showTheme({ den: "light", noc: "dark" }[opened.theme]);
   use(profile);
-  byId("profile-with-name").checked = true;
+  // Názov počítača ostane v profile iba vtedy, keď ho tam človek už raz chcel.
+  byId("profile-with-name").checked = wanted().some(({ view }) => view.field?.unique);
   offerName();
   const amount = count(texts.size, "voľba", "voľby", "volieb");
   tell([`Načítaný profil „${profile.name}“: ${amount}.`, ...notes].join(" "), notes.length);
