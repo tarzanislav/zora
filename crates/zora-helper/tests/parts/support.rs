@@ -21,6 +21,8 @@ pub const PLAY: &str = "pocitac.automaticke-prehravanie";
 /// Voľby, ktoré si pýtajú text.
 pub const GROUP: &str = "pocitac.skupina";
 pub const NAME: &str = "pocitac.nazov";
+/// Voľba konta, ktorá pripája sieťový disk.
+pub const DRIVE: &str = "konto.sietovy-disk";
 /// Voľba konta.
 pub const EXTENSIONS: &str = "konto.pripony-suborov";
 
@@ -99,6 +101,8 @@ impl System for Computer {
             (Some((_, state)), _) => Reading::Found(state.clone()),
             (None, Place::Registry { .. }) => Reading::Found(State::Registry(None)),
             (None, Place::Explorer(_)) => Reading::Found(State::Switch(false)),
+            (None, Place::NetworkLogin(_)) => Reading::Found(State::NetworkLogin(None)),
+            (None, Place::NetworkDrive(_)) => Reading::Found(State::NetworkDrive(None)),
             _ => Reading::Absent("nie je to tu".to_owned()),
         })
     }
@@ -111,7 +115,14 @@ impl System for Computer {
         self.writes.lock().unwrap().push(place.clone());
         let mut values = self.values.lock().unwrap();
         values.retain(|(p, _)| p != place);
-        if !matches!(state, State::Registry(None) | State::Switch(false)) {
+        let nothing = matches!(
+            state,
+            State::Registry(None)
+                | State::Switch(false)
+                | State::NetworkLogin(None)
+                | State::NetworkDrive(None)
+        );
+        if !nothing {
             values.push((place.clone(), state.clone()));
         }
         Ok(())

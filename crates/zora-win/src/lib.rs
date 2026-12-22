@@ -1,6 +1,6 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
-//! efekty, Prieskumník, zvuky, názov počítača a pracovná skupina, zistenie verzie, práva a spojenie
-//! s druhou časťou programu.
+//! efekty, Prieskumník, zvuky, názov počítača a pracovná skupina, sieťové disky a údaje k nim,
+//! zistenie verzie, práva a spojenie s druhou časťou programu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA iba samu seba; Prieskumníka vie
 //! požiadať, aby ukázal súbor, ten sa však pritom neotvorí.
@@ -13,7 +13,9 @@
 #![cfg(windows)]
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod console;
 mod desktop;
+mod drive;
 mod error;
 pub mod files;
 pub mod names;
@@ -32,6 +34,7 @@ mod tests;
 mod time_zone;
 mod version;
 
+pub use drive::Connector;
 use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
@@ -60,6 +63,8 @@ impl System for ThisComputer {
             Place::Sounds => return sounds::read(),
             Place::Workgroup => return network::read_workgroup(),
             Place::ComputerName => return network::read_computer(),
+            Place::NetworkLogin(server) => return drive::read_login(server),
+            Place::NetworkDrive(letter) => return drive::read_drive(*letter),
         };
         Ok(Reading::Found(state))
     }
@@ -93,6 +98,12 @@ impl System for ThisComputer {
             (Place::Sounds, State::Sounds(sounds)) => sounds::write(sounds),
             (Place::Workgroup, State::Name(name)) => network::write_workgroup(name),
             (Place::ComputerName, State::Name(name)) => network::write_computer(name),
+            // Zapamätať údaje vie iba `Connector`, ktorý dostal heslo.
+            (Place::NetworkLogin(server), State::NetworkLogin(None)) => drive::forget(server),
+            (Place::NetworkDrive(letter), State::NetworkDrive(Some(connection))) => {
+                drive::add(*letter, &connection.path)
+            }
+            (Place::NetworkDrive(letter), State::NetworkDrive(None)) => drive::remove(*letter),
             _ => Err(SystemError::UnexpectedType),
         }
     }

@@ -21,6 +21,8 @@ use tauri::ipc::Channel;
 use tauri::{Manager, State, WebviewWindow, WindowEvent};
 use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
+use zora_core::drive::Form;
+use zora_core::secret::Secret;
 
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
@@ -84,35 +86,41 @@ fn overview(overview: State<'_, Overview>) -> Overview {
 
 // Ostatné príkazy bežia mimo vlákna okna, takže okno pri nich nezamrzne.
 
-/// Zistí skutočný stav volieb a posúdi texty, ktoré človek napísal.
+/// Zistí skutočný stav volieb a posúdi, čo človek napísal. Heslo na to netreba, stránka ho ani
+/// neposiela.
 #[tauri::command(async)]
 fn inspect(
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
     choices: Vec<Choice>,
+    drive: Option<Form>,
 ) -> Result<Vec<Finding>, String> {
     let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
-        view::inspect(&catalog, host.words.system, &choices)
+        view::inspect(&catalog, host.words.system, &choices, drive.as_ref())
     };
     program.with(&catalog, 0, look)?
 }
 
-/// Nastaví vybrané voľby. Stránka sa predtým opýta človeka.
+/// Nastaví vybrané voľby. Stránka sa predtým opýta človeka. Heslo prijíma jedine tento príkaz.
 #[tauri::command(async)]
+#[allow(clippy::too_many_arguments)] // každý údaj od stránky má byť vymenovaný
 fn apply(
     window: WebviewWindow,
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
     work: State<'_, Work>,
     choices: Vec<Choice>,
+    drive: Option<Form>,
+    password: Secret,
     progress: Channel<Progress>,
 ) -> Result<Summary, String> {
     let _busy = work.begin(&progress)?;
     let send = |message| {
         let _ = progress.send(message);
     };
-    let done = program.with(&catalog, owner(&window), |session, host| {
-        let settings = choose(host.words.system, &catalog.settings, &choices)?;
+    let done = program.with(&catalog, owner(&window), |mut session, host| {
+        let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
+        program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
         let settings: Vec<&Setting> = settings.iter().collect();
         run::set(session, &settings, host, &send)
     });
@@ -253,7 +261,10 @@ fn main() -> ExitCode {
 /// Otvorí okno. WebView2 má svoje súbory v priečinku ZORY, aby po nej v profile konta ostal jediný.
 fn open_window(app: &tauri::App) -> tauri::Result<()> {
     for config in &app.config().app.windows {
-        let window = tauri::WebviewWindowBuilder::from_config(app, config)?;
+        // Napísané texty si WebView2 nemá pamätať: nedopĺňa polia a z behu nič neukladá.
+        let window = tauri::WebviewWindowBuilder::from_config(app, config)?
+            .general_autofill_enabled(false)
+            .incognito(true);
         #[cfg(windows)]
         let window = match zora_helper::windows::data_folder() {
             Ok(folder) => window.data_directory(folder.join("WebView2")),

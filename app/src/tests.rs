@@ -5,8 +5,11 @@ use std::fs;
 
 use tauri::ipc::Channel;
 use zora_core::catalog::{ExplorerOption, Hive, RegistryData, Setting};
+use zora_core::choice::{Choice, choose};
 use zora_core::describe::Words;
+use zora_core::drive::{Drive, Form, Password, fill};
 use zora_core::record::Change;
+use zora_core::secret::Secret;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 use zora_helper::protocol::{SetReport, SetResult};
@@ -15,14 +18,16 @@ use zora_helper::{Records, Session};
 use crate::Work;
 use crate::log::Hidden;
 use crate::run::{Host, Progress, Summary, UndoPlan, set, undo, undo_plan};
-use crate::view::{Kind, set_finding};
+use crate::view::{Kind, inspect, set_finding};
 
 #[path = "../../crates/zora-helper/tests/parts/support.rs"]
 #[allow(dead_code)]
 mod support;
 
 pub use support::TestFolder;
-use support::{Computer, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, catalog, named, start_helper};
+use support::{
+    Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, catalog, named, start_helper,
+};
 
 const CONFIG: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/main.json");
@@ -647,5 +652,211 @@ fn every_result_has_its_words() {
         assert_eq!((row.label, row.reason.as_deref()), (label, reason));
         assert_eq!(row.changes.len(), usize::from(changed));
         assert_eq!(row.left_out, ["časť"]);
+    }
+}
+
+/// Heslo, ktoré sa nikde nesmie objaviť. Sú v ňom aj znaky, ktoré JSON zapisuje inak. Číslice nie,
+/// tie sú aj v názvoch dočasných priečinkov.
+const TYPED: &str = "Kľúč\"Vymyslené\\Qxz";
+
+/// Počítač so serverom, ktorý pozná jediné konto. Do chýb schválne dáva všetko, čo vie, okrem
+/// hesla: to k chybe od Windows neprichádza.
+struct Network {
+    inner: Computer,
+    drive: Drive,
+    secret: Secret,
+    broken: bool,
+}
+
+impl System for Network {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        self.inner.windows()
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        self.inner.read(place)
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        let known: Vec<u16> = TYPED.encode_utf16().chain([0]).collect();
+        let refuse = |why: &str| {
+            let (path, user) = (&self.drive.path, self.drive.user.as_ref().unwrap());
+            let server = String::from(path.server());
+            let reason = format!("{why} {path}; {server}, 192.0.2.7: {user} a tajomstvo nie");
+            Err(SystemError::Other(reason))
+        };
+        match (place, state) {
+            (Place::NetworkLogin(_), State::NetworkLogin(Some(_)))
+                if self.secret.units() != known =>
+            {
+                refuse("odmietol")
+            }
+            (Place::NetworkDrive(_), State::NetworkDrive(Some(_))) if self.broken => {
+                refuse("nenašiel")
+            }
+            _ => self.inner.write(place, state),
+        }
+    }
+}
+
+const SHARE: &str = concat!(r"\\", r"192.0.2.7\Tajný adresár\Moje veci");
+/// Čo z údajov o disku v zázname pre človeka byť nesmie.
+const HIDDEN: [&str; 5] = ["192.0.2.7", "Tajný", "Moje veci", "Jano-NAS", "Malý"];
+
+fn form(password: Password) -> Form {
+    Form {
+        letter: "Z".to_owned(),
+        path: SHARE.to_owned(),
+        user: r"Jano-NAS\Malý".to_owned(),
+        password,
+    }
+}
+
+impl Bench {
+    fn connect(&self, typed: &str, broken: bool) -> Summary {
+        self.progress.borrow_mut().clear();
+        let mut session = self.session();
+        let choices = [support::choice(DRIVE, None), support::choice(EDGE, None)];
+        let mut settings = choose(&self.computer, &self.catalog, &choices).unwrap();
+        let secret = Secret::new(typed).unwrap();
+        let form = form(Password::Typed);
+        let drive = fill(&self.computer, &mut settings, Some(&form), &secret).unwrap();
+        session.system = Box::new(Network {
+            inner: self.computer.clone(),
+            drive: drive.unwrap(),
+            secret,
+            broken,
+        });
+        let settings: Vec<&Setting> = settings.iter().collect();
+        let send = |message| self.progress.borrow_mut().push(message);
+        set(session, &settings, &self.host(), &send).unwrap()
+    }
+
+    /// Všetko, čo po behu ostalo alebo odišlo do okna: správy, súhrn, náhľad vrátenia, záznamy.
+    fn traces(&self, summary: &Summary) -> String {
+        let choices: Vec<Choice> = vec![support::choice(DRIVE, None)];
+        let catalog = zora_core::catalog::embedded().unwrap();
+        let typed = form(Password::Typed);
+        let found = inspect(&catalog, &self.computer, &choices, Some(&typed)).unwrap();
+        let (progress, plan) = (self.progress.borrow(), self.plan());
+        let mut traces = format!("{progress:?} {summary:?} {plan:?} {found:?} {typed:?}");
+        for json in [
+            serde_json::to_string(&*progress),
+            serde_json::to_string(summary),
+            serde_json::to_string(&plan),
+            serde_json::to_string(&found),
+        ] {
+            traces += &json.unwrap();
+        }
+        let mut folders = vec![
+            self.data.0.clone(),
+            self.shared.0.clone(),
+            self.beside.0.clone(),
+        ];
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                traces += &path.display().to_string();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    traces += &fs::read_to_string(path).unwrap();
+                }
+            }
+        }
+        traces
+    }
+}
+
+/// Heslo nie je v ničom, čo vzniklo, ani po častiach, ani zapísané ako JSON.
+#[track_caller]
+fn without_password(traces: &str) {
+    assert!(traces.contains("192.0.2.7") && traces.contains("Koniec záznamu"));
+    for part in ["Kľúč", "Vymyslené", "Qxz"] {
+        assert!(!traces.contains(part), "heslo ostalo v:\n{traces}");
+    }
+}
+
+#[test]
+fn drive_is_connected_and_undone_without_a_trace_of_the_password() {
+    let bench = Bench::new("disk");
+    let summary = bench.connect(TYPED, false);
+    assert_eq!(summary.title, "Hotovo", "{summary:?}");
+    let row = summary.rows.iter().find(|row| row.id == DRIVE).unwrap();
+    let changes = row.changes.iter().map(|c| (&*c.name, &*c.from, &*c.to));
+    let changes: Vec<_> = changes.collect();
+    let login = r"zapamätané, meno Jano-NAS\Malý";
+    assert_eq!(
+        changes,
+        [
+            ("údaje k serveru", "nezapamätané", login),
+            ("disk Z", "nepripojený", SHARE)
+        ]
+    );
+    let text = bench.log(&summary);
+    without_names(&text, &HIDDEN);
+    for part in [
+        "    údaje k serveru: nezapamätané → zapamätané\r\n",
+        "    disk Z: nepripojený → sieťový adresár\r\n",
+    ] {
+        assert!(text.contains(part), "chýba „{part}“:\n{text}");
+    }
+    without_password(&bench.traces(&summary));
+
+    // Medzitým niekto údaje zmenil; v zázname je iba to, nie meno.
+    let server = Place::NetworkLogin("192.0.2.7".to_owned().try_into().unwrap());
+    let own = bench.computer.get(&server).unwrap();
+    let foreign = State::NetworkLogin(Some(zora_core::drive::Login {
+        user: "Cudzinec".to_owned().try_into().unwrap(),
+        by_zora: false,
+    }));
+    bench.computer.put(server.clone(), foreign);
+    let plan = bench.plan();
+    let row = plan.rows.iter().find(|row| row.id == DRIVE).unwrap();
+    let note = "údaje k serveru: medzitým to niekto zmenil na „zapamätané mimo ZORY“";
+    assert!(row.notes[0].contains(note), "{plan:?}");
+    bench.computer.put(server, own);
+
+    let summary = bench.undo(bench.session());
+    assert_eq!(summary.title, "Hotovo", "{summary:?}");
+    let text = bench.log(&summary);
+    without_names(&text, &HIDDEN);
+    assert!(text.contains("    disk Z: sieťový adresár → nepripojený\r\n"));
+    assert!(bench.computer.values().is_empty());
+    without_password(&bench.traces(&summary));
+}
+
+#[test]
+fn refused_drive_leaves_nothing_and_its_reason_no_names() {
+    for (typed, broken) in [("Vymyslené Qxz", false), (TYPED, true)] {
+        let bench = Bench::new(&format!("disk-chyba-{broken}"));
+        let summary = bench.connect(typed, broken);
+        assert_eq!(summary.title, "Hotovo iba čiastočne");
+        assert_eq!(kinds(&summary)[0], (DRIVE, Kind::Failed));
+        assert_eq!(summary.retry, [DRIVE]);
+        let text = bench.log(&summary);
+        without_names(&text, &HIDDEN);
+        for part in [
+            "<cesta v sieti>; <server>, <server>: <meno>",
+            "všetko je ako predtým",
+        ] {
+            assert!(text.contains(part), "chýba „{part}“:\n{text}");
+        }
+        without_password(&bench.traces(&summary));
+        let mut left = bench.computer.values().into_iter();
+        assert!(left.all(|(place, _)| matches!(place, Place::Registry { .. })));
+    }
+}
+
+/// Heslo smie prísť iba do jedného príkazu a posudzuje sa bez neho.
+#[test]
+fn password_has_a_single_way_in() {
+    let types = MAIN.matches(": Secret").count() + MAIN.matches("<Secret>").count();
+    assert_eq!(types, 1);
+    let start = MAIN.find("fn apply(").unwrap();
+    let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
+    assert!(header.contains("password: Secret"));
+    for unsafe_setting in ["incognito(true)", "general_autofill_enabled(false)"] {
+        assert!(MAIN.contains(unsafe_setting), "{unsafe_setting}");
     }
 }

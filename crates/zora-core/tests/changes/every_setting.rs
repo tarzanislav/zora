@@ -2,12 +2,14 @@
 
 use zora_core::apply::Outcome;
 use zora_core::catalog::{Operation, RegistryData, ServiceStart, Setting};
+use zora_core::drive::{Connection, Login};
 use zora_core::names::Name;
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::RevertOutcome;
 use zora_core::state::{Place, State, TimeZoneState};
 
+use crate::drive;
 use crate::memory::Memory;
 use crate::sounds::sounds;
 use crate::{BALANCED, SAVER, outcome, places, power, real_catalog, run, service, undo};
@@ -65,6 +67,21 @@ fn starts(operation: &Operation) -> Vec<State> {
                 .map(|name| State::Name(Name(name.to_owned())))
                 .to_vec()
         }
+        // Čo už existuje, sa neprepisuje, iné východisko teda voľba nezmení.
+        Operation::NetworkLogin(_) => vec![
+            State::NetworkLogin(Some(Login {
+                user: drive::example().user.unwrap(),
+                by_zora: true,
+            })),
+            State::NetworkLogin(None),
+        ],
+        Operation::NetworkDrive(_) => vec![
+            State::NetworkDrive(Some(Connection {
+                path: drive::example().path,
+                remembered: true,
+            })),
+            State::NetworkDrive(None),
+        ],
         Operation::Special(_) => panic!("zvláštny úkon ešte nemá kód, v katalógu nemá čo robiť"),
     }
 }

@@ -11,7 +11,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use zora_core::catalog::{Restart, Scope, Setting};
-use zora_core::describe::{Words, takes_effect};
+use zora_core::describe::{Private, Words, takes_effect};
+use zora_core::drive::{Connection, Login};
 use zora_core::names::{Name, Named, current, is_active};
 use zora_core::state::{Place, State};
 use zora_core::system::System;
@@ -47,7 +48,7 @@ pub enum Progress {
     Started { id: String },
     /// Voľba alebo jej časť je hotová.
     Done {
-        row: Finding,
+        row: Box<Finding>,
         done: usize,
         total: usize,
     },
@@ -108,7 +109,28 @@ pub fn set(
     let what = format!("nastavenie vybraných volieb ({})", settings.len());
     let typed = settings.iter().filter_map(|setting| setting.text());
     let typed = typed.map(|(field, text)| (field.name.place(), State::Name(Name(text.to_owned()))));
-    let hidden = hidden(host, typed);
+    let drives = settings.iter().filter_map(|setting| setting.drive());
+    let drives = drives.flat_map(|drive| {
+        let login = drive.user.clone().map(|user| Login {
+            user,
+            by_zora: true,
+        });
+        let connection = Connection {
+            path: drive.path.clone(),
+            remembered: true,
+        };
+        [
+            (
+                Place::NetworkLogin(drive.path.server()),
+                State::NetworkLogin(login),
+            ),
+            (
+                Place::NetworkDrive(drive.letter),
+                State::NetworkDrive(Some(connection)),
+            ),
+        ]
+    });
+    let hidden = hidden(host, typed.chain(drives));
     let run = RefCell::new(Run::start(host, hidden, send, &what, settings.len(), false));
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -252,8 +274,8 @@ fn lock(data: &Path) -> Result<File, String> {
     }
 }
 
-/// Doplní názvy počítača a skupiny, dnešné aj tie z voľby alebo zo záznamu. Mohli by prísť v texte
-/// chyby.
+/// Doplní názvy počítača a skupiny, dnešné aj tie z voľby alebo zo záznamu, a server, adresár a meno
+/// sieťového disku. Mohli by prísť v texte chyby.
 fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
     let mut hidden = host.hidden.clone();
     let system = host.words.system;
@@ -262,9 +284,32 @@ fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidde
     let active = system.active_name().map(State::Name);
     let active = active.map(|name| (Place::ComputerName, name));
     for (place, state) in names.chain(now).chain(active) {
+        // Konto s menom „meno“ prezradí iba to, keby ho vo vete programu nahradila značka.
+        let ordinary = [
+            "server", "meno", "heslo", "konto", "adresár", "adresar", "disk",
+        ];
+        let mut add = |text: &str, instead| {
+            if !ordinary.contains(&text.to_lowercase().as_str()) {
+                hidden.add(text.to_owned(), instead);
+            }
+        };
         match (place, state) {
             (Place::ComputerName, State::Name(Name(name))) => hidden.add(name, "<počítač>"),
             (Place::Workgroup, State::Name(Name(name))) => hidden.add(name, "<skupina>"),
+            (Place::NetworkLogin(server), State::NetworkLogin(login)) => {
+                add(server.as_ref(), "<server>");
+                let user = login.map_or_else(String::new, |login| login.user.into());
+                add(&user, "<meno>");
+                user.split(['\\', '@']).for_each(|part| add(part, "<meno>"));
+            }
+            (Place::NetworkDrive(_), State::NetworkDrive(Some(connection))) => {
+                let mut parts = connection.path.parts();
+                parts
+                    .next()
+                    .into_iter()
+                    .for_each(|part| add(part, "<server>"));
+                parts.for_each(|part| add(part, "<adresár>"));
+            }
             _ => {}
         }
     }
@@ -362,7 +407,7 @@ impl<'a> Run<'a> {
         };
         self.done += 1;
         (self.send)(Progress::Done {
-            row,
+            row: Box::new(row),
             done: self.done,
             total: self.total,
         });
@@ -380,15 +425,16 @@ impl<'a> Run<'a> {
         let reason = reason.map_or_else(String::new, |reason| format!(": {reason}"));
         self.write(&format!("    {}{took}{reason}", row.label));
         for change in &row.changes {
-            if change.private {
-                let (from, to) = if self.undo {
-                    ("nový", "pôvodný")
-                } else {
-                    ("pôvodný", "nový")
-                };
-                // Názov časti je z programu, nie z počítača.
+            let words = match change.private {
+                None => None,
+                Some(Private::Name) if self.undo => Some(("<nový>", "<pôvodný>")),
+                Some(Private::Name) => Some(("<pôvodný>", "<nový>")),
+                Some(Private::Words(from, to)) => Some((from, to)),
+            };
+            if let Some((from, to)) = words {
+                // Všetko je z programu, nie z počítača.
                 self.log
-                    .line(&format!("    {}: <{from}> → <{to}>", change.name));
+                    .line(&format!("    {}: {from} → {to}", change.name));
                 continue;
             }
             self.write(&format!(

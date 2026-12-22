@@ -98,6 +98,8 @@ impl System for Memory {
         Ok(match (self.get(place), place) {
             (Some(state), _) => Reading::Found(state.clone()),
             (None, Place::Registry { .. }) => Reading::Found(State::Registry(None)),
+            (None, Place::NetworkLogin(_)) => Reading::Found(State::NetworkLogin(None)),
+            (None, Place::NetworkDrive(_)) => Reading::Found(State::NetworkDrive(None)),
             (None, _) => Reading::Absent("na tomto počítači to nie je".to_owned()),
         })
     }

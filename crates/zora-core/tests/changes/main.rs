@@ -1,12 +1,14 @@
 //! Skúšky plánu, vykonania a vrátenia na napodobnenom počítači.
 
 mod describe;
+mod drive;
 mod every_setting;
 mod failures;
 mod files;
 mod memory;
 mod names;
 mod records;
+mod secret;
 mod sounds;
 
 use std::collections::BTreeMap;
@@ -117,6 +119,9 @@ fn undo(system: &mut Memory, catalog: &[Setting], record: &Record) -> Vec<Revert
 fn real_catalog() -> Vec<Setting> {
     let settings = embedded().expect("zabudovaný katalóg").settings;
     let example = |setting: Setting| {
+        if setting.drive_example().is_some() {
+            return setting.with_drive(&drive::example());
+        }
         let text = setting.field().map(|field| field.example.clone());
         setting.filled(text.as_deref()).expect("príklad")
     };

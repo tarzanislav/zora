@@ -37,7 +37,16 @@ fn run() -> Result<ExitCode, String> {
     })?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut session = window.session(&catalog.settings, 0);
-    let ok = zora_cli::run(&args, &mut session, &mut std::io::stdout())?;
+    let mut ask = || {
+        eprint!("Heslo ku kontu na serveri (nezobrazí sa; prázdne znamená, že konto heslo nemá): ");
+        zora_win::console::read_secret()
+    };
+    let mut network = zora_cli::Network {
+        ask: &mut ask,
+        connect: |drive, secret| Box::new(zora_win::Connector::new(drive, secret)),
+    };
+    let out = &mut std::io::stdout();
+    let ok = zora_cli::run(&args, &mut session, &mut network, out)?;
     Ok(if ok {
         ExitCode::SUCCESS
     } else {

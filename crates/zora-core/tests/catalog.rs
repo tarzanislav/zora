@@ -86,6 +86,7 @@ fn embedded_catalog_is_valid() {
             "pocitac.pomoc-na-dialku",
             "pocitac.vzdialeny-register",
             "pocitac.bez-zvuku-pri-spusteni",
+            "konto.sietovy-disk",
             "konto.pripony-suborov",
             "konto.bez-animacii",
             "konto.ikony-na-ploche",
@@ -111,10 +112,10 @@ fn embedded_settings_are_grouped_and_recommended() {
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [4, 2, 2, 3, 2, 1]);
+    assert_eq!(counts, [4, 3, 2, 3, 2, 1]);
     // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať.
     let mut settings = catalog.settings.iter();
-    assert!(settings.all(|s| s.recommended == s.field().is_none()));
+    assert!(settings.all(|s| s.recommended != s.is_blank()));
 }
 
 #[test]
@@ -205,7 +206,8 @@ fn embedded_settings_do_not_share_a_place() {
     let places: Vec<String> = settings
         .iter()
         .flat_map(|s| &s.operations)
-        .map(|o| format!("{:?}", o.place()).to_ascii_lowercase())
+        // Písmeno sieťového disku a server určí až človek.
+        .filter_map(|o| Some(format!("{:?}", o.place()?).to_ascii_lowercase()))
         .collect();
     let unique: HashSet<_> = places.iter().collect();
     assert_eq!(unique.len(), places.len());

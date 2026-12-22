@@ -9,8 +9,8 @@ use zora_core::state::{Place, State};
 use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, receive, send};
 
 use crate::support::{
-    Computer, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, Random, TestFolder, Wire, catalog, choice,
-    named, start_helper,
+    Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, Random, TestFolder, Wire, catalog,
+    choice, named, start_helper,
 };
 
 const TIME: Duration = Duration::from_secs(5);
@@ -196,6 +196,23 @@ fn unusable_records_change_nothing() {
     assert_eq!(replies, [Reply::Finished]);
     assert_eq!(folder.count(), 1);
     assert_eq!(computer.write_count(), 0);
+}
+
+/// Sieťový disk patrí kontu. S právami správcu by bol vo svete iného konta a skrytá časť by držala
+/// heslo, ktoré k nej nemá prísť.
+#[test]
+fn network_drive_never_reaches_the_helper() {
+    let folder = TestFolder::new("disk");
+    let computer = Computer::default();
+    for choices in [
+        vec![choice(DRIVE, None)],
+        vec![choice(EDGE, None), choice(DRIVE, None)],
+        vec![choice(DRIVE, Some(r"\\server\adresar"))],
+    ] {
+        let refused = exchange(&computer, &folder, &Request::Set(choices));
+        assert_eq!(refused, (vec![], false));
+    }
+    assert_eq!((computer.write_count(), folder.count()), (0, 0));
 }
 
 #[test]

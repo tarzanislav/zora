@@ -67,7 +67,8 @@ h2 {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -308,8 +309,82 @@ main {
   color: var(--muted);
 }
 
-.entry input[aria-invalid="true"] {
+/* Sieťový disk má polia s názvami: písmeno a cesta, pod nimi meno a heslo. */
+.entry.drive {
+  align-items: end;
+}
+
+.drive label {
+  flex: 1 1 170px;
+  max-width: 260px;
+  min-width: 0;
+  font-size: 14px;
+}
+
+.drive label:has(select) {
+  flex: 0 0 76px;
+}
+
+.drive label:nth-child(2) {
+  flex: 1 1 calc(100% - 88px);
+  max-width: 436px;
+}
+
+.drive input,
+.drive select {
+  width: 100%;
+  max-width: none;
+  font-size: 16px;
+}
+
+.entry select {
+  height: 36px;
+  padding: 0 6px;
+  border: 1.5px solid var(--muted);
+  border-radius: 8px;
+  background: var(--page);
+}
+
+.drive label > span {
+  display: block;
+  padding-bottom: 3px;
+}
+
+/* Ukázanie hesla a konto bez hesla sú v jednom riadku pod poľami. */
+.drive .quiet {
+  margin-left: -10px;
+}
+
+.drive .tick {
+  flex: none;
+  max-width: none;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drive .tick span {
+  padding: 0;
+}
+
+.drive .tick input {
+  padding: 0;
+  cursor: pointer;
+}
+
+.entry :disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.entry [aria-invalid="true"] {
   border-color: var(--bad);
+}
+
+/* Prehliadač má na odkrytie hesla vlastné tlačidlo, ktoré by sa samo neskrylo. */
+.entry ::-ms-reveal {
+  display: none;
 }
 
 .today,
