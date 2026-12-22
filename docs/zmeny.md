@@ -66,7 +66,7 @@
 - Služba, ktorá sa pri vrátení nespustí, už neostane zakázaná: jej spôsob spúšťania sa vráti a súhrn povie, že nebeží a prečo.
 - Okno sa neotvorí na ploche iného konta, než pod ktorým ZORA beží, a systémovým okienkom vysvetlí prečo. Doteraz ho tam vstavaný správca otvoril aj s právami správcu.
 - Sieťový disk sa pripája ešte pred otázkou Windows na povolenie, takže heslo na odpoveď nečaká v pamäti. „Vrátiť zmeny“ vráti beh celý ako doteraz.
-- Preklep v hesle k sieťovému disku ZORA odhalí aj vtedy, keď k serveru už vedie spojenie pod tým istým menom.
+- Keď k serveru už vedie spojenie s iným menom alebo heslom, rada pri sieťovom disku spomína aj heslo, nie iba meno.
 - Profil: výber volieb s textami, vzhľad a deň alebo noc sa dajú uložiť do čitateľného súboru a znova načítať. `Zora.json` vedľa programu sa načíta sám. Kde sa vedľa programu zapisovať nedá, ZORA ponúkne priečinok v profile konta.
 - Načítanie profilu zmení iba výber a pred stratou neuložených zmien sa opýta. Zlý súbor sa odmietne celý a povie prečo, voľba z novšej ZORY sa vynechá. Názov počítača sa ukladá iba na výslovné želanie, zo sieťového disku písmeno, cesta a meno.
 - Heslo do profilu nepatrí: ZORA ho tam nikdy nezapíše a súbor s poľom na heslo odmietne.
