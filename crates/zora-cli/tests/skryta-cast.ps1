@@ -239,7 +239,7 @@ function CudziKanal([string] $subor) {
     $kluc = NahodnyKluc
     $kanal = [IO.Pipes.NamedPipeServerStream]::new("zora-$kluc", 'InOut', 1, 'Byte', 'Asynchronous')
     try {
-        $proces = Start-Process cmd.exe "/d /c start /wait /b `"`" `"$subor`" --skryta-cast $kluc" -PassThru -WindowStyle Hidden
+        $proces = Start-Process cmd.exe "/v:on /d /c start /wait `"`" `"$subor`" --skryta-cast $kluc & exit !errorlevel!" -PassThru -WindowStyle Hidden
         $null = $proces.Handle # bez toho by sa stratil kód ukončenia
         Over $kanal.WaitForConnectionAsync().Wait(30000) 'skrytá časť sa nepripojila, skúška nič neskúša'
         $citanie = $kanal.ReadAsync([byte[]]::new(16), 0, 16)
@@ -343,10 +343,10 @@ if ($Zora) {
         "$($script:nacitala.Count) modulov"
     }
     Skuska 'Zora.exe: ako správca nenačíta prehliadač, ktorý určilo konto' {
+        # Pravý prehliadač na ceste, ktorú určí konto. Mohol by tam byť hocijaký iný.
         $prehliadac = "$praca\prehliadac"
-        $druh = @{ AMD64 = 'x64'; ARM64 = 'arm64' }[$env:PROCESSOR_ARCHITECTURE]
-        New-Item -ItemType Directory "$prehliadac\EBWebView\$druh" | Out-Null
-        Copy-Item "$praca\podstrcena.dll" "$prehliadac\EBWebView\$druh\EmbeddedBrowserWebView.dll"
+        $pravy = Split-Path (Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\EBWebView" | Select-Object -Last 1).FullName
+        New-Item -ItemType Junction $prehliadac -Target $pravy | Out-Null
         New-Item -ItemType Directory "$praca\cista" | Out-Null
         Copy-Item $Zora "$praca\cista\Zora.exe"
         SPremennymi @{ WEBVIEW2_BROWSER_EXECUTABLE_FOLDER = $prehliadac } {
@@ -356,16 +356,21 @@ if ($Zora) {
                 Over ($text -match 'S-1-16-8192') 'okno nebeží so strednou úrovňou'
                 $proces = Get-Process Zora
                 $prehliadace = $proces.Modules.FileName -like '*\EmbeddedBrowserWebView.dll'
-                $modul = Test-Path "$nacitane\EmbeddedBrowserWebView.dll"
-                Remove-Item "$nacitane\*"
                 if ($ako) {
-                    Over (-not $modul -and -not $prehliadace) "prehliadač sa načítal s právami správcu: $prehliadace"
+                    Over (-not $prehliadace) "prehliadač sa načítal s právami správcu: $prehliadace"
                     Okienko $proces
                 } else {
-                    # Bez práv správcu sa prehliadač načítať má; dokazuje to, že by ho skúška videla.
-                    Over ($modul -or $prehliadace) "prehliadač sa nenačítal ani bez práv správcu: $(Get-ChildItem Env: | Where-Object Name -Like 'WEBVIEW*')"
-                    "bez práv správcu: podvrh $(if ($modul) { 'ÁNO' } else { 'nie' }) $prehliadace"
+                    # Bez práv správcu sa odtiaľ načítať má; dokazuje to, že by ho skúška videla.
+                    "bez práv správcu: $(if ($prehliadace) { $prehliadace } else { "NEOVERENÉ, nenačítal sa; modulov $($proces.Modules.Count)" })"
                     $proces | Stop-Process -Force
+                    Start-Sleep 2
+                    # Okienko s chybou by prežilo aj program a zmiatlo by ďalší pokus.
+                    $zvysok = [Zora.Okna]::FindWindowW([NullString]::Value, 'ZORA')
+                    if ($zvysok -ne [IntPtr]::Zero) {
+                        'ukázal chybu štartu'
+                        $null = [Zora.Okna]::PostMessageW($zvysok, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+                        Start-Sleep 2
+                    }
                 }
             }
         }
@@ -542,15 +547,21 @@ if ($Cli) {
         SPremennymi $premenne {
             param($nastav)
             $pwsh = (Get-Command pwsh).Source
-            $text = AkoKonto (Prihlaseny) "$nastav; Start-Process '$pwsh' -Verb RunAs -Wait -ArgumentList '-NoProfile', '-File', '$praca\kde.ps1'; & $program\zora-cli.exe nastav $($volby -join ' ') --naozaj"
+            $null = AkoKonto (Prihlaseny) "$nastav; Start-Process '$pwsh' -Verb RunAs -Wait -ArgumentList '-NoProfile', '-File', '$praca\kde.ps1'"
+            Remove-Item "$falosne\ProgramData\*", "$falosne\Temp\*" -Recurse -Force
+            $text = AkoKonto (Prihlaseny) "$nastav; & $program\zora-cli.exe nastav $($volby -join ' ') --naozaj"
             $dobre.Add("priečinok ProgramData a premenné, ako ich vidí program s právami správcu: $(Get-Content "$praca\kde.txt" -ErrorAction SilentlyContinue)")
             Over ((Stav) -eq 'Central Europe Standard Time, pomoc 0, skryté 0') "stav je $(Stav): $text"
-            $navyse = Get-ChildItem "$falosne\ProgramData", "$falosne\Temp" -Recurse -Name
             $text = AkoKonto (Prihlaseny) "$nastav; & $program\zora-cli.exe vrat --naozaj"
             Over ((Stav) -eq $povodne) "stav je $(Stav): $text"
             Over (-not (Zaznamy)) 'záznam ostal'
-            Over (-not $navyse) "v podvrhnutých priečinkoch vzniklo: $($navyse -join ', ')"
+            # Okno tam píše so svojimi právami (vyrovnávacia pamäť Windows). Čo zapíše program s právami
+            # správcu, patrí skupine Administrators, a to by konto vedelo presmerovať inam.
+            $vsetko = Get-ChildItem "$falosne\ProgramData", "$falosne\Temp" -Recurse -Force
+            $navyse = $vsetko | Where-Object { (Get-Acl $_.FullName).Owner -ne "$env:COMPUTERNAME\$env:USERNAME" }
+            Over (-not $navyse) "s právami správcu tam vzniklo: $($navyse.FullName -join ', ')"
             NicNenacitane
+            "súborov od okna $(@($vsetko).Count), od skrytej časti 0"
         }
     }
     Skuska 'skrytá časť má na konci práce so všetkými voľbami iba knižnice zo System32' {

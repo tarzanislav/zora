@@ -110,8 +110,9 @@ fn prepare() -> Result<PathBuf, String> {
     Ok(program)
 }
 
-/// Keď je vedľa programu priečinok „<program>.local“, Windows z neho pri štarte procesu berie
-/// knižnice zostáv (WinSxS) namiesto svojich, a to aj programu s právami správcu.
+/// Priečinok „<program>.local“ má podľa návrhu Windows prednosť pred zostavami WinSxS. Skúšky na
+/// zostavách 26100 a 26200 ním knižnicu podvrhnúť nevedeli, staršie Windows 11 však overené nie sú
+/// a takýto priečinok tam nikdy nemá čo robiť.
 fn refuse_redirection(program: &Path) -> Result<(), String> {
     let mut local = program.as_os_str().to_owned();
     local.push(".local");
@@ -217,8 +218,6 @@ impl Window {
         self.locked.as_ref().map_err(Clone::clone)?;
         let key = random_key().map_err(text)?;
         let server = pipe::Server::create(&key).map_err(text)?;
-        // Mohol pribudnúť až počas behu.
-        refuse_redirection(&self.program)?;
         let helper = match process::launch_elevated(&self.program, &format!("{SWITCH} {key}")) {
             Ok(Some(helper)) => helper,
             Ok(None) => return Err(REFUSED.to_owned()),
