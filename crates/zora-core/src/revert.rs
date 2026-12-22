@@ -7,7 +7,7 @@ use crate::Progress;
 use crate::apply::OTHER_PART;
 use crate::catalog::{Scope, Setting};
 use crate::record::{Change, Entry, Record};
-use crate::state::{Place, State};
+use crate::state::{Place, ServiceState, State};
 use crate::system::{Reading, System, change};
 
 /// Ako dopadlo vrátenie jedného miesta.
@@ -26,6 +26,8 @@ pub struct Reverted<'a> {
 pub enum RevertOutcome {
     /// Pôvodný stav je obnovený a overený.
     Restored,
+    /// Pôvodný spôsob spúšťania služby platí, ale spustiť sa ju nepodarilo. Text je dôvod.
+    NotStarted(String),
     /// Pôvodný stav už platil, nič sa nezapísalo.
     AlreadyOriginal,
     /// Medzitým to zmenil niekto iný na `now`; ZORA to neprepísala.
@@ -146,13 +148,32 @@ fn permitted_place(
 }
 
 fn revert_one(system: &mut dyn System, place: &Place, step: &Change) -> RevertOutcome {
-    match compare(system, place, step) {
-        // Ak vrátenie zlyhá v polovici, `change` obnoví dnešný stav a dá sa to skúsiť znova.
-        Ok((now, original)) => match change(system, place, &now, &original) {
-            Ok(()) => RevertOutcome::Restored,
-            Err(failure) => RevertOutcome::Failed(failure.reason),
-        },
-        Err(outcome) => outcome,
+    let (now, original) = match compare(system, place, step) {
+        Ok(states) => states,
+        Err(outcome) => return outcome,
+    };
+    // Služba sa nemusí dať spustiť. Spôsob spúšťania sa preto vráti zvlášť a prvý, aby ho taký
+    // neúspech nezobral so sebou.
+    let settings = match original {
+        State::Service(ServiceState {
+            start,
+            running: Some(true),
+        }) => State::Service(ServiceState {
+            start,
+            running: None,
+        }),
+        _ => original.clone(),
+    };
+    // Ak vrátenie zlyhá v polovici, `change` obnoví dnešný stav a dá sa to skúsiť znova.
+    if let Err(failure) = change(system, place, &now, &settings) {
+        return RevertOutcome::Failed(failure.reason);
+    }
+    if settings == original {
+        return RevertOutcome::Restored;
+    }
+    match change(system, place, &settings, &original) {
+        Ok(()) => RevertOutcome::Restored,
+        Err(failure) => RevertOutcome::NotStarted(failure.reason),
     }
 }
 

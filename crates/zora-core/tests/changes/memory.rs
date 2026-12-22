@@ -18,6 +18,8 @@ pub enum Fault {
     IgnoreWrites,
     /// Prvý zápis zmení iba časť (prvý plán napájania, spúšťanie služby, zvuky bez schémy) a skončí chybou.
     BreakFirstWrite,
+    /// Služba prijme nový spôsob spúšťania, ale nikdy sa nespustí.
+    NeverStarts,
 }
 
 pub struct Memory {
@@ -116,6 +118,9 @@ impl System for Memory {
             Some(Fault::BreakFirstWrite) => {
                 broken = true;
                 self.faults.retain(|(p, _)| p != place);
+            }
+            Some(Fault::NeverStarts) => {
+                broken = matches!(state, State::Service(new) if new.running == Some(true));
             }
             Some(Fault::DenyRead) | None => {}
         }

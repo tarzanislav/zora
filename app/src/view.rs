@@ -386,7 +386,7 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
     let mut findings: Vec<Finding> = Vec::new();
     for result in results {
         let change = &result.change;
-        let back = words.differences(&change.place, &change.applied, &change.original);
+        let mut back = words.differences(&change.place, &change.applied, &change.original);
         let names: Vec<&str> = back.iter().map(|part| part.name.as_str()).collect();
         let names = names.join(", ");
         let mut changes = Vec::new();
@@ -399,6 +399,13 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
                 } else {
                     (Kind::Changed, "Vrátené")
                 }
+            }
+            UndoReport::NotStarted(reason) => {
+                // Posledná časť je beh služby, tá sa nevrátila.
+                let name = back.pop().map_or(names, |part| part.name);
+                notes.push(format!("{name}: nepodarilo sa ju spustiť ({reason})"));
+                changes = back.into_iter().map(ChangeView::from).collect();
+                (Kind::Failed, "Vrátené čiastočne")
             }
             UndoReport::AlreadyOriginal => {
                 notes.push(format!("{names}: pôvodný stav už platí"));

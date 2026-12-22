@@ -222,6 +222,13 @@ fn undo(session: &mut Session<'_>, close: bool, out: &mut dyn Write) -> io::Resu
                     out,
                 )?;
             }
+            UndoReport::NotStarted(reason) => {
+                ok = false;
+                writeln!(
+                    out,
+                    "  spôsob spúšťania vrátený, ale služba sa nespustila: {reason}"
+                )?;
+            }
             UndoReport::AlreadyOriginal => writeln!(out, "  pôvodný stav už platil")?,
             UndoReport::ChangedByOther(now) => {
                 ok = false;

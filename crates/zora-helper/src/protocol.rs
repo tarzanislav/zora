@@ -112,6 +112,8 @@ pub struct UndoResult {
 pub enum UndoReport {
     /// Pôvodný stav je obnovený a overený.
     Restored,
+    /// Pôvodný spôsob spúšťania služby platí, ale spustiť sa ju nepodarilo; text je dôvod.
+    NotStarted(String),
     /// Pôvodný stav už platil.
     AlreadyOriginal,
     /// Medzitým to zmenil niekto iný na tento stav; ZORA to nechala tak.
