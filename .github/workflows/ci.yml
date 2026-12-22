@@ -123,7 +123,9 @@ jobs:
           pid=$!
           sleep 15
           if kill -0 "$pid" 2>/dev/null; then
-            kill "$pid"
+            # Natvrdo a počkať: obyčajný kill to iba požiada a ďalší krok sa medzitým nemusí spustiť.
+            kill -9 "$pid"
+            wait "$pid" || true
           else
             code=0
             wait "$pid" || code=$?
