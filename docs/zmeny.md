@@ -23,3 +23,11 @@
 - Okno upozorní, keď súbor programu môžu zmeniť aj iné kontá.
 - Skúška hotového okna cez UI Automation na oboch strojoch, aj s časom otvorenia a pamäťou.
 - Vlastné kontroly: súkromie, katalóg a ochrany hotového `Zora.exe`.
+- Okno nastavuje: „Spustiť vybrané“ najprv čerstvo zistí stav a ukáže, čo sa zmení, a až potom sa opýta. Priebeh ukazuje po jednej voľbe, v súhrne je, čo sa zmenilo, čo už bolo, čo sa vynechalo alebo nepodarilo a prečo, a čo sa prejaví neskôr. Ak netreba zmeniť nič, na povolenie sa nepýta.
+- „Vrátiť zmeny“ ukáže posledný beh a po potvrdení ho vráti. Čo medzitým zmenil niekto iný, to ostane a povie sa to.
+- Odmietnuté povolenie je bežný výsledok: konto sa nastaví, počítač sa vynechá a dá sa to skúsiť znova.
+- Kým práca beží, okno sa nezavrie a vysvetlí prečo. Dve okná ZORY si neprekážajú.
+- Záznam každého behu ako obyčajný text v profile konta aj vedľa programu, bez mena konta a počítača v obsahu.
+- Upozornenie, keď sa voľby konta nezmenia. Pri voľbe, ktorá už je nastavená, vidno jej dnešnú hodnotu.
+- Súbory WebView2 sú v priečinku ZORY v profile konta.
+- Prázdny záznam po násilne ukončenom programe už nezakryje skoršie zmeny.

@@ -1,20 +1,79 @@
 //! ZORA: okno programu.
 //!
-//! Okno beží s právami prihláseného konta. Zatiaľ iba zisťuje a ukazuje, nič nenastavuje.
-//! Ten istý súbor spustený cez UAC je skrytá časť s právami správcu, pozri `zora-helper`.
+//! Okno beží s právami prihláseného konta a stránke v ňom dovolí iba príkazy nižšie. Ten istý súbor
+//! spustený cez UAC je skrytá časť s právami správcu, pozri `zora-helper`.
 
 // V hotovom programe sa vedľa okna neotvorí čierne okno príkazového riadka.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Mimo Windows niet čo meniť, časti na to určené tam preveria iba skúšky.
+#![cfg_attr(not(windows), allow(dead_code))]
 
+mod log;
+mod program;
+mod run;
 mod view;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use tauri::State;
+use tauri::ipc::Channel;
+use tauri::{Manager, State, WebviewWindow, WindowEvent};
 use zora_core::catalog::{Catalog, embedded};
-use zora_core::system::System;
 
+use program::Program;
+use run::{Host, Progress, Summary, UndoPlan};
 use view::{Finding, Overview};
+
+/// Čo okno práve robí.
+#[derive(Default)]
+struct Work {
+    /// Kam sa hlási priebeh; kým tu niečo je, práca beží.
+    progress: Mutex<Option<Channel<Progress>>>,
+    /// Posledný záznam pre človeka.
+    log: Mutex<Option<PathBuf>>,
+}
+
+/// Prácu ukončí, aj keby skončila inak, než sa čakalo.
+struct Busy<'a>(&'a Work);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        *open(&self.0.progress) = None;
+    }
+}
+
+/// Zámok sa nepokazí ani vtedy, keď vlákno s ním spadlo: vnútri je vždy celá hodnota.
+fn open<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Work {
+    /// Naraz beží najviac jedna práca, nech si stránka vypýta čokoľvek.
+    fn begin(&self, progress: &Channel<Progress>) -> Result<Busy<'_>, String> {
+        let mut current = open(&self.progress);
+        if current.is_some() {
+            return Err("ZORA ešte pracuje. Počkaj, kým skončí.".to_owned());
+        }
+        *current = Some(progress.clone());
+        Ok(Busy(self))
+    }
+
+    /// Či okno musí ostať otvorené. Ak áno, povie človeku prečo.
+    fn keeps_open(&self) -> bool {
+        let current = open(&self.progress);
+        if let Some(progress) = &*current {
+            let _ = progress.send(Progress::Stay);
+        }
+        current.is_some()
+    }
+
+    fn finish(&self, summary: Result<Summary, String>) -> Result<Summary, String> {
+        let summary = summary?;
+        open(&self.log).clone_from(&summary.file);
+        Ok(summary)
+    }
+}
 
 /// Zoznam volieb, ktorý okno ukáže hneď po otvorení. Počítača sa pritom nedotkne.
 #[tauri::command]
@@ -22,20 +81,96 @@ fn overview(overview: State<'_, Overview>) -> Overview {
     overview.inner().clone()
 }
 
-/// Zistí skutočný stav volieb. Beží mimo vlákna okna, takže okno pri tom nezamrzne.
+// Ostatné príkazy bežia mimo vlákna okna, takže okno pri nich nezamrzne.
+
+/// Zistí skutočný stav volieb.
 #[tauri::command(async)]
-fn inspect(catalog: State<'_, Catalog>, ids: Vec<String>) -> Result<Vec<Finding>, String> {
-    view::inspect(&catalog, &*computer()?, &ids)
+fn inspect(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    ids: Vec<String>,
+) -> Result<Vec<Finding>, String> {
+    let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
+        view::inspect(&catalog, host.words.system, &ids)
+    };
+    program.with(&catalog, 0, look)?
+}
+
+/// Nastaví voľby s týmito označeniami. Stránka sa predtým opýta človeka.
+#[tauri::command(async)]
+fn apply(
+    window: WebviewWindow,
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+    ids: Vec<String>,
+    progress: Channel<Progress>,
+) -> Result<Summary, String> {
+    let settings = view::chosen(&catalog, &ids).filter(|settings| !settings.is_empty());
+    let settings = settings.ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
+    let _busy = work.begin(&progress)?;
+    let send = |message| {
+        let _ = progress.send(message);
+    };
+    let done = program.with(&catalog, owner(&window), |session, host| {
+        run::set(session, &settings, host, &send)
+    });
+    work.finish(done?)
+}
+
+/// Čo by vrátenie posledného behu urobilo. Iba číta.
+#[tauri::command(async)]
+fn last(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<UndoPlan, String> {
+    program.with(&catalog, 0, |session, host| {
+        run::undo_plan(&session, host.words, |time| program::local_time(Some(time)))
+    })
+}
+
+/// Vráti posledný beh. Ktorý to je, určuje záznam na počítači, nie stránka.
+#[tauri::command(async)]
+fn undo(
+    window: WebviewWindow,
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+    progress: Channel<Progress>,
+) -> Result<Summary, String> {
+    let _busy = work.begin(&progress)?;
+    let send = |message| {
+        let _ = progress.send(message);
+    };
+    let done = program.with(&catalog, owner(&window), |session, host| {
+        run::undo(session, host, &send)
+    });
+    work.finish(done?)
+}
+
+/// Ukáže posledný záznam v Prieskumníkovi. Ktorý to je, určuje program, nie stránka.
+#[tauri::command(async)]
+fn show_log(work: State<'_, Work>) -> Result<(), String> {
+    let file = open(&work.log).clone();
+    show(&file.ok_or("Záznam ešte nie je.")?)
 }
 
 #[cfg(windows)]
-fn computer() -> Result<Box<dyn System>, String> {
-    Ok(Box::new(zora_win::ThisComputer))
+fn show(file: &std::path::Path) -> Result<(), String> {
+    zora_win::shell::show_file(file).map_err(|error| error.to_string())
 }
 
 #[cfg(not(windows))]
-fn computer() -> Result<Box<dyn System>, String> {
-    Err("Stav počítača vie ZORA zistiť iba vo Windows.".to_owned())
+fn show(_: &std::path::Path) -> Result<(), String> {
+    Err("Prieskumník je iba vo Windows.".to_owned())
+}
+
+/// Značka okna, ktorému má patriť otázka UAC. Bez nej by mohla ostať schovaná.
+#[cfg(windows)]
+fn owner(window: &WebviewWindow) -> isize {
+    window.hwnd().map_or(0, |handle| handle.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn owner(_: &WebviewWindow) -> isize {
+    0
 }
 
 /// Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Keď sa okno otvoriť nemá,
@@ -75,9 +210,9 @@ fn main() -> ExitCode {
         Err(code) => return code,
     };
     #[cfg(windows)]
-    let access = window.folder_access();
+    let program = Program(window);
     #[cfg(not(windows))]
-    let access = zora_helper::access::FolderAccess::ThisAccount;
+    let program = Program();
 
     let catalog = match embedded() {
         Ok(catalog) => catalog,
@@ -86,10 +221,24 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let access = program.folder_access();
+    let choice = view::overview(&catalog, &access, program.account_problem());
     let result = tauri::Builder::default()
-        .manage(view::overview(&catalog, &access))
+        .manage(choice)
         .manage(catalog)
-        .invoke_handler(tauri::generate_handler![overview, inspect])
+        .manage(program)
+        .manage(Work::default())
+        .invoke_handler(tauri::generate_handler![
+            overview, inspect, apply, last, undo, show_log
+        ])
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.state::<Work>().keeps_open()
+            {
+                api.prevent_close();
+            }
+        })
+        .setup(|app| Ok(open_window(app)?))
         .run(tauri::generate_context!());
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -100,48 +249,19 @@ fn main() -> ExitCode {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    const CONFIG: &str = include_str!("../tauri.conf.json");
-    const CAPABILITY: &str = include_str!("../capabilities/main.json");
-    const BUILD: &str = include_str!("../build.rs");
-    const PAGE: &str = include_str!("../ui/index.html");
-    const SCRIPT: &str = include_str!("../ui/main.js");
-
-    #[test]
-    fn version_has_a_single_source() {
-        // verzia v nastavení okna by sa mohla rozísť s Cargo.toml
-        assert!(!CONFIG.contains("\"version\""));
+/// Otvorí okno. WebView2 má svoje súbory v priečinku ZORY, aby po nej v profile konta ostal jediný.
+fn open_window(app: &tauri::App) -> tauri::Result<()> {
+    for config in &app.config().app.windows {
+        let window = tauri::WebviewWindowBuilder::from_config(app, config)?;
+        #[cfg(windows)]
+        let window = match zora_helper::windows::data_folder() {
+            Ok(folder) => window.data_directory(folder.join("WebView2")),
+            Err(_) => window,
+        };
+        window.build()?;
     }
-
-    #[test]
-    fn window_stays_locked_down() {
-        assert!(CONFIG.contains(r#""default-src": "'none'""#));
-        assert!(!CONFIG.contains("unsafe-"));
-        assert!(!CONFIG.contains("dangerous"));
-        assert!(CONFIG.contains(r#""freezePrototype": true"#));
-    }
-
-    /// Kým okno nemá čím meniť, nesmie sa sem taký príkaz dostať omylom.
-    #[test]
-    fn window_can_only_look() {
-        assert!(CAPABILITY.contains(r#""permissions": ["allow-overview", "allow-inspect"]"#));
-        assert!(BUILD.contains(r#"&["overview", "inspect"]"#));
-        for source in [include_str!("main.rs"), include_str!("view.rs")] {
-            let code = source.split("#[cfg(test)]").next().unwrap();
-            assert!(!code.contains("session") && !code.contains(".write("));
-        }
-    }
-
-    #[test]
-    fn page_has_no_inline_code_or_remote_content() {
-        assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
-        assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
-        assert_eq!(PAGE.matches("<script").count(), 1);
-        assert!(PAGE.contains(r#"<script src="main.js" defer></script>"#));
-        // údaje sa do stránky vkladajú iba ako text
-        for danger in ["HTML", "eval", "http", "setTimeout", "setInterval"] {
-            assert!(!SCRIPT.contains(danger), "{danger}");
-        }
-    }
+    Ok(())
 }
+
+#[cfg(test)]
+mod tests;

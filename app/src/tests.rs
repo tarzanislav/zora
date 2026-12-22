@@ -1,0 +1,541 @@
+//! Skúšky okna bez Windows: ohradenie stránky a celé behy na počítači v pamäti.
+
+use std::cell::RefCell;
+use std::fs;
+
+use tauri::ipc::Channel;
+use zora_core::catalog::{ExplorerOption, Hive, RegistryData, Setting};
+use zora_core::describe::Words;
+use zora_core::record::Change;
+use zora_core::state::{Place, State};
+use zora_core::system::{Reading, System, SystemError, Windows};
+use zora_helper::protocol::{SetReport, SetResult};
+use zora_helper::{Records, Session};
+
+use crate::Work;
+use crate::log::Hidden;
+use crate::run::{Host, Progress, Summary, UndoPlan, set, undo, undo_plan};
+use crate::view::{Kind, set_finding};
+
+#[path = "../../crates/zora-helper/tests/parts/support.rs"]
+#[allow(dead_code)]
+mod support;
+
+pub use support::TestFolder;
+use support::{Computer, EDGE, EXTENSIONS, HELP, PLAY, catalog, start_helper};
+
+const CONFIG: &str = include_str!("../tauri.conf.json");
+const CAPABILITY: &str = include_str!("../capabilities/main.json");
+const BUILD: &str = include_str!("../build.rs");
+const MAIN: &str = include_str!("main.rs");
+const PAGE: &str = include_str!("../ui/index.html");
+const SCRIPT: &str = include_str!("../ui/main.js");
+
+#[test]
+fn version_has_a_single_source() {
+    // verzia v nastavení okna by sa mohla rozísť s Cargo.toml
+    assert!(!CONFIG.contains("\"version\""));
+}
+
+#[test]
+fn window_stays_locked_down() {
+    assert!(CONFIG.contains(r#""default-src": "'none'""#));
+    assert!(!CONFIG.contains("unsafe-"));
+    assert!(!CONFIG.contains("dangerous"));
+    assert!(CONFIG.contains(r#""freezePrototype": true"#));
+}
+
+/// Každý ďalší príkaz okna treba najprv premyslieť v docs/bezpecnost.md.
+#[test]
+fn window_has_only_known_commands() {
+    let commands = ["overview", "inspect", "apply", "last", "undo", "show_log"];
+    let list = format!("&{commands:?}");
+    assert!(BUILD.contains(&format!("COMMANDS: &[&str] = {list};")));
+    let allowed: Vec<&str> = CAPABILITY
+        .split('"')
+        .filter(|t| t.starts_with("allow-"))
+        .collect();
+    let expected = commands.map(|name| format!("allow-{}", name.replace('_', "-")));
+    assert_eq!(allowed, expected);
+    assert!(!CAPABILITY.contains("core:") && !CAPABILITY.contains("default"));
+    assert_eq!(MAIN.matches("#[tauri::command").count(), commands.len());
+    // Vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh.
+    for (command, inputs) in [("last", 0), ("undo", 1), ("show_log", 0), ("overview", 0)] {
+        let start = MAIN.find(&format!("fn {command}(")).unwrap();
+        let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
+        let types = header.matches(": ").count();
+        let own = header.matches(": State<").count() + header.matches(": WebviewWindow").count();
+        assert_eq!(types - own, inputs, "{header}");
+        assert_eq!(header.matches("Channel<Progress>").count(), inputs);
+    }
+}
+
+#[test]
+fn page_has_no_inline_code_or_remote_content() {
+    assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
+    assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
+    assert_eq!(PAGE.matches("<script").count(), 1);
+    assert!(PAGE.contains(r#"<script src="main.js" defer></script>"#));
+    // údaje sa do stránky vkladajú iba ako text
+    for danger in ["HTML", "eval", "http", "setTimeout", "setInterval"] {
+        assert!(!SCRIPT.contains(danger), "{danger}");
+    }
+}
+
+const REFUSED: &str = "práva správcu neboli potvrdené, na počítači sa nič nezmenilo";
+const ZONE: &str = "pocitac.casove-pasmo";
+
+/// Vymyslený počítač Eva-PC s kontom Eva, na ktorom beží okno aj skrytá časť.
+struct Bench {
+    catalog: Vec<Setting>,
+    computer: Computer,
+    data: TestFolder,
+    shared: TestFolder,
+    beside: TestFolder,
+    progress: RefCell<Vec<Progress>>,
+}
+
+impl Bench {
+    fn new(name: &str) -> Self {
+        Self {
+            catalog: catalog(),
+            computer: Computer::default(),
+            data: TestFolder::new(&format!("{name}-Eva")),
+            shared: TestFolder::new(&format!("{name}-pocitac")),
+            beside: TestFolder::new(&format!("{name}-program")),
+            progress: RefCell::default(),
+        }
+    }
+
+    fn session(&self) -> Session<'_> {
+        Session {
+            catalog: &self.catalog,
+            system: Box::new(self.computer.clone()),
+            account: Ok(self.data.records()),
+            computer: Box::new(self.shared.records()),
+            helper: Box::new(|| Ok(Box::new(start_helper(&self.computer, &self.shared.0).0))),
+        }
+    }
+
+    fn refused(&self) -> Session<'_> {
+        Session {
+            helper: Box::new(|| Err(REFUSED.to_owned())),
+            ..self.session()
+        }
+    }
+
+    fn words(&self) -> Words<'_> {
+        Words {
+            catalog: &self.catalog,
+            system: &self.computer,
+        }
+    }
+
+    fn host(&self) -> Host<'_> {
+        Host {
+            words: self.words(),
+            data: self.data.0.clone(),
+            beside: Some(self.beside.0.clone()),
+            computer: "Eva-PC".to_owned(),
+            hidden: Hidden::new([
+                ("Eva".to_owned(), "<konto>"),
+                ("Eva-PC".to_owned(), "<počítač>"),
+                (self.data.0.display().to_string(), "%LOCALAPPDATA%"),
+            ]),
+            now: [2026, 12, 22, 9, 5, 7],
+        }
+    }
+
+    fn set(&self, session: Session<'_>, ids: &[&str]) -> Result<Summary, String> {
+        self.progress.borrow_mut().clear();
+        let find = |id: &&str| self.catalog.iter().find(|s| s.id == *id).unwrap();
+        let settings: Vec<&Setting> = ids.iter().map(find).collect();
+        set(session, &settings, &self.host(), &|message| {
+            self.progress.borrow_mut().push(message);
+        })
+    }
+
+    fn undo(&self, session: Session<'_>) -> Summary {
+        self.progress.borrow_mut().clear();
+        let send = |message| self.progress.borrow_mut().push(message);
+        undo(session, &self.host(), &send).unwrap()
+    }
+
+    fn plan(&self) -> UndoPlan {
+        undo_plan(&self.session(), self.words(), |_| {
+            Some([2026, 12, 22, 9, 5, 7])
+        })
+    }
+
+    fn asked(&self) -> usize {
+        let progress = self.progress.borrow();
+        progress.iter().filter(|p| **p == Progress::Asking).count()
+    }
+
+    /// Text posledného záznamu. Zakaždým overí, že je celý, v oboch kópiách a bez mien.
+    fn log(&self, summary: &Summary) -> String {
+        let path = summary.file.as_ref().unwrap();
+        assert!(path.starts_with(self.data.0.join("logy")), "{path:?}");
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert!(name.starts_with("log-Eva-PC-2026-12-22-090507"), "{name}");
+        let text = fs::read_to_string(path).unwrap();
+        let copy = self.beside.0.join("logy").join(name);
+        assert_eq!(fs::read_to_string(copy).unwrap(), text);
+        assert!(!text.contains("Eva"), "{text}");
+        assert!(text.ends_with("Koniec záznamu.\r\n"), "{text}");
+        assert_eq!(summary.log.len(), 2);
+        text
+    }
+}
+
+fn kinds(summary: &Summary) -> Vec<(&str, Kind)> {
+    let rows = summary.rows.iter();
+    rows.map(|row| (row.id.as_str(), row.kind)).collect()
+}
+
+fn help_place() -> Place {
+    Place::Registry {
+        hive: Hive::LocalMachine,
+        key: r"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services".to_owned(),
+        value: "fAllowToGetHelp".to_owned(),
+    }
+}
+
+/// Počítač, ktorému sa zápis do určeného miesta nepodarí tak, ako povie `fail`.
+#[derive(Clone)]
+struct Broken {
+    inner: Computer,
+    fail: fn(&Place) -> Option<SystemError>,
+}
+
+impl System for Broken {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        self.inner.windows()
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        self.inner.read(place)
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        match (self.fail)(place) {
+            Some(error) => Err(error),
+            None => self.inner.write(place, state),
+        }
+    }
+}
+
+#[test]
+fn whole_run_reports_progress_summary_and_log() {
+    let bench = Bench::new("beh");
+    let summary = bench
+        .set(bench.session(), &[ZONE, EDGE, HELP, EXTENSIONS])
+        .unwrap();
+    assert_eq!(summary.title, "Hotovo");
+    assert_eq!(
+        kinds(&summary),
+        [
+            (EDGE, Kind::Changed),
+            (HELP, Kind::Changed),
+            (EXTENSIONS, Kind::Changed),
+            (ZONE, Kind::NotApplicable),
+        ]
+    );
+    assert_eq!(
+        summary.lines,
+        [
+            "Počet volieb – zmenené: 3, netýka sa tohto počítača: 1.",
+            "Až po reštarte počítača sa prejaví: Vypnúť Pomoc na diaľku.",
+            "Keď budeš mať uloženú prácu, reštartuj počítač. ZORA to neurobí."
+        ]
+    );
+    assert!(summary.restart && summary.retry.is_empty());
+
+    assert_eq!(bench.asked(), 1);
+    let progress = bench.progress.borrow();
+    let done = progress.iter().filter_map(|message| match message {
+        Progress::Done { row, done, total } => Some((row.id.as_str(), *done, *total)),
+        _ => None,
+    });
+    let done: Vec<_> = done.collect();
+    assert_eq!(
+        done,
+        [(ZONE, 1, 4), (EDGE, 2, 4), (HELP, 3, 4), (EXTENSIONS, 4, 4)]
+    );
+
+    let text = bench.log(&summary);
+    for part in [
+        "nastavenie vybraných volieb (4)\r\nZačiatok: 22. 12. 2026 9:05:07\r\nWindows 11 Pro, zostava 26200\r\n",
+        "1/4 Časové pásmo stredoeurópske [pocitac.casove-pasmo]\r\n    Netýka sa: ",
+        "Povolenie na zmenu počítača: áno (po 0,",
+        "3/4 Vypnúť Pomoc na diaľku [pocitac.pomoc-na-dialku]\r\n    Zmenené (0,",
+        "    Pomoc na diaľku: rozhoduje Windows → zakázaná\r\n",
+        "    prípony súborov: vypnuté → zapnuté\r\n",
+        "\r\nHotovo\r\nPočet volieb – ",
+        "Trvalo to 0,",
+    ] {
+        assert!(text.contains(part), "chýba „{part}“:\n{text}");
+    }
+}
+
+#[test]
+fn nothing_to_change_never_asks_for_rights() {
+    let bench = Bench::new("nic");
+    bench.set(bench.session(), &[EDGE, EXTENSIONS]).unwrap();
+    let writes = bench.computer.write_count();
+    let summary = bench.set(bench.session(), &[EDGE, EXTENSIONS]).unwrap();
+    assert_eq!(summary.title, "Netrebalo zmeniť nič");
+    assert_eq!(summary.lines, ["Počet volieb – už bolo nastavené: 2."]);
+    assert_eq!((bench.asked(), bench.computer.write_count()), (0, writes));
+    // rovnaká sekunda, a predsa vlastný súbor
+    assert!(
+        summary
+            .file
+            .as_ref()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .ends_with("090507-2.txt")
+    );
+    bench.log(&summary);
+}
+
+#[test]
+fn refused_rights_are_an_ordinary_result() {
+    let bench = Bench::new("uac");
+    let summary = bench.set(bench.refused(), &[HELP, EXTENSIONS]).unwrap();
+    assert_eq!(summary.title, "Hotovo iba čiastočne");
+    assert_eq!(
+        kinds(&summary),
+        [(HELP, Kind::Skipped), (EXTENSIONS, Kind::Changed)]
+    );
+    assert_eq!(summary.rows[0].reason.as_deref(), Some(REFUSED));
+    assert_eq!(summary.retry, [HELP]);
+    assert!(!summary.restart);
+    let text = bench.log(&summary);
+    assert!(
+        text.contains("Povolenie na zmenu počítača: nie (po 0,"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("    Vynechané: {REFUSED}\r\n")),
+        "{text}"
+    );
+
+    let summary = bench.set(bench.session(), &[HELP]).unwrap();
+    assert_eq!(summary.title, "Hotovo");
+
+    let summary = bench.undo(bench.refused());
+    assert_eq!(summary.title, "Nepodarilo sa");
+    assert_eq!(kinds(&summary), [(HELP, Kind::Skipped)]);
+    assert!(summary.lines.last().unwrap().contains(REFUSED));
+    bench.log(&summary);
+    assert_eq!(bench.undo(bench.session()).title, "Hotovo");
+}
+
+#[test]
+fn failed_part_is_told_and_the_rest_continues() {
+    let bench = Bench::new("chyba");
+    let mut session = bench.session();
+    session.system = Box::new(Broken {
+        inner: bench.computer.clone(),
+        fail: |_| {
+            Some(SystemError::Other(
+                r"\\server\adresar: odmietol Eva-PC".to_owned(),
+            ))
+        },
+    });
+    let summary = bench.set(session, &[PLAY, EXTENSIONS]).unwrap();
+    assert_eq!(summary.title, "Hotovo iba čiastočne");
+    assert_eq!(
+        kinds(&summary),
+        [(EXTENSIONS, Kind::Failed), (PLAY, Kind::Changed)]
+    );
+    let text = bench.log(&summary);
+    let expected = "s): <cesta v sieti>: odmietol <počítač>; všetko je ako predtým";
+    assert!(text.contains(expected), "{text}");
+}
+
+#[test]
+fn unreadable_profile_folder_is_told_without_its_name() {
+    let bench = Bench::new("priecinok");
+    fs::write(bench.data.0.join("7.json"), "x").unwrap();
+    let summary = bench.undo(bench.session());
+    assert_eq!(summary.title, "Nepodarilo sa");
+    let text = bench.log(&summary);
+    assert!(text.contains("%LOCALAPPDATA%"), "{text}");
+}
+
+#[test]
+fn crashed_work_still_leaves_a_log_and_a_way_back() {
+    let bench = Bench::new("pad");
+    let mut session = bench.session();
+    session.system = Box::new(Broken {
+        inner: bench.computer.clone(),
+        fail: |_| panic!("vymyslený pád u Eva"),
+    });
+    let summary = bench.set(session, &[HELP, EXTENSIONS]).unwrap();
+    assert_eq!(
+        kinds(&summary),
+        [(EXTENSIONS, Kind::Failed), (HELP, Kind::Changed)]
+    );
+    let text = bench.log(&summary);
+    assert!(
+        text.contains("prerušila (vymyslený pád u <konto>)"),
+        "{text}"
+    );
+    // zámok aj záznam na vrátenie sú v poriadku
+    assert_eq!(bench.undo(bench.session()).title, "Hotovo");
+    assert!(bench.computer.values().is_empty());
+}
+
+#[test]
+fn undo_shows_first_and_leaves_foreign_changes() {
+    let bench = Bench::new("vratenie");
+    let plan = bench.plan();
+    assert_eq!(plan.lines, ["Niet čo vrátiť."]);
+    assert!(plan.rows.is_empty() && plan.confirm.is_none());
+
+    bench
+        .set(bench.session(), &[EDGE, HELP, EXTENSIONS])
+        .unwrap();
+    // starší prázdny záznam po násilne ukončenom programe nič nezakryje
+    assert!(bench.data.records().claim(u64::MAX).unwrap());
+    let foreign = State::Registry(Some(RegistryData::Dword(7)));
+    let mut computer = bench.computer.clone();
+    computer.write(&help_place(), &foreign).unwrap();
+    let before = bench.computer.values();
+    let plan = bench.plan();
+    assert_eq!(plan.confirm, Some("Vrátiť zmeny"));
+    assert_eq!(
+        plan.lines,
+        [
+            "Vracia sa posledný beh z 22. 12. 2026 o 9:05.",
+            "Vrátia sa 2 voľby: 1 v počítači, 1 v konte.",
+            "Windows sa pri tom opýta na povolenie."
+        ]
+    );
+    let shown: Vec<_> = plan.rows.iter().map(|r| (&*r.id, r.label)).collect();
+    assert_eq!(
+        shown,
+        [
+            (EXTENSIONS, "Vráti sa"),
+            (HELP, "Ostáva tak"),
+            (EDGE, "Vráti sa")
+        ]
+    );
+    let (from, to) = (&plan.rows[0].changes[0].from, &plan.rows[0].changes[0].to);
+    assert_eq!((&**from, &**to), ("zapnuté", "vypnuté"));
+    assert_eq!(bench.computer.values(), before);
+
+    let summary = bench.undo(bench.session());
+    assert_eq!(summary.title, "Hotovo");
+    assert_eq!(
+        kinds(&summary),
+        [
+            (HELP, Kind::Kept),
+            (EDGE, Kind::Changed),
+            (EXTENSIONS, Kind::Changed)
+        ]
+    );
+    assert_eq!(
+        summary.lines[0],
+        "Počet volieb – vrátené: 2, medzitým zmenené inak, ostáva tak: 1."
+    );
+    let text = bench.log(&summary);
+    assert!(
+        text.contains("medzitým to niekto zmenil na „7“, ZORA to nechá tak"),
+        "{text}"
+    );
+    assert_eq!(bench.computer.values(), [(help_place(), foreign)]);
+    assert_eq!(bench.plan().confirm, None);
+}
+
+#[test]
+fn run_with_nothing_left_can_be_closed() {
+    let bench = Bench::new("uzavretie");
+    bench.set(bench.session(), &[EXTENSIONS]).unwrap();
+    let place = Place::Explorer(ExplorerOption::ShowFileExtensions);
+    let mut computer = bench.computer.clone();
+    computer.write(&place, &State::Switch(false)).unwrap();
+    let plan = bench.plan();
+    assert_eq!(plan.confirm, Some("Uzavrieť beh"));
+    assert_eq!(plan.rows[0].label, "Netreba vrátiť");
+    assert_eq!(bench.undo(bench.session()).title, "Nevrátilo sa nič");
+    assert_eq!(bench.plan().confirm, None);
+}
+
+#[test]
+fn two_windows_never_work_at_once() {
+    let bench = Bench::new("dve-okna");
+    let first = zora_core::catalog::embedded().unwrap();
+    let mut session = bench.session();
+    // Kým prvé okno čaká na povolenie, druhé skúsi to isté.
+    session.helper = Box::new(|| {
+        let refused = set(
+            bench.session(),
+            &[&first.settings[0]],
+            &bench.host(),
+            &|_| {},
+        );
+        assert!(refused.unwrap_err().contains("iné okno ZORY"));
+        assert!(undo(bench.session(), &bench.host(), &|_| {}).is_err());
+        Err(REFUSED.to_owned())
+    });
+    assert_eq!(bench.set(session, &[HELP]).unwrap().title, "Nepodarilo sa");
+
+    let work = Work::default();
+    let channel = Channel::new(|_| Ok(()));
+    assert!(!work.keeps_open());
+    let busy = work.begin(&channel).unwrap();
+    assert!(work.keeps_open() && work.begin(&channel).is_err());
+    drop(busy);
+    assert!(!work.keeps_open() && work.begin(&channel).is_ok());
+}
+
+#[test]
+fn every_result_has_its_words() {
+    let bench = Bench::new("slova");
+    let change = Change {
+        place: help_place(),
+        original: State::Registry(None),
+        applied: State::Registry(Some(RegistryData::Dword(0))),
+    };
+    let failed = |restored| SetReport::Failed {
+        reason: "dôvod".to_owned(),
+        restored,
+    };
+    let why = || "dôvod".to_owned();
+    for (report, label, reason) in [
+        (SetReport::Changed(vec![change]), "Zmenené", None),
+        (SetReport::AlreadySet, "Už bolo nastavené", None),
+        (SetReport::NotApplicable(why()), "Netýka sa", Some("dôvod")),
+        (
+            SetReport::Unknown(why()),
+            "Nedá sa zistiť",
+            Some("dôvod; nič sa nezmenilo"),
+        ),
+        (
+            failed(true),
+            "Nepodarilo sa",
+            Some("dôvod; všetko je ako predtým"),
+        ),
+        (
+            failed(false),
+            "Nepodarilo sa",
+            Some("dôvod; pôvodný stav skús obnoviť cez „Vrátiť zmeny“"),
+        ),
+        (SetReport::Skipped(why()), "Vynechané", Some("dôvod")),
+    ] {
+        let changed = matches!(report, SetReport::Changed(_));
+        let result = SetResult {
+            setting: HELP.to_owned(),
+            report,
+            left_out: vec!["časť".to_owned()],
+        };
+        let row = set_finding(&result, bench.words());
+        assert_eq!((row.label, row.reason.as_deref()), (label, reason));
+        assert_eq!(row.changes.len(), usize::from(changed));
+        assert_eq!(row.left_out, ["časť"]);
+    }
+}

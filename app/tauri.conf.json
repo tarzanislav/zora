@@ -11,6 +11,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "ZORA – nastavenie PC",
         "width": 1180,
         "height": 720,

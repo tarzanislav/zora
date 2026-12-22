@@ -1,0 +1,489 @@
+//! Jeden beh z okna: nastavenie alebo vrátenie s priebehom, súhrnom a záznamom pre človeka.
+//!
+//! O tom, čo sa smie zmeniť, rozhoduje [`Session`]; tu sa jej výsledky iba menia na text.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::fs::{self, File, TryLockError};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use zora_core::catalog::{Restart, Scope, Setting};
+use zora_core::describe::{Words, takes_effect};
+use zora_core::system::System;
+use zora_helper::Session;
+use zora_helper::protocol::{Reply, SetReport, SetResult, UndoResult};
+
+use crate::log::{Hidden, Log, file_name};
+use crate::view::{Finding, Kind, count, set_finding, undo_findings};
+
+/// Čo beh potrebuje od počítača okrem [`Session`].
+pub struct Host<'a> {
+    /// Kde sa hľadajú slová pre človeka.
+    pub words: Words<'a>,
+    /// Priečinok ZORY v profile konta.
+    pub data: PathBuf,
+    /// Priečinok s programom.
+    pub beside: Option<PathBuf>,
+    /// Meno počítača; patrí iba do názvu súboru.
+    pub computer: String,
+    /// Čo sa do záznamu nesmie dostať.
+    pub hidden: Hidden,
+    /// Dnešný miestny čas.
+    pub now: [u16; 6],
+}
+
+/// Správa o priebehu pre okno.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Progress {
+    /// Windows sa práve pýta na povolenie.
+    Asking,
+    /// Začala sa voľba s týmto označením.
+    Started { id: String },
+    /// Voľba alebo jej časť je hotová.
+    Done {
+        row: Finding,
+        done: usize,
+        total: usize,
+    },
+    /// Okno sa pokúsil niekto zavrieť.
+    Stay,
+}
+
+/// Ako beh dopadol.
+#[derive(Debug, Default, Serialize)]
+pub struct Summary {
+    pub title: &'static str,
+    pub lines: Vec<String>,
+    pub rows: Vec<Finding>,
+    /// Či sa niečo prejaví až po reštarte počítača.
+    pub restart: bool,
+    /// Označenia volieb, ktoré má zmysel skúsiť znova.
+    pub retry: Vec<String>,
+    /// Čo sa stalo so záznamom, pre človeka.
+    pub log: Vec<String>,
+    /// Záznam, ktorý vie okno ukázať v Prieskumníkovi.
+    #[serde(skip)]
+    pub file: Option<PathBuf>,
+}
+
+/// Čo by sa vrátilo.
+#[derive(Debug, Serialize)]
+pub struct UndoPlan {
+    pub lines: Vec<String>,
+    pub rows: Vec<Finding>,
+    /// Názov tlačidla na potvrdenie; `None` znamená, že niet čo vrátiť.
+    pub confirm: Option<&'static str>,
+}
+
+/// Rozpracovaný beh.
+struct Run<'a> {
+    words: Words<'a>,
+    hidden: &'a Hidden,
+    log: Log,
+    send: &'a dyn Fn(Progress),
+    rows: Vec<Finding>,
+    undone: Vec<UndoResult>,
+    done: usize,
+    total: usize,
+    /// Kedy sa začal celý beh a kedy posledná voľba.
+    start: Instant,
+    began: Option<Instant>,
+}
+
+/// Nastaví voľby. Chybu vráti iba vtedy, keď sa beh vôbec nezačal.
+pub fn set(
+    session: Session<'_>,
+    settings: &[&Setting],
+    host: &Host<'_>,
+    send: &dyn Fn(Progress),
+) -> Result<Summary, String> {
+    let _lock = lock(&host.data)?;
+    let what = format!("nastavenie vybraných volieb ({})", settings.len());
+    let run = RefCell::new(Run::start(host, send, &what, settings.len()));
+    let mut session = ask_aloud(session, &run);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        session.set(settings, &mut |reply| run.borrow_mut().note(reply));
+    }));
+    drop(session);
+    let mut run = run.into_inner();
+    let mut problems = Vec::new();
+    if let Err(payload) = result {
+        problems.push(interrupted(&*payload));
+        for setting in settings {
+            if run.rows.iter().all(|row| row.id != setting.id) {
+                run.note(&Reply::Set(SetResult {
+                    setting: setting.id.clone(),
+                    report: SetReport::Failed {
+                        reason: "práca sa neočakávane prerušila".to_owned(),
+                        restored: false,
+                    },
+                    left_out: Vec::new(),
+                }));
+            }
+        }
+    }
+    Ok(run.finish(false, problems, host.beside.as_deref()))
+}
+
+/// Vráti posledný beh. Chybu vráti iba vtedy, keď sa vracanie vôbec nezačalo.
+pub fn undo(
+    session: Session<'_>,
+    host: &Host<'_>,
+    send: &dyn Fn(Progress),
+) -> Result<Summary, String> {
+    let _lock = lock(&host.data)?;
+    let planned = session.preview_undo(&session.last());
+    let what = "vrátenie posledného behu";
+    let run = RefCell::new(Run::start(host, send, what, planned.len()));
+    let mut session = ask_aloud(session, &run);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        session.undo(&mut |reply| run.borrow_mut().note(reply))
+    }));
+    drop(session);
+    let mut run = run.into_inner();
+    let problems = match result {
+        Ok(undone) => undone.problems,
+        Err(payload) => vec![interrupted(&*payload)],
+    };
+    run.rows = undo_findings(&run.undone, run.words, false);
+    for mut row in undo_findings(&planned, run.words, true) {
+        if run.rows.iter().all(|done| done.id != row.id) {
+            (row.kind, row.label) = (Kind::Skipped, "Nevrátené");
+            row.reason = problems.first().cloned();
+            row.notes.clear();
+            row.changes.clear();
+            run.write_row(&row);
+            run.done += 1;
+            run.rows.push(row);
+        }
+    }
+    Ok(run.finish(true, problems, host.beside.as_deref()))
+}
+
+/// Ukáže, čo by [`undo`] urobil. Iba číta. `local` prevedie čas behu na miestny.
+pub fn undo_plan(
+    session: &Session<'_>,
+    words: Words<'_>,
+    local: impl Fn(u64) -> Option<[u16; 6]>,
+) -> UndoPlan {
+    let last = session.last();
+    let rows = undo_findings(&session.preview_undo(&last), words, true);
+    let mut lines = Vec::new();
+    let mut confirm = None;
+    if rows.is_empty() {
+        lines.push("Niet čo vrátiť.".to_owned());
+    } else {
+        if let Some([year, month, day, hour, minute, _]) = last.time().and_then(local) {
+            lines.push(format!(
+                "Vracia sa posledný beh z {day}. {month}. {year} o {hour}:{minute:02}."
+            ));
+        }
+        let returned = |row: &&Finding| !matches!(row.kind, Kind::Kept | Kind::AlreadySet);
+        let returned: Vec<&str> = rows
+            .iter()
+            .filter(returned)
+            .map(|r| r.id.as_str())
+            .collect();
+        if returned.is_empty() {
+            confirm = Some("Uzavrieť beh");
+            lines.push(
+                "Vrátiť už netreba nič. Po uzavretí tohto behu ZORA nabudúce ponúkne skorší."
+                    .to_owned(),
+            );
+        } else {
+            confirm = Some("Vrátiť zmeny");
+            let catalog = words.catalog.iter();
+            let computer = catalog.filter(|setting| setting.scope == Scope::Computer);
+            let computer = computer
+                .filter(|s| returned.contains(&s.id.as_str()))
+                .count();
+            let few = (2..5).contains(&returned.len());
+            lines.push(format!(
+                "{} sa {}: {computer} v počítači, {} v konte.",
+                if few { "Vrátia" } else { "Vráti" },
+                count(returned.len(), ["voľba", "voľby", "volieb"]),
+                returned.len() - computer
+            ));
+        }
+        if last.needs_rights() {
+            lines.push("Windows sa pri tom opýta na povolenie.".to_owned());
+        }
+    }
+    let problems = last.problems.iter();
+    lines.extend(problems.map(|problem| format!("Časť sa vrátiť nedá: {problem}")));
+    UndoPlan {
+        lines,
+        rows,
+        confirm,
+    }
+}
+
+/// Dve okná toho istého konta sa nesmú prepletať: druhé dostane zrozumiteľné odmietnutie. Zámok
+/// zanikne aj s programom, ktorý spadol.
+fn lock(data: &Path) -> Result<File, String> {
+    let failed = |error| format!("Priečinok {} sa nedá použiť: {error}", data.display());
+    fs::create_dir_all(data).map_err(failed)?;
+    let mut options = File::options();
+    let file = options.write(true).create(true).truncate(false);
+    let file = file.open(data.join("praca.lock")).map_err(failed)?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => {
+            Err("Práve pracuje iné okno ZORY. Počkaj, kým skončí, a skús to znova.".to_owned())
+        }
+        Err(TryLockError::Error(error)) => Err(failed(error)),
+    }
+}
+
+/// Povie oknu, že sa Windows pýta na povolenie, a do záznamu, ako dlho sa naň čakalo.
+fn ask_aloud<'a>(mut session: Session<'a>, run: &'a RefCell<Run<'_>>) -> Session<'a> {
+    let mut start = std::mem::replace(&mut session.helper, Box::new(|| Err(String::new())));
+    session.helper = Box::new(move || {
+        (run.borrow().send)(Progress::Asking);
+        let asked = Instant::now();
+        let link = start();
+        let answer = if link.is_ok() { "áno" } else { "nie" };
+        let waited = seconds(asked.elapsed());
+        run.borrow_mut().write(&format!(
+            "Povolenie na zmenu počítača: {answer} (po {waited})"
+        ));
+        link
+    });
+    session
+}
+
+/// Prečo sa práca prerušila, z toho, čo po sebe nechal pád.
+fn interrupted(payload: &(dyn std::any::Any + Send)) -> String {
+    let known = payload.downcast_ref::<String>().map(String::as_str);
+    let known = known.or_else(|| payload.downcast_ref::<&str>().copied());
+    let reason = known.unwrap_or("neznámy dôvod");
+    format!("práca sa neočakávane prerušila ({reason})")
+}
+
+impl<'a> Run<'a> {
+    fn start(host: &'a Host<'_>, send: &'a dyn Fn(Progress), what: &str, total: usize) -> Self {
+        let [year, month, day, hour, minute, second] = host.now;
+        let mut run = Run {
+            words: host.words,
+            hidden: &host.hidden,
+            log: Log::start(&host.data, file_name(&host.computer, host.now)),
+            send,
+            rows: Vec::new(),
+            undone: Vec::new(),
+            done: 0,
+            total,
+            start: Instant::now(),
+            began: None,
+        };
+        run.log
+            .line(&format!("ZORA {}: {what}", env!("CARGO_PKG_VERSION")));
+        run.log.line(&format!(
+            "Začiatok: {day}. {month}. {year} {hour}:{minute:02}:{second:02}"
+        ));
+        run.write(&windows(host.words.system));
+        run.log.line("");
+        run
+    }
+
+    /// Zapíše text, v ktorom môže byť čokoľvek z počítača.
+    fn write(&mut self, text: &str) {
+        self.log.line(&self.hidden.clean(text));
+    }
+
+    fn note(&mut self, reply: &Reply) {
+        let row = match reply {
+            Reply::Started(id) => {
+                self.began = Some(Instant::now());
+                return (self.send)(Progress::Started { id: id.clone() });
+            }
+            Reply::Set(result) => {
+                let row = set_finding(result, self.words);
+                self.write_row(&row);
+                self.rows.push(row.clone());
+                row
+            }
+            Reply::Undone(result) => {
+                self.undone.push(result.clone());
+                let one = undo_findings(std::slice::from_ref(result), self.words, false);
+                one.iter().for_each(|row| self.write_row(row));
+                // Okno má v jednom riadku všetky doterajšie časti voľby.
+                let mut same = self.undone.clone();
+                same.retain(|other| other.setting == result.setting);
+                let Some(row) = undo_findings(&same, self.words, false).pop() else {
+                    return;
+                };
+                row
+            }
+            _ => return,
+        };
+        self.done += 1;
+        (self.send)(Progress::Done {
+            row,
+            done: self.done,
+            total: self.total,
+        });
+    }
+
+    fn write_row(&mut self, row: &Finding) {
+        let (number, total) = (self.done + 1, self.total);
+        let name = self.name(&row.id);
+        // Názov je z katalógu, nie z počítača.
+        self.log
+            .line(&format!("{number}/{total} {name} [{}]", row.id));
+        let took = self.began.take().map(|began| seconds(began.elapsed()));
+        let took = took.map_or_else(String::new, |took| format!(" ({took})"));
+        let reason = row.reason.as_ref();
+        let reason = reason.map_or_else(String::new, |reason| format!(": {reason}"));
+        self.write(&format!("    {}{took}{reason}", row.label));
+        for change in &row.changes {
+            self.write(&format!(
+                "    {}: {} → {}",
+                change.name, change.from, change.to
+            ));
+        }
+        for text in &row.left_out {
+            self.write(&format!("    časť sa vynechala: {text}"));
+        }
+        for note in &row.notes {
+            self.write(&format!("    {note}"));
+        }
+    }
+
+    fn name(&self, id: &str) -> String {
+        let mut catalog = self.words.catalog.iter();
+        let setting = catalog.find(|setting| setting.id == id);
+        setting.map_or_else(|| "neznáma voľba".to_owned(), |s| s.name.clone())
+    }
+
+    fn finish(mut self, undo: bool, problems: Vec<String>, beside: Option<&Path>) -> Summary {
+        let mut summary = summarize(self.rows, undo, self.words.catalog);
+        for problem in problems {
+            summary.title = match summary.title {
+                NOTHING_UNDONE | FAILED => FAILED,
+                _ => PARTLY,
+            };
+            summary
+                .lines
+                .push(format!("Pozor: {}.", problem.trim_end_matches('.')));
+        }
+        self.log.line("");
+        self.log.line(summary.title);
+        for line in &summary.lines {
+            self.log.line(&self.hidden.clean(line));
+        }
+        let took = seconds(self.start.elapsed());
+        self.log.line(&format!("Trvalo to {took}. Koniec záznamu."));
+        let saved = self.log.finish(beside);
+        for (index, path) in saved.files.iter().enumerate() {
+            let what = if index == 0 { "Záznam" } else { "Kópia" };
+            summary.log.push(format!("{what}: {}", path.display()));
+        }
+        for problem in saved.problems {
+            summary.log.push(format!("Záznam sa neuložil {problem}"));
+        }
+        summary.file = saved.files.into_iter().next();
+        summary
+    }
+}
+
+const DONE: &str = "Hotovo";
+const PARTLY: &str = "Hotovo iba čiastočne";
+const FAILED: &str = "Nepodarilo sa";
+const NOTHING_SET: &str = "Netrebalo zmeniť nič";
+const NOTHING_UNDONE: &str = "Nevrátilo sa nič";
+
+/// Zoradí výsledky tak, aby to, čo si žiada pozornosť, bolo prvé, a povie ich spolu slovami.
+fn summarize(mut rows: Vec<Finding>, undo: bool, catalog: &[Setting]) -> Summary {
+    let amount = |kind| rows.iter().filter(|row| row.kind == kind).count();
+    let changed = amount(Kind::Changed);
+    let missed = amount(Kind::Failed) + amount(Kind::Skipped) + amount(Kind::Unknown);
+    let title = match (changed, missed) {
+        (0, 0) if undo => NOTHING_UNDONE,
+        (0, 0) => NOTHING_SET,
+        (_, 0) => DONE,
+        (0, _) => FAILED,
+        _ => PARTLY,
+    };
+    let already = if undo {
+        "pôvodný stav už platil"
+    } else {
+        "už bolo nastavené"
+    };
+    let parts = [
+        (if undo { "vrátené" } else { "zmenené" }, changed),
+        (already, amount(Kind::AlreadySet)),
+        ("medzitým zmenené inak, ostáva tak", amount(Kind::Kept)),
+        ("vynechané", amount(Kind::Skipped)),
+        ("nepodarilo sa", amount(Kind::Failed)),
+        ("nedá sa zistiť", amount(Kind::Unknown)),
+        ("netýka sa tohto počítača", amount(Kind::NotApplicable)),
+    ];
+    let parts = parts.iter().filter(|(_, amount)| *amount > 0);
+    let parts: Vec<_> = parts.map(|(text, n)| format!("{text}: {n}")).collect();
+    let mut lines = Vec::new();
+    if !parts.is_empty() {
+        lines.push(format!("Počet volieb – {}.", parts.join(", ")));
+    }
+
+    let mut later: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut restart = false;
+    for row in rows.iter().filter(|row| row.kind == Kind::Changed) {
+        let Some(setting) = catalog.iter().find(|setting| setting.id == row.id) else {
+            continue;
+        };
+        if let Some(when) = takes_effect(setting.restart) {
+            later.entry(when).or_default().push(&setting.name);
+            restart |= setting.restart == Restart::Computer;
+        }
+    }
+    for (when, names) in later {
+        lines.push(format!("Až {when} sa prejaví: {}.", names.join(", ")));
+    }
+    if restart {
+        lines.push("Keď budeš mať uloženú prácu, reštartuj počítač. ZORA to neurobí.".to_owned());
+    }
+
+    let retry =
+        |row: &&Finding| !undo && matches!(row.kind, Kind::Failed | Kind::Skipped | Kind::Unknown);
+    let retry = rows
+        .iter()
+        .filter(retry)
+        .map(|row| row.id.clone())
+        .collect();
+    rows.sort_by_key(|row| match row.kind {
+        Kind::Failed => 0,
+        Kind::Skipped | Kind::Unknown => 1,
+        Kind::Kept => 2,
+        Kind::Changed | Kind::Change => 3,
+        Kind::AlreadySet => 4,
+        Kind::NotApplicable => 5,
+    });
+    Summary {
+        title,
+        lines,
+        rows,
+        restart,
+        retry,
+        ..Summary::default()
+    }
+}
+
+fn windows(system: &dyn System) -> String {
+    match system.windows() {
+        Ok(windows) => {
+            let edition = windows.edition.map(|edition| edition.to_string());
+            let edition = edition.as_deref().unwrap_or("neznámej edície");
+            let version = if windows.build >= 22000 { "11 " } else { "" };
+            format!("Windows {version}{edition}, zostava {}", windows.build)
+        }
+        Err(error) => format!("Verzia Windows je neznáma: {error}"),
+    }
+}
+
+fn seconds(time: Duration) -> String {
+    format!("{:.1} s", time.as_secs_f64()).replace('.', ",")
+}

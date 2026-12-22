@@ -6,7 +6,7 @@
 
 `Zora.exe` je jeden súbor, ktorý sa vie spustiť dvakrát:
 
-- **Okno** beží s právami prihláseného konta. Zisťuje stav, ukazuje a mení iba nastavenia konta.
+- **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta a píše záznam pre človeka.
 - **Skrytá časť** je ten istý súbor spustený cez UAC so skrytým parametrom. Nemá okno, vykoná jednu žiadosť, zmení iba nastavenia počítača a skončí. Spúšťa sa iba vtedy, keď naozaj je čo meniť.
 
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý.
@@ -36,7 +36,32 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb, skrytá časť vra
 | Počká, kým niekto zvolí „Spustiť ako správca“ | `Zora.exe` vtedy okno neotvorí a systémovým okienkom vysvetlí, že stačí dvojklik. WebView2 by si totiž dal nastavením konta určiť, odkiaľ načíta prehliadač. Voľby konta sa so zvýšenými právami nemenia nikdy, konto si v registri a priečinkoch môže nastražiť odkaz. |
 | Nechá druhú stranu čakať | Každé čakanie má časový limit. Keď okno zmizne, skrytá časť nezačne ďalšiu voľbu a skončí. |
 
-Okno má iba dva príkazy: vypýtať si zoznam volieb a zistiť ich stav. Oba len čítajú; označenia volieb z okna sa hľadajú v katalógu a neznáme alebo opakované sa odmietnu. Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text.
+## Čo smie stránka okna
+
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto šesť príkazov, iné povolenie nemá:
+
+| Príkaz | Čo prijme | Čo urobí |
+|---|---|---|
+| `overview` | nič | vráti zoznam volieb |
+| `inspect` | označenia volieb | zistí ich stav, iba číta |
+| `apply` | označenia volieb | nastaví ich |
+| `last` | nič | ukáže, čo by sa vrátilo, iba číta |
+| `undo` | nič | vráti posledný beh; ktorý to je, určuje záznam na počítači |
+| `show_log` | nič | požiada Prieskumníka, aby ukázal posledný záznam; súbor sa neotvorí |
+
+- Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Cestu, adresu, príkaz ani hodnotu stránka poslať nevie.
+- `apply` a `undo` posielajú priebeh kanálom, ktorý si stránka vytvorí pri volaní. Všeobecné udalosti Tauri povolené nie sú.
+- Naraz beží jedna práca a okno sa počas nej nezavrie. Druhé okno toho istého konta zastaví zámok `praca.lock`; zanikne aj s programom, ktorý spadol.
+- Potvrdenie: zameranie na tlačidle, ktoré mení, nikdy nie je. Prvých 0,7 sekundy a pri dvojkliku neplatí a podržaný Enter sa nepočíta.
+- Otázka UAC patrí oknu ZORY, takže neostane schovaná za ním.
+
+## Čo po ZORE ostane
+
+- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinok `logy`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno.
+- `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč.
+- Priečinok `logy` vedľa programu, ak sa tam dá zapisovať. Nič iné tam ZORA nedáva.
+
+Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta a počítača, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
 
 Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
@@ -50,4 +75,5 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 ## Ako sa to skúša
 
 - Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka.
-- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno počítač nemení, kontroluje `app/tests/okno.ps1`.
+- V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
+- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`.

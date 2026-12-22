@@ -1,21 +1,26 @@
 //! Čo okno ukáže. Všetky údaje a texty vznikajú tu, okno ich iba kreslí.
 //!
-//! Počítač sa tu iba číta: [`inspect`] ho dostane tak, že doň zapísať nemôže.
+//! Počítač sa tu iba číta: [`inspect`] ho dostane tak, že doň zapísať nemôže. Prácu robí `run`.
 
 use std::collections::HashSet;
 
 use serde::Serialize;
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::describe::{Difference, Words, takes_effect, technical};
-use zora_core::plan::{PlanItem, Status, plan};
+use zora_core::plan::{PlanItem, Status, current, plan};
+use zora_core::record::Change;
 use zora_core::system::System;
 use zora_helper::access::FolderAccess;
+use zora_helper::protocol::{SetReport, SetResult, UndoReport, UndoResult};
 
 /// Všetko, čo okno potrebuje hneď po otvorení, ešte bez stavu počítača.
 #[derive(Debug, Clone, Serialize)]
 pub struct Overview {
     version: &'static str,
-    warning: Option<String>,
+    /// Na čo upozorniť hneď po otvorení.
+    warnings: Vec<String>,
+    /// Prečo ZORA voľby konta nezmení.
+    account_problem: Option<&'static str>,
     groups: Vec<GroupView>,
 }
 
@@ -45,36 +50,46 @@ struct SettingView {
     takes_effect: Option<&'static str>,
 }
 
-/// Skutočný stav jednej voľby.
-#[derive(Debug, Serialize)]
+/// Skutočný stav jednej voľby, alebo ako dopadla.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
-    id: String,
-    kind: Kind,
+    pub id: String,
+    pub kind: Kind,
     /// Stav slovom.
-    label: &'static str,
-    /// Prečo sa voľba netýka počítača alebo sa jej stav nedá zistiť.
-    reason: Option<String>,
-    /// Čo by sa zmenilo, každá časť zvlášť.
-    changes: Vec<ChangeView>,
+    pub label: &'static str,
+    /// Prečo sa voľba netýka počítača, nedá sa zistiť alebo sa nepodarila.
+    pub reason: Option<String>,
+    /// Čo by sa zmenilo alebo čo sa zmenilo, každá časť zvlášť.
+    pub changes: Vec<ChangeView>,
+    /// Dnešné hodnoty voľby, ktorá už je nastavená.
+    pub values: Vec<(String, String)>,
     /// Prečo sa niektoré časti vynechajú.
-    left_out: Vec<String>,
+    pub left_out: Vec<String>,
+    /// Čo ešte treba o výsledku vedieť.
+    pub notes: Vec<String>,
 }
 
 /// Druh stavu. Podľa neho okno vyberie farbu a či sa voľba dá zaškrtnúť.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Kind {
+pub enum Kind {
     Change,
     AlreadySet,
     NotApplicable,
     Unknown,
+    /// Zmenené alebo vrátené.
+    Changed,
+    /// Vrátiť sa nemá, lebo to medzitým zmenil niekto iný.
+    Kept,
+    Failed,
+    Skipped,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
-struct ChangeView {
-    name: String,
-    from: String,
-    to: String,
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangeView {
+    pub name: String,
+    pub from: String,
+    pub to: String,
 }
 
 impl From<Difference> for ChangeView {
@@ -83,8 +98,13 @@ impl From<Difference> for ChangeView {
     }
 }
 
-/// Pripraví zoznam volieb. `access` hovorí, kto môže meniť súbory v priečinku programu.
-pub fn overview(catalog: &Catalog, access: &FolderAccess) -> Overview {
+/// Pripraví zoznam volieb. `access` hovorí, kto môže meniť súbory v priečinku programu,
+/// `account_problem`, prečo ZORA voľby konta nezmení.
+pub fn overview(
+    catalog: &Catalog,
+    access: &FolderAccess,
+    account_problem: Option<&'static str>,
+) -> Overview {
     let groups = catalog.groups.iter().map(|group| GroupView {
         name: group.name.clone(),
         settings: catalog
@@ -96,7 +116,12 @@ pub fn overview(catalog: &Catalog, access: &FolderAccess) -> Overview {
     });
     Overview {
         version: env!("CARGO_PKG_VERSION"),
-        warning: warning(access),
+        warnings: account_problem
+            .map(|problem| format!("Voľby konta sa nezmenia: {problem}"))
+            .into_iter()
+            .chain(warning(access))
+            .collect(),
+        account_problem,
         groups: groups.collect(),
     }
 }
@@ -161,7 +186,8 @@ pub fn inspect(
     Ok(items.map(|item| finding(item, words)).collect())
 }
 
-fn chosen<'a>(catalog: &'a Catalog, ids: &[String]) -> Option<Vec<&'a Setting>> {
+/// Nájde voľby podľa označení z okna. Neznáme alebo opakované označenie znamená `None`.
+pub fn chosen<'a>(catalog: &'a Catalog, ids: &[String]) -> Option<Vec<&'a Setting>> {
     // Každá voľba raz, viac ich teda byť nemôže. Dlhší zoznam sa ani neprezerá.
     if ids.len() > catalog.settings.len() {
         return None;
@@ -185,18 +211,146 @@ fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
         }
         Status::Unknown(reason) => (Kind::Unknown, "Nedá sa zistiť", Some(reason), Vec::new()),
     };
+    let values = if kind == Kind::AlreadySet {
+        let now = current(words.system, item.setting);
+        let values = now.iter().flat_map(|(place, now)| words.values(place, now));
+        values.collect()
+    } else {
+        Vec::new()
+    };
     Finding {
         id: item.setting.id.clone(),
         kind,
         label,
         reason,
-        changes: changes
-            .iter()
-            .flat_map(|c| words.differences(&c.place, &c.original, &c.applied))
-            .map(ChangeView::from)
-            .collect(),
+        changes: views(&changes, words),
+        values,
         left_out: item.left_out,
+        notes: Vec::new(),
     }
+}
+
+fn views(changes: &[Change], words: Words<'_>) -> Vec<ChangeView> {
+    let parts = changes
+        .iter()
+        .flat_map(|c| words.differences(&c.place, &c.original, &c.applied));
+    parts.map(ChangeView::from).collect()
+}
+
+/// Ako dopadlo nastavenie jednej voľby.
+pub fn set_finding(result: &SetResult, words: Words<'_>) -> Finding {
+    let mut changes = Vec::new();
+    let (kind, label, reason) = match &result.report {
+        SetReport::Changed(changed) => {
+            changes = views(changed, words);
+            (Kind::Changed, "Zmenené", None)
+        }
+        SetReport::AlreadySet => (Kind::AlreadySet, "Už bolo nastavené", None),
+        SetReport::NotApplicable(why) => (Kind::NotApplicable, "Netýka sa", Some(why.clone())),
+        SetReport::Unknown(why) => (
+            Kind::Unknown,
+            "Nedá sa zistiť",
+            Some(format!("{why}; nič sa nezmenilo")),
+        ),
+        SetReport::Failed { reason, restored } => {
+            let after = if *restored {
+                "všetko je ako predtým"
+            } else {
+                "pôvodný stav skús obnoviť cez „Vrátiť zmeny“"
+            };
+            let reason = format!("{reason}; {after}");
+            (Kind::Failed, "Nepodarilo sa", Some(reason))
+        }
+        SetReport::Skipped(why) => (Kind::Skipped, "Vynechané", Some(why.clone())),
+    };
+    Finding {
+        id: result.setting.clone(),
+        kind,
+        label,
+        reason,
+        changes,
+        values: Vec::new(),
+        left_out: result.left_out.clone(),
+        notes: Vec::new(),
+    }
+}
+
+/// Ako dopadlo vrátenie, alebo keď je `planned`, ako by dopadlo. Miesta jednej voľby sú spolu.
+pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) -> Vec<Finding> {
+    let mut findings: Vec<Finding> = Vec::new();
+    for result in results {
+        let change = &result.change;
+        let back = words.differences(&change.place, &change.applied, &change.original);
+        let names: Vec<&str> = back.iter().map(|part| part.name.as_str()).collect();
+        let names = names.join(", ");
+        let mut changes = Vec::new();
+        let mut notes = Vec::new();
+        let (kind, label) = match &result.report {
+            UndoReport::Restored => {
+                changes = back.into_iter().map(ChangeView::from).collect();
+                if planned {
+                    (Kind::Change, "Vráti sa")
+                } else {
+                    (Kind::Changed, "Vrátené")
+                }
+            }
+            UndoReport::AlreadyOriginal => {
+                notes.push(format!("{names}: pôvodný stav už platí"));
+                (Kind::AlreadySet, "Netreba vrátiť")
+            }
+            UndoReport::ChangedByOther(now) => {
+                let parts = words.differences(&change.place, &change.applied, now);
+                notes.extend(parts.iter().map(|part| {
+                    let (name, to) = (&part.name, &part.to);
+                    format!("{name}: medzitým to niekto zmenil na „{to}“, ZORA to nechá tak")
+                }));
+                (Kind::Kept, "Ostáva tak")
+            }
+            UndoReport::Rejected(reason) | UndoReport::Failed(reason) => {
+                notes.push(format!("{names}: {reason}"));
+                (
+                    Kind::Failed,
+                    if planned { "Neisté" } else { "Nepodarilo sa" },
+                )
+            }
+        };
+        // O voľbe rozhodne jej najhoršia časť, inak tá, ktorá sa vracia.
+        let weight = |kind| match kind {
+            Kind::Failed => 3,
+            Kind::Change | Kind::Changed => 2,
+            Kind::Kept => 1,
+            _ => 0,
+        };
+        if let Some(same) = findings.iter_mut().find(|f| f.id == result.setting) {
+            same.changes.append(&mut changes);
+            same.notes.append(&mut notes);
+            if weight(kind) > weight(same.kind) {
+                (same.kind, same.label) = (kind, label);
+            }
+        } else {
+            findings.push(Finding {
+                id: result.setting.clone(),
+                kind,
+                label,
+                reason: None,
+                changes,
+                values: Vec::new(),
+                left_out: Vec::new(),
+                notes,
+            });
+        }
+    }
+    findings
+}
+
+/// Počet so slovom v správnom tvare: pre jednu, dve až štyri a ostatné.
+pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
+    let word = match n {
+        1 => one,
+        2..=4 => few,
+        _ => many,
+    };
+    format!("{n} {word}")
 }
 
 #[cfg(test)]
@@ -259,7 +413,7 @@ mod tests {
     #[test]
     fn every_setting_is_shown_once_in_its_group() {
         let catalog = embedded().unwrap();
-        let view = overview(&catalog, &FolderAccess::ThisAccount);
+        let view = overview(&catalog, &FolderAccess::ThisAccount, None);
         let shown = view.groups.iter().map(|group| group.settings.len());
         assert_eq!(shown.sum::<usize>(), catalog.settings.len());
         assert_eq!(view.groups[0].name, "Počítač");
@@ -271,7 +425,7 @@ mod tests {
     fn default_choice_comes_from_the_catalog() {
         let mut catalog = embedded().unwrap();
         catalog.settings[0].recommended = false;
-        let view = overview(&catalog, &FolderAccess::ThisAccount);
+        let view = overview(&catalog, &FolderAccess::ThisAccount, None);
         let settings = view.groups.iter().flat_map(|group| &group.settings);
         let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
         assert_eq!(left, [&catalog.settings[0].id]);
@@ -309,6 +463,19 @@ mod tests {
     }
 
     #[test]
+    fn account_that_will_not_be_changed_is_pointed_out() {
+        let catalog = embedded().unwrap();
+        let ordinary = overview(&catalog, &FolderAccess::ThisAccount, None);
+        assert!(ordinary.warnings.is_empty() && ordinary.account_problem.is_none());
+        let view = overview(&catalog, &FolderAccess::Others, Some("Iné konto."));
+        assert_eq!(view.warnings[0], "Voľby konta sa nezmenia: Iné konto.");
+        assert_eq!(
+            (view.warnings.len(), view.account_problem),
+            (2, Some("Iné konto."))
+        );
+    }
+
+    #[test]
     fn state_is_told_with_details_or_a_reason() {
         let ids = [EXTENSIONS, ZONE, POWER, REMOTE_REGISTRY];
         let found = look(Edition::Pro, &ids).unwrap();
@@ -340,6 +507,11 @@ mod tests {
         );
         assert!(found[2].reason.as_ref().unwrap().contains("napájania"));
         assert!(found[3].reason.is_none() && found[3].changes.is_empty());
+        let service = "služba Vzdialený register";
+        let values = [("spúšťanie", "zakázané"), ("beh", "zastavená")];
+        let values = values.map(|(part, value)| (format!("{service}, {part}"), value.to_owned()));
+        assert_eq!(found[3].values, values);
+        assert!(found[1].values.is_empty());
 
         let help = look(Edition::Pro, &["pocitac.pomoc-na-dialku"]).unwrap();
         let change = &help[0].changes[0];

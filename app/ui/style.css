@@ -9,6 +9,7 @@
   --picked: light-dark(#ffe9d6, #3b2c5e);
   --accent: light-dark(#c23b2b, #ffb35c);
   --focus: light-dark(#6a4fd0, #ffd9a8);
+  --on-accent: light-dark(#ffffff, #2a1605);
   --good: light-dark(#1d7048, #7fdca8);
   --bad: light-dark(#b0281c, #ff9d8f);
   --edge: 28px;
@@ -155,8 +156,14 @@ h1 {
   font-size: 15px;
 }
 
-.warning p {
+#warning-text {
   flex: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #sun {
+    transition: transform 0.4s ease-out;
+  }
 }
 
 /* ---- výber ---- */
@@ -293,11 +300,14 @@ main {
   color: var(--ink);
 }
 
-.state.already-set {
+.state.already-set,
+.state.changed {
   color: var(--good);
 }
 
-.state.unknown {
+.state.unknown,
+.state.failed,
+.state.skipped {
   color: var(--bad);
 }
 
@@ -404,15 +414,50 @@ th {
   font-weight: 600;
 }
 
-/* ---- Iba ukáž ---- */
+/* ---- hárok ---- */
 
-#preview {
+#sheet {
   height: 100%;
 }
 
-#preview p {
-  padding-bottom: 8px;
+#sheet p {
+  padding-bottom: 4px;
   color: var(--muted);
+  user-select: text;
+}
+
+#sheet p.note {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+#sheet p:empty {
+  display: none;
+}
+
+#sheet #step {
+  color: inherit;
+  font-weight: 600;
+}
+
+progress {
+  flex: none;
+  width: 100%;
+  height: 10px;
+  margin: 8px 0;
+  border: 0;
+  border-radius: 5px;
+  appearance: none;
+  overflow: hidden;
+  background: var(--line);
+}
+
+::-webkit-progress-bar {
+  background: var(--line);
+}
+
+::-webkit-progress-value {
+  background: var(--accent);
 }
 
 .table {
@@ -438,6 +483,7 @@ th {
 }
 
 .table tbody {
+  scroll-margin-top: 48px; /* prilepená hlavička ho nezakryje */
   border-bottom: 1px solid var(--line);
 }
 
@@ -500,6 +546,23 @@ footer {
 
 .button:hover {
   background: var(--card);
+}
+
+.main {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.main:hover {
+  background: var(--accent);
+  filter: brightness(1.08);
+}
+
+.main[aria-disabled] {
+  background: none;
+  filter: none;
 }
 
 .button[aria-disabled] {
@@ -574,7 +637,8 @@ footer {
     border: 2px solid Highlight;
   }
 
-  .card {
+  .card,
+  progress {
     border: 1px solid;
   }
 }

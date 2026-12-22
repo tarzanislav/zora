@@ -27,7 +27,7 @@
     </header>
 
     <div id="warning" class="warning" hidden>
-      <p id="warning-text"></p>
+      <div id="warning-text"></div>
       <button type="button" id="warning-close" class="quiet">Skryť upozornenie</button>
     </div>
 
@@ -43,17 +43,20 @@
         </section>
         <section id="about" class="card" aria-labelledby="about-name" tabindex="0"></section>
       </div>
-      <section id="preview" class="card" aria-labelledby="preview-name" hidden>
-        <h2 id="preview-name" tabindex="-1">Čo by sa zmenilo</h2>
-        <p id="preview-summary"></p>
-        <div class="table" role="region" aria-labelledby="preview-name" tabindex="0">
+      <section id="sheet" class="card" aria-labelledby="sheet-name" hidden>
+        <h2 id="sheet-name" tabindex="-1"></h2>
+        <progress id="progress" aria-labelledby="sheet-name" hidden></progress>
+        <p id="step"></p>
+        <p id="sheet-alert" class="note" role="alert"></p>
+        <div class="table" role="region" aria-labelledby="sheet-name" tabindex="0">
+          <div id="sheet-lines"></div>
           <table>
             <thead>
               <tr>
                 <th scope="col">Voľba</th>
                 <th scope="col">Čo sa mení</th>
-                <th scope="col">Teraz</th>
-                <th scope="col">Po zmene</th>
+                <th scope="col" id="column-from"></th>
+                <th scope="col" id="column-to"></th>
                 <th scope="col">Stav</th>
               </tr>
             </thead>
@@ -65,11 +68,15 @@
     <footer>
       <div class="summary">
         <p role="status"><strong id="count"></strong> <span id="note"></span></p>
-        <p>Táto verzia iba ukazuje, na počítači nič nemení.</p>
       </div>
       <button type="button" id="again" class="quiet">Zistiť znova</button>
+      <button type="button" id="undo" class="quiet">Vrátiť zmeny</button>
+      <button type="button" id="show-log" class="quiet">Otvoriť priečinok so záznamom</button>
       <button type="button" id="show" class="button">Iba ukáž</button>
-      <button type="button" id="back" class="button" hidden>Späť na výber</button>
+      <button type="button" id="back" class="button">Späť na výber</button>
+      <button type="button" id="retry" class="button">Skúsiť znova</button>
+      <button type="button" id="run" class="button main">Spustiť vybrané</button>
+      <button type="button" id="confirm" class="button main"></button>
     </footer>
   </body>
 </html>

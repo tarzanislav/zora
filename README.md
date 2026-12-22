@@ -2,7 +2,14 @@
 
 Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chceš zmeniť, ZORA to nastaví a overí.
 
-> **Vo vývoji, zatiaľ nepoužívať.** ZORA dnes ukáže voľby, zistí ich stav na tomto počítači a vypíše, čo by zmenila. Na počítači nič nemení a žiadna verzia ešte nevyšla.
+> **Vo vývoji, iba na skúšanie.** ZORA už voľby naozaj nastaví, overí a vie ich vrátiť. Skúšaj ju zatiaľ len na testovacom počítači. Žiadna verzia ešte nevyšla.
+
+## Ako sa používa
+
+1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
+2. Vyber voľby. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
+3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
+4. V súhrne je, ako každá voľba dopadla a kde je záznam. „Vrátiť zmeny“ vráti posledný beh.
 
 ## Čo má vedieť
 

@@ -3,5 +3,12 @@
   "identifier": "main",
   "description": "Okno smie volať iba vlastné príkazy ZORY: žiadne súbory, príkazový riadok ani sieť.",
   "windows": ["main"],
-  "permissions": ["allow-overview", "allow-inspect"]
+  "permissions": [
+    "allow-overview",
+    "allow-inspect",
+    "allow-apply",
+    "allow-last",
+    "allow-undo",
+    "allow-show-log"
+  ]
 }

@@ -1,9 +1,10 @@
 "use strict";
 
-// Okno iba kreslí. Voľby, ich stav aj texty pripraví program (app/src/view.rs) a okno si ich pýta
-// dvoma príkazmi: overview (zoznam volieb) a inspect (skutočný stav). Iný príkaz mu nie je povolený.
+// Okno iba kreslí a pýta sa človeka. Voľby, ich stav, výsledky aj texty pripraví program
+// (app/src/view.rs a run.rs). Volať vie iba príkazy z app/capabilities/main.json a programu posiela
+// jedine označenia volieb z katalógu.
 
-const invoke = window.__TAURI__.core.invoke;
+const { invoke, Channel } = window.__TAURI__.core;
 const byId = (id) => document.getElementById(id);
 
 /** Označenie voľby → jej údaje, riadok v zozname, zistený stav a či je zaškrtnutá. */
@@ -11,8 +12,15 @@ const settings = new Map();
 const groups = [];
 let group;
 let picked;
-/** Označenia volieb v náhľade; prázdny zoznam znamená, že vidno výber. */
+/** Čo okno ukazuje: choice, preview, confirm, confirm-undo, work alebo summary. */
+let mode = "choice";
+/** Označenia volieb v náhľade alebo v potvrdení. */
 let previewed = [];
+/** Voľby, ktoré má zmysel skúsiť po skončení znova. */
+let retry = [];
+/** Kedy sa potvrdenie ukázalo. */
+let asked = 0;
+let accountProblem;
 let busy = false;
 let problem = "";
 
@@ -103,6 +111,13 @@ function drawAbout() {
 
   const now = element("div", "now", element("h3", "", "Stav"));
   now.append(element("p", `state ${finding?.kind ?? ""}`, finding ? sentence(finding) : waiting()));
+  if (finding?.values.length) {
+    const values = finding.values.map(([name, value]) => ({ name, from: value, to: value }));
+    const rows = together(values).map(({ names, from }) =>
+      element("tr", "", element("th", "", names.join(", ")), element("td", "", from)),
+    );
+    now.append(element("table", "", element("tbody", "", ...rows)));
+  }
   if (finding?.changes.length) {
     const head = element("tr", "", element("th", "", "Teraz"), element("th", "", "Po zmene"));
     const rows = together(finding.changes).flatMap(({ names, from, to }) => {
@@ -150,27 +165,55 @@ function together(changes) {
 }
 
 const waiting = () => (busy ? "Zisťuje sa…" : "Nezistené");
-const sentence = ({ label, reason }) => (reason ? `${label}: ${reason}.` : `${label}.`);
-const leftOut = (finding) => (finding?.left_out ?? []).map((why) => `Časť sa vynechá: ${why}.`);
+const ended = (text) => (text.endsWith(".") ? text : `${text}.`);
+const sentence = ({ label, reason }) => ended(reason ? `${label}: ${reason}` : label);
+const leftOut = (finding) => (finding?.left_out ?? []).map((why) => ended(`Časť sa vynechá: ${why}`));
 
-// ---- Iba ukáž ----
+// ---- hárok: náhľad, potvrdenie, priebeh a súhrn ----
 
-function drawPreview() {
-  const shown = previewed.map((id) => settings.get(id));
-  const changed = shown.filter(({ finding }) => finding.kind === "change");
-  const same = shown.filter((setting) => !changed.includes(setting));
-  const computer = changed.filter(({ view }) => view.computer).length;
-  const total = count(changed.length, "voľbu", "voľby", "volieb");
-  byId("preview-summary").textContent = changed.length
-    ? `Zmeniť treba ${total}: ${computer} v počítači, ${changed.length - computer} v konte. ` +
-      "Toto je iba náhľad, nič sa nemení."
-    : "Pri tomto výbere netreba nič zmeniť.";
-  const table = document.querySelector("#preview table");
-  table.replaceChildren(table.tHead, ...[...changed, ...same].map(previewRows));
+/** V ktorom stave okna vidno ktoré tlačidlo. */
+const buttons = {
+  again: ["choice"],
+  undo: ["choice", "summary"],
+  "show-log": ["summary"],
+  show: ["choice"],
+  back: ["preview", "confirm", "confirm-undo", "summary"],
+  retry: ["summary"],
+  run: ["choice", "preview"],
+  confirm: ["confirm", "confirm-undo"],
+};
+
+function setMode(next) {
+  const before = mode;
+  mode = next;
+  const choice = mode === "choice";
+  byId("choice").hidden = !choice;
+  byId("sheet").hidden = choice;
+  for (const [id, modes] of Object.entries(buttons)) byId(id).hidden = !modes.includes(mode);
+  byId("progress").hidden = mode !== "work";
+  byId("sheet-alert").textContent = "";
+  refresh();
+  if (!choice) byId("sheet-name").focus();
+  else if (before !== mode) byId("show").focus();
 }
 
+function drawSheet(title, lines, [from, to], rows) {
+  byId("sheet-name").textContent = title;
+  byId("sheet-lines").replaceChildren(...lines.map((line) => element("p", "", line)));
+  byId("column-from").textContent = from;
+  byId("column-to").textContent = to;
+  const table = document.querySelector("#sheet table");
+  table.replaceChildren(table.tHead, ...rows.map(sheetRow));
+  table.hidden = !rows.length;
+  table.parentElement.scrollTop = 0;
+}
+
+/** Voľba zo záznamu staršej ZORY už v katalógu byť nemusí. */
+const viewOf = (id) => settings.get(id)?.view ?? { id, name: id };
+
 /** Každá zmenená časť má vlastný riadok, názov a stav voľby sú pri nich iba raz. */
-function previewRows({ view, finding }) {
+function sheetRow(finding) {
+  const view = viewOf(finding.id);
   const across = (text) => {
     const cell = element("td", "from", text);
     cell.colSpan = 3;
@@ -181,32 +224,163 @@ function previewRows({ view, finding }) {
     element("td", "from", from),
     element("td", "", to),
   ]);
-  if (!cells.length) cells.push(across(finding.reason ?? "netreba nič meniť"));
-  cells.push(...leftOut(finding).map(across));
+  if (finding.reason) cells.push(across(ended(finding.reason)));
+  cells.push(...[...leftOut(finding), ...finding.notes.map(ended)].map(across));
+  if (!cells.length) cells.push(across(finding.kind === "already-set" ? "netreba nič meniť" : ""));
 
   const name = element("th", "", view.name);
   name.scope = "rowgroup";
   const state = element("td", "", element("span", `state ${finding.kind}`, finding.label));
-  state.append(element("small", "", view.computer ? "v počítači" : "v konte"));
-  if (finding.kind === "change" && view.takes_effect) {
+  if (settings.has(view.id)) {
+    state.append(element("small", "", view.computer ? "v počítači" : "v konte"));
+  }
+  if (["change", "changed"].includes(finding.kind) && view.takes_effect) {
     state.append(element("small", "", `prejaví sa ${view.takes_effect}`));
   }
   name.rowSpan = state.rowSpan = cells.length;
   cells[0].unshift(name);
   cells[0].push(state);
-  return element("tbody", "", ...cells.map((row) => element("tr", "", ...row)));
+  const row = element("tbody", "", ...cells.map((line) => element("tr", "", ...line)));
+  row.dataset.id = view.id;
+  return row;
 }
 
-function openPreview(ids) {
+const NOW = ["Teraz", "Po zmene"];
+const BEFORE = ["Predtým", "Teraz"];
+
+/** Čerstvo zistí stav a ukáže, čo by sa zmenilo. S `confirm` ponúkne aj tlačidlo, ktoré to urobí. */
+async function preview(ids, confirm) {
+  if (busy || !ids.length) return;
+  await inspect(ids);
+  if (problem) return;
   previewed = ids;
-  const open = ids.length > 0;
-  if (open) drawPreview();
-  byId("choice").hidden = open;
-  byId("preview").hidden = !open;
-  byId("show").hidden = open;
-  byId("again").hidden = open;
-  byId("back").hidden = !open;
-  byId(open ? "preview-name" : "show").focus();
+  const shown = ids.map((id) => settings.get(id));
+  const kind = (setting) => setting.finding.kind;
+  const order = { change: 0, unknown: 1 };
+  const rank = (setting) => order[kind(setting)] ?? 2;
+  const rows = shown.toSorted((a, b) => rank(a) - rank(b)).map(({ finding }) => finding);
+
+  const changed = shown.filter((setting) => kind(setting) === "change");
+  const inComputer = changed.filter(({ view }) => view.computer).length;
+  const inAccount = changed.length - inComputer;
+  const unclear = shown.filter((s) => kind(s) === "unknown" && s.view.computer).length;
+  const where = (account) => `${inComputer} v počítači, ${account} v konte.`;
+  if (!confirm) {
+    const total = count(changed.length, "voľbu", "voľby", "volieb");
+    const line = changed.length
+      ? `Zmeniť treba ${total}: ${where(inAccount)} Toto je iba náhľad, nič sa nemení.`
+      : "Pri tomto výbere netreba nič zmeniť.";
+    drawSheet("Čo by sa zmenilo", [line], NOW, rows);
+    return setMode("preview");
+  }
+
+  const account = accountProblem ? 0 : inAccount;
+  const total = inComputer + account;
+  const lines = [];
+  if (total) {
+    const verb = plural.select(total) === "few" ? "Zmenia" : "Zmení";
+    lines.push(`${verb} sa ${count(total, "voľba", "voľby", "volieb")}: ${where(account)}`);
+  }
+  if (account !== inAccount) lines.push(`Voľby konta sa vynechajú: ${accountProblem}`);
+  if (unclear) {
+    const what = count(unclear, "voľby", "volieb", "volieb");
+    lines.push(`Stav ${what} sa dá zistiť iba s právami správcu.`);
+  }
+  if (inComputer + unclear) lines.push("Windows sa pri tom opýta na povolenie.");
+  if (!(total + unclear)) lines.push("Netreba zmeniť nič, všetko potrebné už je nastavené.");
+  drawSheet(total + unclear ? "Naozaj to nastaviť?" : "Netreba zmeniť nič", lines, NOW, rows);
+  byId("confirm").textContent = total
+    ? `Nastaviť ${count(total, "voľbu", "voľby", "volieb")}`
+    : "Skúsiť nastaviť";
+  setMode(total + unclear ? "confirm" : "preview");
+  if (mode === "preview") byId("run").hidden = true;
+  asked = performance.now();
+}
+
+/** Ukáže, čo by sa vrátilo, a spýta sa. Keď niet čo, iba to povie. */
+async function askUndo() {
+  if (busy) return;
+  let plan;
+  busy = true;
+  refresh();
+  try {
+    plan = await invoke("last");
+    problem = plan.confirm ? "" : plan.lines.join(" ");
+  } catch (error) {
+    problem = `Záznam o zmenách sa nepodarilo prečítať. ${error}`;
+  }
+  busy = false;
+  refresh();
+  if (!plan?.confirm) return;
+  drawSheet("Naozaj vrátiť posledné zmeny?", plan.lines, ["Teraz", "Po vrátení"], plan.rows);
+  previewed = plan.rows.map(({ id }) => id);
+  byId("confirm").textContent = plan.confirm;
+  setMode("confirm-undo");
+  asked = performance.now();
+}
+
+// ---- práca ----
+
+/** Vykoná potvrdenú prácu. Kým beží, program okno nezavrie a druhú nezačne. */
+async function work() {
+  const undoing = mode === "confirm-undo";
+  busy = true;
+  problem = "";
+  const rows = previewed.map((id) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
+  drawSheet(undoing ? "Vraciam zmeny" : "Nastavujem", [], BEFORE, rows);
+  const bar = byId("progress");
+  bar.value = 0;
+  byId("step").textContent = "Pripravuje sa…";
+  setMode("work");
+  const channel = new Channel();
+  // Hlásenie môže dobehnúť aj po konci práce, vtedy už súhrn neprekreslí.
+  channel.onmessage = (message) => mode === "work" && progress(message);
+  let summary;
+  try {
+    summary = undoing
+      ? await invoke("undo", { progress: channel })
+      : await invoke("apply", { ids: previewed, progress: channel });
+  } catch (error) {
+    summary = { title: "Práca sa nezačala", lines: [`${error}`], rows: [], log: [], retry: [] };
+  }
+  busy = false;
+  byId("step").textContent = "";
+  retry = summary.retry;
+  drawSheet(summary.title, [...summary.lines, ...summary.log], BEFORE, summary.rows);
+  problem = summary.restart ? "Časť zmien sa prejaví až po ňom." : "";
+  raiseSun(1);
+  setMode("summary");
+  byId("retry").hidden = !retry.length;
+  byId("show-log").hidden = !summary.log.length;
+  byId("count").textContent = summary.restart ? "Treba reštart" : summary.title;
+}
+
+function progress(message) {
+  const step = byId("step");
+  const find = (id) => document.querySelector(`#sheet tbody[data-id="${CSS.escape(id)}"]`);
+  if (message.type === "stay") {
+    byId("sheet-alert").textContent =
+      "Okno sa teraz nedá zavrieť, práve sa menia nastavenia. Počkaj, kým práca skončí.";
+  } else if (message.type === "asking") {
+    step.textContent = "Windows sa pýta na povolenie. Potvrď ho v jeho okne.";
+  } else if (message.type === "started") {
+    step.textContent = viewOf(message.id).name;
+    const state = find(message.id)?.querySelector(".state");
+    if (state) state.textContent = "Pracuje sa…";
+    state?.classList.replace("waiting", "change");
+    find(message.id)?.scrollIntoView({ block: "nearest" });
+  } else if (message.type === "done") {
+    find(message.row.id)?.replaceWith(sheetRow(message.row));
+    const part = message.done / message.total;
+    byId("progress").value = part;
+    byId("count").textContent = `${Math.round(part * 100)} %`;
+    raiseSun(part);
+  }
+}
+
+/** Slnko na obzore vychádza s prácou. */
+function raiseSun(part) {
+  byId("sun").style.transform = `translateY(${-Math.round(part * 68)}px)`;
 }
 
 // ---- stav ----
@@ -247,6 +421,20 @@ function refresh() {
     : "Označiť celú skupinu";
   byId("whole-group").hidden = !free.length;
 
+  disable(byId("undo"), busy);
+  if (mode === "work") {
+    byId("count").textContent = "0 %";
+    byId("note").textContent = "Kým práca beží, okno nezatváraj a počítač nevypínaj.";
+    return;
+  }
+  if (mode === "summary") {
+    byId("note").textContent = problem;
+    return;
+  }
+  if (mode.startsWith("confirm")) {
+    byId("count").textContent = byId("note").textContent = "";
+    return;
+  }
   const selected = chosen();
   byId("count").textContent = count(
     selected.length,
@@ -263,7 +451,7 @@ function refresh() {
   const known = parts.filter(([, n]) => n).map(([text, n]) => `${text} ${n}`);
   byId("note").textContent = busy ? "Zisťuje sa stav počítača…" : problem || known.join(", ");
   disable(byId("again"), busy);
-  disable(byId("show"), busy || !selected.length);
+  for (const id of ["show", "run"]) disable(byId(id), busy || !selected.length);
 }
 
 // ---- ovládanie ----
@@ -303,16 +491,42 @@ byId("again").addEventListener("click", () => {
   if (!busy) inspect([...settings.keys()]);
 });
 
-byId("show").addEventListener("click", async () => {
-  const ids = chosen().map(({ view }) => view.id);
-  if (busy || !ids.length) return;
-  await inspect(ids);
-  if (!problem) openPreview(ids);
+const selection = () => chosen().map(({ view }) => view.id);
+byId("show").addEventListener("click", () => preview(selection(), false));
+byId("run").addEventListener("click", () => preview(selection(), true));
+byId("retry").addEventListener("click", () => preview(retry, true));
+byId("undo").addEventListener("click", askUndo);
+
+// Druhé kliknutie dvojkliku na predošlé tlačidlo potvrdením nie je. Kto číta, klikne neskôr.
+byId("confirm").addEventListener("click", (event) => {
+  if (busy || event.detail > 1 || performance.now() - asked < 700) return;
+  work();
 });
 
-byId("back").addEventListener("click", () => openPreview([]));
+byId("show-log").addEventListener("click", async () => {
+  try {
+    await invoke("show_log");
+  } catch (error) {
+    byId("sheet-alert").textContent = `Priečinok sa nepodarilo otvoriť. ${error}`;
+  }
+});
+
+function goBack() {
+  if (mode === "choice" || busy) return;
+  const worked = mode === "summary";
+  problem = "";
+  raiseSun(0);
+  setMode("choice");
+  if (worked) inspect([...settings.keys()]);
+}
+
+byId("back").addEventListener("click", goBack);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && previewed.length) openPreview([]);
+  if (event.key === "Escape") goBack();
+  // Podržaný Enter nesmie prejsť cez viac tlačidiel za sebou a stránka sa nesmie načítať znova.
+  const held = event.repeat && event.key === "Enter";
+  const reload = event.key === "F5" || (event.ctrlKey && event.key.toLowerCase() === "r");
+  if (held || reload) event.preventDefault();
 });
 
 // Ponuka prehliadača (Späť, Obnoviť, Tlačiť) do programu nepatrí.
@@ -321,10 +535,13 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 invoke("overview")
   .then((overview) => {
     byId("version").textContent = `· verzia ${overview.version}`;
-    byId("warning-text").textContent = overview.warning ?? "";
-    byId("warning").hidden = !overview.warning;
+    const warnings = overview.warnings.map((text) => element("p", "", text));
+    byId("warning-text").replaceChildren(...warnings);
+    byId("warning").hidden = !warnings.length;
+    accountProblem = overview.account_problem;
     overview.groups.forEach(addGroup);
     openGroup(groups[0]);
+    setMode("choice");
     return inspect([...settings.keys()]);
   })
   .catch((error) => {
