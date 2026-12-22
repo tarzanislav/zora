@@ -6,6 +6,7 @@ use std::time::Duration;
 use zora_core::catalog::Scope;
 use zora_core::names::Named;
 use zora_core::state::{Place, State};
+use zora_helper::Records;
 use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, receive, send};
 
 use crate::support::{
@@ -21,6 +22,13 @@ fn next(window: &mut Wire) -> std::io::Result<Reply> {
 
 fn set(ids: &[&str]) -> Request {
     Request::Set(ids.iter().map(|id| choice(id, None)).collect())
+}
+
+/// Žiadosť o vrátenie posledného behu.
+fn undo(folder: &TestFolder) -> Request {
+    let numbers = folder.records().numbers().unwrap();
+    let record = numbers.into_iter().max().unwrap();
+    Request::Undo { record }
 }
 
 /// Pošle žiadosť a prečíta všetko až do konca spojenia.
@@ -65,6 +73,7 @@ fn one_request_is_done_reported_and_then_it_ends() {
     let (replies, ok) = exchange(&computer, &folder, &set(&[EDGE, HELP]));
     assert!(ok);
     let [
+        Reply::Record(number),
         Reply::Started(first),
         Reply::Set(edge),
         Reply::Started(second),
@@ -77,9 +86,10 @@ fn one_request_is_done_reported_and_then_it_ends() {
     assert_eq!([first, second], [EDGE, HELP]);
     assert!(matches!(&edge.report, SetReport::Changed(changes) if changes.len() == 2));
     assert!(matches!(&help.report, SetReport::Changed(changes) if changes.len() == 1));
-    assert_eq!(folder.count(), 1);
+    assert_eq!(folder.records().numbers().unwrap(), [*number]);
 
-    let (replies, ok) = exchange(&computer, &folder, &Request::Undo);
+    let request = undo(&folder);
+    let (replies, ok) = exchange(&computer, &folder, &request);
     assert!(ok && replies.last() == Some(&Reply::Finished));
     let undone =
         |reply: &&Reply| matches!(reply, Reply::Undone(result) if result.report.is_settled());
@@ -88,10 +98,8 @@ fn one_request_is_done_reported_and_then_it_ends() {
 
     // Niet čo vrátiť.
     let writes = computer.write_count();
-    assert_eq!(
-        exchange(&computer, &folder, &Request::Undo),
-        (vec![Reply::Finished], true)
-    );
+    let (replies, _) = exchange(&computer, &folder, &request);
+    assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
     assert_eq!(computer.write_count(), writes);
 }
 
@@ -141,7 +149,7 @@ fn text_is_judged_again_and_one_mistake_refuses_everything() {
     assert_eq!(computer.get(&Place::Workgroup), Some(named("SKUPINA")));
     assert_eq!(computer.get(&Place::ComputerName), Some(named("PC-01")));
     // starý názov ešte platí, a predsa sa vrátenie podarí
-    let (_, ok) = exchange(&computer, &folder, &Request::Undo);
+    let (_, ok) = exchange(&computer, &folder, &undo(&folder));
     assert!(ok);
     assert_eq!(computer.get(&Place::Workgroup), Some(named("WORKGROUP")));
     assert_eq!(computer.get(&Place::ComputerName), Some(named("STARY-PC")));
@@ -158,7 +166,7 @@ fn lost_window_stops_the_work_before_the_next_setting() {
     drop(reader);
     let mut request = Vec::new();
     let text = format!(
-        r#"{{"version":2,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
+        r#"{{"version":3,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
     );
     request.extend_from_slice(&(text.len() as u32).to_le_bytes());
     request.extend_from_slice(text.as_bytes());
@@ -182,20 +190,44 @@ fn unusable_records_change_nothing() {
             result.report, SetReport::Failed { restored: true, .. })),
         "{replies:?}"
     );
-    let (replies, _) = exchange(&computer, &file, &Request::Undo);
+    let (replies, _) = exchange(&computer, &file, &Request::Undo { record: 5 });
     assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
 
-    // Poškodený záznam sa nepoužije ani nezmaže; prázdny beh nič nezmenil a zmaže sa.
+    // Poškodený záznam sa nepoužije ani nezmaže. Prázdny ho nezakryje.
     let folder = TestFolder::new("poskodeny");
     std::fs::write(folder.0.join("5.json"), "{}").unwrap();
-    let (replies, _) = exchange(&computer, &folder, &Request::Undo);
-    assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
-    assert_eq!(folder.count(), 1);
     std::fs::write(folder.0.join("6.json"), "").unwrap();
-    let (replies, _) = exchange(&computer, &folder, &Request::Undo);
-    assert_eq!(replies, [Reply::Finished]);
-    assert_eq!(folder.count(), 1);
-    assert_eq!(computer.write_count(), 0);
+    for record in [5, 6] {
+        let (replies, _) = exchange(&computer, &folder, &Request::Undo { record });
+        assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
+    }
+    assert_eq!((folder.count(), computer.write_count()), (2, 0));
+}
+
+/// Číslo od okna nevyberá, čo sa vráti: iné než posledné sa odmietne.
+#[test]
+fn only_the_last_run_can_be_returned() {
+    let folder = TestFolder::new("posledny");
+    let computer = Computer::default();
+    let mut runs = Vec::new();
+    for id in [EDGE, HELP] {
+        exchange(&computer, &folder, &set(&[id]));
+        runs.push(undo(&folder));
+    }
+    // Skrytá časť, ktorú niekto ukončil hneď po začatí behu, nechá prázdny záznam.
+    let empty = zora_helper::begin(&folder.records()).unwrap();
+    let set = computer.values();
+    let foreign = [0, 1, empty, u64::MAX].map(|record| Request::Undo { record });
+    for request in foreign.iter().chain(&runs[..1]) {
+        let (replies, _) = exchange(&computer, &folder, request);
+        assert!(matches!(&replies[..], [Reply::Refused(_)]), "{request:?}");
+    }
+    assert_eq!((computer.values(), folder.count()), (set, 3));
+    for request in runs.iter().rev() {
+        let (replies, _) = exchange(&computer, &folder, request);
+        assert_eq!(replies.last(), Some(&Reply::Finished), "{request:?}");
+    }
+    assert!(computer.values().is_empty());
 }
 
 /// Sieťový disk patrí kontu. S právami správcu by bol vo svete iného konta a skrytá časť by držala
@@ -226,7 +258,7 @@ fn forged_messages_never_reach_beyond_the_catalog() {
         .filter_map(|operation| operation.place())
         .collect();
     let original = format!(
-        r#"{{"version":2,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
+        r#"{{"version":3,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
     );
     let mut random = Random(0x0BAD_5EED);
     let mut accepted = 0;

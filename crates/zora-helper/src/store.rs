@@ -27,15 +27,29 @@ pub trait Records {
     fn remove(&self, number: u64) -> Result<(), String>;
 }
 
-/// Číslo posledného behu.
-pub(crate) fn newest(records: &dyn Records) -> Result<Option<u64>, String> {
+/// Najvyššie obsadené číslo.
+pub(crate) fn last_number(records: &dyn Records) -> Result<Option<u64>, String> {
     Ok(records.numbers()?.into_iter().max())
 }
 
-/// Začne nový beh a vráti jeho číslo: dnešný čas, vždy však viac než všetky doterajšie aj než
-/// `after`. Hodiny nového počítača bývajú posunuté a poradie behov sa pokaziť nesmie. Dve ZORY
-/// naraz nikdy nedostanú to isté číslo.
-pub fn begin(records: &dyn Records, after: Option<u64>) -> Result<u64, String> {
+/// Posledný beh, ktorý niečo zmenil: jeho číslo a záznam. Prázdny záznam ostane po násilne
+/// ukončenom programe a skorší beh zakryť nesmie.
+pub(crate) fn newest(records: &dyn Records) -> Result<Option<(u64, Record)>, String> {
+    let mut numbers = records.numbers()?;
+    numbers.sort_unstable();
+    while let Some(number) = numbers.pop() {
+        let record = records.load(number)?;
+        if !record.entries.is_empty() {
+            return Ok(Some((number, record)));
+        }
+    }
+    Ok(None)
+}
+
+/// Začne nový beh a vráti jeho číslo: dnešný čas, vždy však viac než všetky doterajšie. Hodiny nového
+/// počítača bývajú posunuté a poradie behov sa pokaziť nesmie. Dve ZORY naraz nikdy nedostanú to
+/// isté číslo.
+pub fn begin(records: &dyn Records) -> Result<u64, String> {
     let next = |number: u64| {
         let next = number.checked_add(1);
         next.ok_or_else(|| "záznam má neprípustné číslo".to_owned())
@@ -43,7 +57,7 @@ pub fn begin(records: &dyn Records, after: Option<u64>) -> Result<u64, String> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |time| time.as_millis() as u64);
-    let mut number = match newest(records)?.max(after) {
+    let mut number = match last_number(records)? {
         Some(last) => next(last)?.max(now),
         None => now,
     };

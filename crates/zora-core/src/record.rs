@@ -24,8 +24,22 @@ const MAX_FILE: u64 = 4 * 1024 * 1024;
 pub struct Record {
     /// Verzia formátu, pozri [`FORMAT`].
     format: u32,
+    /// Iba v zázname konta: posledný záznam počítača v čase tohto behu. Chýba, keď žiadny nebol.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<ComputerRun>,
     /// Vykonané voľby v poradí, v akom sa menili.
     pub entries: Vec<Entry>,
+}
+
+/// Číslo záznamu počítača a jeho vzťah k behu konta. Podľa neho sa pri vrátení pozná poradie behov;
+/// hodiny konta a počítača sa neporovnávajú, mohli sa medzitým posunúť.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ComputerRun {
+    /// Zmeny počítača z toho istého behu.
+    Same(u64),
+    /// Skorší beh.
+    Earlier(u64),
 }
 
 /// Jedna vykonaná voľba.
@@ -54,6 +68,7 @@ impl Default for Record {
     fn default() -> Self {
         Self {
             format: FORMAT,
+            computer: None,
             entries: Vec::new(),
         }
     }

@@ -9,6 +9,7 @@ use zora_helper::protocol::{MAX_REQUEST, Reply, Request, SetReport, SetResult, r
 use crate::support::{EDGE, Random, choice};
 
 const TIME: Duration = Duration::from_secs(1);
+const UNDO: Request = Request::Undo { record: 1 };
 
 /// Spojenie, ktoré dá vopred pripravené bajty a pamätá si, koľko miesta si čítanie pýtalo.
 #[derive(Default)]
@@ -70,7 +71,7 @@ fn messages_survive_the_way_there_and_back() {
             choice(EDGE, None),
             choice("žltý \"kôň\"", Some("PC-01")),
         ]),
-        Request::Undo,
+        UNDO,
     ] {
         let mut tape = Tape::default();
         send(&mut tape, TIME, &message).unwrap();
@@ -95,11 +96,11 @@ fn messages_survive_the_way_there_and_back() {
 
 #[test]
 fn length_has_a_hard_limit_and_is_not_trusted() {
-    let undo = br#"{"version":2,"message":"undo"}"#;
+    let undo = br#"{"version":3,"message":{"undo":{"record":1}}}"#;
     // Presne po strop áno, o bajt viac nie.
     let mut text = undo.to_vec();
     text.resize(MAX_REQUEST as usize, b' ');
-    assert_eq!(request(&mut Tape::frame(&text)), Ok(Request::Undo));
+    assert_eq!(request(&mut Tape::frame(&text)), Ok(UNDO));
     text.push(b' ');
     assert_eq!(
         request(&mut Tape::frame(&text)),
@@ -121,7 +122,7 @@ fn length_has_a_hard_limit_and_is_not_trusted() {
 #[test]
 fn truncated_message_is_an_error_at_every_byte() {
     let mut tape = Tape::default();
-    send(&mut tape, TIME, &Request::Undo).unwrap();
+    send(&mut tape, TIME, &UNDO).unwrap();
     for end in 0..tape.output.len() {
         let cut = tape.output[..end].to_vec();
         assert_eq!(
@@ -135,31 +136,36 @@ fn truncated_message_is_an_error_at_every_byte() {
 #[test]
 fn only_exact_messages_are_understood() {
     let nested = format!(
-        r#"{{"version":2,"message":{}1{}}}"#,
+        r#"{{"version":3,"message":{}1{}}}"#,
         "[".repeat(20_000),
         "]".repeat(20_000)
     );
     for text in [
-        r#"{"version":2,"message":"spusti"}"#,
-        r#"{"version":2,"message":"quit"}"#,
-        r#"{"version":2,"message":{"run":"cmd.exe"}}"#,
-        r#"{"version":2,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
-        r#"{"version":2,"message":{"set":[1]}}"#,
-        r#"{"version":2,"message":{"set":["a"]}}"#,
-        r#"{"version":2,"message":{"set":[{"id":"a"}]}}"#,
-        r#"{"version":2,"message":{"set":[{"id":"a","text":1}]}}"#,
-        r#"{"version":2,"message":{"set":[{"id":"a","text":null,"value":"x"}]}}"#,
-        r#"{"version":2,"message":{"set":[],"undo":null}}"#,
-        r#"{"version":2,"message":{"undo":{"entries":[]}}}"#,
-        r#"{"version":2,"message":"undo","record":"C:\\x"}"#,
-        r#"{"version":2,"version":2,"message":"undo"}"#,
-        r#"{"version":2,"message":"undo"}{"version":2,"message":"undo"}"#,
-        r#"{"version":2}"#,
-        r#"{"message":"undo"}"#,
-        r#"{"version":1,"message":"undo"}"#,
-        r#"{"version":0,"message":"undo"}"#,
-        r#"{"version":"1","message":"undo"}"#,
-        r#"{"version":-1,"message":"undo"}"#,
+        r#"{"version":3,"message":"spusti"}"#,
+        r#"{"version":3,"message":"quit"}"#,
+        r#"{"version":3,"message":{"run":"cmd.exe"}}"#,
+        r#"{"version":3,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
+        r#"{"version":3,"message":{"set":[1]}}"#,
+        r#"{"version":3,"message":{"set":["a"]}}"#,
+        r#"{"version":3,"message":{"set":[{"id":"a"}]}}"#,
+        r#"{"version":3,"message":{"set":[{"id":"a","text":1}]}}"#,
+        r#"{"version":3,"message":{"set":[{"id":"a","text":null,"value":"x"}]}}"#,
+        r#"{"version":3,"message":{"set":[],"undo":null}}"#,
+        r#"{"version":3,"message":{"undo":{"entries":[]}}}"#,
+        r#"{"version":3,"message":"undo"}"#,
+        r#"{"version":3,"message":{"undo":{}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":-1}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":"1"}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1,"entries":[]}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1}},"record":"C:\\x"}"#,
+        r#"{"version":3,"version":3,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":3,"message":{"undo":{"record":1}}}{"version":3,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":3}"#,
+        r#"{"message":{"undo":{"record":1}}}"#,
+        r#"{"version":2,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":0,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":"1","message":{"undo":{"record":1}}}"#,
+        r#"{"version":-1,"message":{"undo":{"record":1}}}"#,
         "null",
         "\u{feff}{}",
         &nested,

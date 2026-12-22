@@ -57,3 +57,7 @@
 - Obsadené písmeno, už pripojený adresár a údaje, ktoré Windows k serveru už má, sa neprepisujú. Vrátenie odpojí iba disk od ZORY a zmaže iba jej údaje.
 - WebView2 beží v súkromnom režime a nedopĺňa polia.
 - `zora-cli` pripojí disk príkazom `nastav konto.sietovy-disk=<písmeno>:<cesta> --meno=<konto>` a heslo si vypýta bez zobrazenia.
+- Vrátenie nerozdelí ani nepreskočí beh, keď sa medzi behmi posunuli hodiny: skrytá časť oznámi oknu číslo svojho záznamu a okno si ho zapíše k svojmu. Reč medzi časťami má verziu 3.
+- Keď počas otázky Windows pribudnú iné zmeny počítača, skrytá časť nevráti nič a okno to povie.
+- Prázdny záznam po násilne ukončenej skrytej časti nezakryje skoršie zmeny počítača.
+- Keď pri vrátení chýba povolenie, konto sa vráti hneď a nabudúce ostane na vrátenie iba počítač.

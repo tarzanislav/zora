@@ -14,6 +14,9 @@ use crate::support::{
 };
 
 const ANIMATIONS: &str = "konto.bez-animacii";
+/// Voľby konta, ktoré menia iba register.
+const ICONS: &str = "konto.ikony-na-ploche";
+const ADS: &str = "konto.bez-reklam";
 const REFUSED: &str = "práva správcu neboli potvrdené";
 const TIME: Duration = Duration::from_secs(5);
 
@@ -176,17 +179,17 @@ fn refused_rights_leave_the_computer_alone_but_not_the_account() {
     bench.set(&mut session, &[EDGE]);
     assert_eq!((bench.account.count(), bench.shared.count()), (0, 0));
 
-    // Odmietnutie pri vrátení: konto sa vráti, beh však ostane zapísaný a dá sa dokončiť.
+    // Odmietnutie pri vrátení: konto sa vráti, záznam počítača však ostane a dá sa dokončiť.
     let mut session = bench.session();
     bench.set(&mut session, &[EDGE, EXTENSIONS]);
     session.helper = Box::new(|| Err(REFUSED.to_owned()));
     let undone = session.undo(&mut |_| {});
     assert_eq!(undone.problems, [REFUSED]);
     assert_eq!(undone.results.len(), 1);
-    assert_eq!((bench.account.count(), bench.shared.count()), (1, 1));
+    assert_eq!((bench.account.count(), bench.shared.count()), (0, 1));
     let undone = bench.session().undo(&mut |_| {});
     assert!(undone.problems.is_empty());
-    assert_eq!(undone.results.len(), 3);
+    assert_eq!(undone.results.len(), 2);
     assert!(bench.computer.values().is_empty());
     assert_eq!((bench.account.count(), bench.shared.count()), (0, 0));
 }
@@ -225,7 +228,6 @@ fn crash_of_the_helper_is_told_truthfully() {
     );
     assert!(matches!(&results[2].report, SetReport::Skipped(_)));
     assert!(changed(&results[3]));
-    // Neistá zmena: začiatok behu ostáva zapísaný.
     assert_eq!(bench.account.count(), 1);
 }
 
@@ -288,18 +290,69 @@ fn unusable_computer_records_are_reported_and_left_alone() {
     assert_eq!(undone.problems.len(), 1);
     assert_eq!(undone.results.len(), 1);
     assert_eq!(bench.starts.get(), 1);
-    assert_eq!((bench.account.count(), bench.shared.count()), (1, 2));
+    assert_eq!((bench.account.count(), bench.shared.count()), (0, 2));
+}
+
+/// Každý beh sa vráti celý a v správnom poradí, aj keď hodiny medzi behmi skočia. Voľby konta
+/// a počítača sú v ňom schválne zvlášť aj spolu a posledný nemá záznam konta vôbec.
+#[test]
+fn moved_clock_neither_splits_nor_reorders_runs() {
+    let runs = [&[EXTENSIONS][..], &[EDGE], &[ICONS], &[HELP, ADS], &[PLAY]];
+    for name in ["hodiny-konto", "hodiny-pocitac"] {
+        let bench = Bench::new(name);
+        // Predošlý beh jednej časti sa začal s hodinami o sedem hodín vpredu a skončil pádom.
+        let folder = if name.ends_with("konto") {
+            &bench.account
+        } else {
+            &bench.shared
+        };
+        let now = begin(&folder.records()).unwrap();
+        assert!(folder.records().claim(now + 7 * 3_600_000).unwrap());
+        for run in runs {
+            let mut session = bench.session();
+            if run == [PLAY] {
+                session.account = Err("beh bez záznamu konta".to_owned());
+            }
+            assert!(bench.set(&mut session, run).iter().all(changed));
+        }
+        for run in runs.iter().rev() {
+            let undone = bench.session().undo(&mut |_| {});
+            assert!(undone.problems.is_empty(), "{:?}", undone.problems);
+            let mut returned: Vec<_> = undone.results.iter().map(|r| &*r.setting).collect();
+            returned.dedup();
+            returned.sort_unstable_by(|a, b| b.cmp(a));
+            assert_eq!(returned, *run, "{name}");
+        }
+        assert!(bench.computer.values().is_empty());
+    }
+}
+
+/// Program môže niekto ukončiť hneď po začatí behu, a to v oboch častiach.
+#[test]
+fn empty_record_after_a_crash_hides_nothing() {
+    let bench = Bench::new("prazdny");
+    let mut session = bench.session();
+    session.account = Err("beh bez záznamu konta".to_owned());
+    bench.set(&mut session, &[EDGE]);
+    begin(&bench.shared.records()).unwrap();
+    begin(&bench.account.records()).unwrap();
+    let mut session = bench.session();
+    let last = session.last();
+    assert!(last.needs_rights() && last.time().is_some());
+    assert_eq!(session.preview_undo(&last).len(), 2);
+    assert!(session.undo(&mut |_| {}).problems.is_empty());
+    assert!(bench.computer.values().is_empty());
+    assert_eq!(session.last().time(), None);
 }
 
 #[test]
 fn order_of_runs_survives_a_wrong_clock() {
     let folder = TestFolder::new("hodiny");
     let records = folder.records();
-    let first = begin(&records, None).unwrap();
-    assert!(begin(&records, Some(u64::MAX)).is_err());
+    let first = begin(&records).unwrap();
     let future = first + 1_000_000_000;
-    assert_eq!(begin(&records, Some(future - 1)).unwrap(), future);
-    assert_eq!(begin(&records, None).unwrap(), future + 1);
+    assert!(records.claim(future).unwrap());
+    assert_eq!(begin(&records).unwrap(), future + 1);
     // Cudzie názvy sa nepočítajú.
     for name in [
         "9999999999999999.txt",
@@ -311,19 +364,22 @@ fn order_of_runs_survives_a_wrong_clock() {
         std::fs::write(folder.0.join(name), "").unwrap();
     }
     assert_eq!(records.numbers().unwrap().len(), 3);
-    assert_eq!(begin(&records, None).unwrap(), future + 2);
+    assert_eq!(begin(&records).unwrap(), future + 2);
+    assert!(records.claim(u64::MAX).unwrap());
+    assert!(begin(&records).is_err());
 }
 
 #[test]
 fn two_programs_at_once_never_share_a_record() {
     let folder = TestFolder::new("subeh");
+    assert!(folder.records().claim(1 << 50).unwrap());
     let mut numbers: Vec<u64> = std::thread::scope(|scope| {
         let work = |thread: usize| {
             let records = Folder::new(folder.0.clone());
             let mut own = Vec::new();
             for _ in 0..40 {
                 // všetky chcú to isté číslo
-                let number = begin(&records, Some(1 << 50)).unwrap();
+                let number = begin(&records).unwrap();
                 let mut record = zora_core::record::Record::default();
                 record.entries.push(zora_core::record::Entry {
                     setting: format!("{thread}-{number}"),

@@ -15,7 +15,7 @@ use zora_core::state::State;
 use crate::Link;
 
 /// Verzia reči. Obe časti sú ten istý súbor, takže iná znamená, že na druhej strane nie je ZORA.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Najdlhšia správa pre skrytú časť: stačí na stovky volieb.
 pub const MAX_REQUEST: u32 = 64 * 1024;
@@ -25,12 +25,16 @@ pub const MAX_REPLY: u32 = 5 * 1024 * 1024;
 
 /// Všetko, čo skrytá časť prijme. Za jeden beh vykoná práve jednu žiadosť.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Request {
     /// Nastav tieto voľby.
     Set(Vec<Choice>),
     /// Vráť posledné zmeny počítača.
-    Undo,
+    Undo {
+        /// Číslo záznamu, ktorý chce okno vrátiť. Je to iba poistka: ktorý záznam je posledný, zistí
+        /// skrytá časť sama a pri inom čísle nevráti nič.
+        record: u64,
+    },
 }
 
 /// Správy skrytej časti. Rovnakými hlási priebeh aj časť, ktorú vykoná okno samo.
@@ -41,6 +45,8 @@ pub enum Reply {
     Ready,
     /// Žiadosť sa nevykonala; text je dôvod.
     Refused(String),
+    /// Beh sa zapisuje pod týmto číslom.
+    Record(u64),
     /// Začína sa voľba s týmto označením.
     Started(String),
     /// Voľba je hotová.

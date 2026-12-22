@@ -286,7 +286,7 @@ function Rozhovor([string] $subor, [string] $ziadost) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj $dlzka)) | ConvertFrom-Json).message
             $sprava
             if ($sprava -eq 'ready') {
-                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":2,`"message`":$ziadost}")
+                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":3,`"message`":$ziadost}")
                 $data = [BitConverter]::GetBytes($text.Length) + $text
                 Over $kanal.WriteAsync([byte[]] $data, 0, $data.Length).Wait(30000) 'skrytá časť žiadosť neprečítala'
             }
@@ -650,7 +650,7 @@ if ($Cli) {
         Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 20) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$program\zora-cli.exe"
         $nastavilo = $script:nacitala.Count
-        $null = Rozhovor "$program\zora-cli.exe" '"undo"'
+        $null = Rozhovor "$program\zora-cli.exe" "{`"undo`":{`"record`":$((Zaznamy).PSChildName)}}"
         IbaSystemove "$program\zora-cli.exe"
         Over ((Stav) -eq $povodne -and (Nazvy) -eq $povodneNazvy -and -not (Zaznamy)) "stav je $(Stav), $(Nazvy)"
         "$nastavilo modulov"
