@@ -89,7 +89,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je to nedôveryhodný údaj.
 
 - Vie iba to, čo človek v okne: označenia volieb z katalógu, texty overené tými istými pravidlami, vzhľad a deň alebo noc. Cestu, príkaz ani hodnotu registra v ňom ZORA nepozná a neznáme pole odmietne.
-- Najviac 64 KB, UTF-8, žiadne pole ani voľba dvakrát. Pri jedinej chybe sa odmietne celý a okno alebo záznam povie prečo; obsah súboru sa pritom nevypisuje.
+- Najviac 64 KB, UTF-8, žiadne pole ani voľba dvakrát. Pri jedinej chybe sa odmietne celý. ZORA povie, čo je zle a kde (riadok alebo poradie voľby), z obsahu súboru neukáže nič.
 - **Heslo:** formát preň nemá miesto. Súbor s poľom, ktorého názov hovorí o hesle, sa odmietne celý, aj keby bol inak v poriadku. Heslo zapísané pod iným názvom alebo ako názov skupiny ZORA rozpoznať nevie.
 - Voľba, ktorú táto verzia nepozná, sa vynechá a povie sa to.
 - Stránka posiela iba názov: písmená latinky, číslice, medzera, pomlčka a podčiarkovník, najviac 40 znakov, nie vyhradené meno Windows. Cestu z neho zloží program, a to iba vedľa seba alebo do `%LOCALAPPDATA%\Zora\profily`.
@@ -99,23 +99,28 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 
 ## Beh bez otázok
 
-`Zora.exe --bez-otazok <názov>` a `--iba-ukaz <názov>` pracujú podľa profilu, bez okna aj bez WebView2. Iný tvar parametrov skončí s kódom 4; okno sa pri akomkoľvek parametri neotvorí.
+`Zora.exe --bez-otazok <názov>` a `--iba-ukaz <názov>` pracujú podľa profilu vedľa programu. O tomto režime sa rozhodne pred načítaním okna. Neznámy, chýbajúci alebo nadbytočný parameter je chyba s kódom 4; okno ani okienko sa neotvorí nikdy.
 
 - **Pod prihláseným kontom** platí všetko ako pri okne: konto mení program sám, počítač skrytá časť po jednom potvrdení UAC. Kde nikto nie je pri obrazovke (relácia 0), sa nepýta a voľby počítača vynechá.
-- **S právami správcu alebo pod kontom SYSTEM** beží tá istá skrytá časť v tom istom programe, s tými istými pravidlami a záznamom v `HKLM`. Voľby konta sa vynechajú vždy. Profil sa číta iba vedľa programu a záznam ide do `%SystemRoot%\Logs\Zora`, nie do profilu konta: konto by si tam mohlo nastražiť odkaz.
+- **S právami správcu alebo pod kontom SYSTEM** vykoná žiadosť ten istý kód ako v skrytej časti (`serve`): voľby hľadá vo vlastnom katalógu, texty overí znova a pôvodný stav uloží do `HKLM`. Skrytá časť profil nečíta a jej reč sa nezmenila.
+- S týmito právami ZORA nezapíše do profilu konta ani vedľa programu nič, ani záznam: bežné konto by tam mohlo nastražiť odkaz. Z priečinka programu číta jedine zvolený profil. Krátky výsledok posledného behu (najviac 4000 znakov, bez mien) je v `HKLM\SOFTWARE\Zora`, hodnota `PoslednyBeh`; prečíta ho každý, zapíše iba správca.
+- **Voľby konta** sa s právami správcu vynechajú vždy, aj vstavanému správcovi a pri vypnutom UAC. Povie to kód 6 (pri inej chybe 2 alebo 3) aj výsledok.
+- **Názov počítača** sa nastaví iba z profilu, ktorý sa volá rovnako, napríklad `PC-01.json`. Zo spoločného profilu sa vynechá, inak by ho dostalo viac počítačov.
+- **Sieťový disk** sa vynechá, lebo heslo v profile nikdy nie je.
+- **Opakované spúšťanie** nič nehromadí: keď niet čo meniť, nevznikne záznam na vrátenie a textový záznam nahradí predošlý taký (`log-<počítač>-bez-zmeny.txt`).
+- **Vrátenie:** beh s právami správcu nemá záznam konta. „Vrátiť zmeny“ v okne ho ponúkne podľa záznamu v `HKLM`. Ak je pred ním ešte nevrátený beh konta, vrátia sa jeho voľby konta spolu s ním; čo sa vráti, vidno vopred.
 - Otázku UAC, na ktorú nikto neodpovie, zavrie Windows. Celý beh má navyše strop 30 minút.
 
-**Nedáva to programu pod kontom používateľa viac než skrytá časť?** Taký program môže cez UAC spustiť `Zora.exe --bez-otazok` s vlastným profilom. Človek uvidí tú istú otázku pre ten istý súbor a po potvrdení sa vykoná to isté, čo vie žiadosť skrytej časti: voľby počítača z katalógu a tri overené názvy, raz. Vrátiť zmeny takto nejde. Navyše vznikne textový záznam v `%SystemRoot%\Logs\Zora` a vedľa programu, vždy ako nový súbor. Nový je aj čítaný súbor: musí ležať vedľa programu a nesmie byť odkazom a z jeho obsahu sa do záznamu dostanú iba označenia volieb.
+**Nedáva to programu pod kontom používateľa viac než skrytá časť?** Taký program môže cez UAC spustiť `Zora.exe --bez-otazok` s vlastným profilom. Človek uvidí tú istú otázku pre ten istý súbor a po potvrdení sa vykoná to isté, čo vie žiadosť skrytej časti: voľby počítača z katalógu a tri overené názvy, raz. Vrátiť zmeny takto nejde. Navyše sa s právami prečíta jeden súbor, ktorý musí ležať vedľa programu, nesmie byť odkazom a jeho obsah sa nikde neukáže, a prepíše sa krátky text v `HKLM`.
 
 **Kto spúšťa ZORU hromadne, ručí za priečinok.** Kto môže meniť `Zora.exe` alebo profil vedľa neho, rozhodne, čo sa s právami správcu spustí. Priečinok má byť pre bežné kontá iba na čítanie.
 
 ## Čo po ZORE ostane
 
 - `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinky `logy` a `profily`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno.
-- `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč.
+- `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh`.
 - Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať, a profily, ktoré si tam človek uložil. Nič iné tam ZORA nedáva.
-- `%SystemRoot%\Logs\Zora`: záznamy behov bez otázok s právami správcu a ich zámok.
 
 V záznamoch na vrátenie je pôvodný aj nový názov počítača, pracovnej skupiny a disku, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom; v `logy` je iba druh schémy. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
 

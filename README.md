@@ -15,7 +15,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 
 ## Viac počítačov
 
-1. Na jednom počítači vyber voľby a ulož profil, napríklad `Zora`. Názov počítača doň nedávaj, každý počítač musí mať iný. Ako profil vyzerá, ukazuje [`Zora.priklad.json`](Zora.priklad.json).
+1. Na jednom počítači vyber voľby a ulož profil, napríklad `Zora`. Názov počítača doň nedávaj, každý počítač musí mať iný. Bez otázok sa nastaví iba z profilu, ktorý sa volá rovnako, napríklad `PC-01.json`. Ako profil vyzerá, ukazuje [`Zora.priklad.json`](Zora.priklad.json).
 2. `Zora.exe` a `Zora.json` daj spolu na USB kľúč alebo do zdieľaného priečinka, kam bežné kontá nemôžu zapisovať.
 3. Na každom počítači spusti:
 
@@ -30,7 +30,7 @@ Prvý príkaz iba napíše do záznamu, čo by sa zmenilo. Druhý to nastaví be
 | Ako je spustená | Čo nastaví |
 |---|---|
 | bežne pod prihláseným kontom | konto aj počítač; na počítač sa raz opýta Windows |
-| s právami správcu alebo pod kontom SYSTEM, napríklad hromadnou správou alebo zo `SetupComplete.cmd` pri inštalácii Windows | iba počítač, bez otázky; voľby konta vynechá |
+| s právami správcu alebo pod kontom SYSTEM, napríklad hromadnou správou alebo zo `SetupComplete.cmd` pri inštalácii Windows | iba počítač, bez otázky; voľby konta vynechá, aj vstavanému správcovi a pri vypnutom UAC |
 
 | Kód | Význam |
 |---|---|
@@ -42,7 +42,9 @@ Prvý príkaz iba napíše do záznamu, čo by sa zmenilo. Druhý to nastaví be
 | 5 | voľby počítača sa vynechali, chýbali práva správcu |
 | 6 | počítač je hotový, voľby konta sa vynechali, lebo ZORA bežala s právami správcu |
 
-Záznam je v priečinku `logy` vedľa programu, ak sa tam dá zapisovať, a v `%LOCALAPPDATA%\Zora`, pri behu s právami správcu v `%SystemRoot%\Logs\Zora`. Reštart ZORA neurobí nikdy.
+Pod prihláseným kontom je záznam v priečinku `logy` vedľa programu, ak sa tam dá zapisovať, a v `%LOCALAPPDATA%\Zora`. S právami správcu ZORA do týchto priečinkov nezapisuje, výsledok posledného behu ukáže `reg query HKLM\SOFTWARE\Zora /v PoslednyBeh`.
+
+Beh vrátiš na danom počítači v okne cez „Vrátiť zmeny“, aj ten s právami správcu. Sieťový disk sa bez otázok nepripája a reštart ZORA neurobí nikdy.
 
 ## Čo má vedieť
 
