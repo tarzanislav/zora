@@ -1,4 +1,4 @@
-//! Pravidlá pre názov počítača a pracovnej skupiny. Iné miesto s nimi ZORA nemá: podľa nich povie
+//! Pravidlá pre názov počítača, pracovnej skupiny a systémového disku. Iné miesto s nimi ZORA nemá: podľa nich povie
 //! okno, čo je zle, a podľa nich žiadosť odmietne aj skrytá časť.
 
 use std::fmt;
@@ -12,7 +12,11 @@ use crate::system::{Reading, System};
 /// Najdlhší názov, aký prijme ZORA. Dlhší by Windows v sieti skrátil.
 const MAX_NEW: usize = 15;
 
-/// Znaky, ktoré v týchto názvoch zakazuje Windows.
+/// Najdlhší názov disku s NTFS, v jednotkách UTF-16.
+const MAX_LABEL: usize = 32;
+
+/// Znaky, ktoré Windows zakazuje v názve počítača a skupiny. Názov disku s nimi síce vie byť, ale
+/// nedal by sa použiť ako názov súboru, preto ich ZORA nepustí ani tam.
 const FORBIDDEN: &str = "\"/\\[]:|<>+=;,?*";
 
 /// Názvy, ktoré si vyhradil Windows. Viacslovné tu netreba, medzeru pravidlá nepustia.
@@ -65,6 +69,8 @@ pub enum Named {
     Workgroup,
     /// Počítač.
     Computer,
+    /// Disk, na ktorom je Windows.
+    Volume,
 }
 
 impl Named {
@@ -73,6 +79,9 @@ impl Named {
     /// Pravidlo je prísnejšie než vo Windows: iné znaky síce Windows pustí, ale v sieti s inými
     /// počítačmi s nimi bývajú problémy.
     pub fn check(self, text: &str) -> Result<(), String> {
+        if self == Self::Volume {
+            return check_label(text);
+        }
         let length = text.chars().count();
         let allowed = |c: char| {
             c.is_ascii_alphanumeric() || c == '-' || (c == '_' && self == Self::Workgroup)
@@ -114,6 +123,8 @@ impl Named {
         let max = match self {
             Self::Workgroup => 15,
             Self::Computer => 63,
+            // Stav disku má vlastný druh, pozri `may_be_label`.
+            Self::Volume => return false,
         };
         let text = &name.0;
         (1..=max).contains(&text.encode_utf16().count())
@@ -126,8 +137,41 @@ impl Named {
         match self {
             Self::Workgroup => Place::Workgroup,
             Self::Computer => Place::ComputerName,
+            Self::Volume => Place::VolumeLabel,
         }
     }
+}
+
+/// Pravidlá pre nový názov disku. Diakritika aj medzera v ňom neprekážajú.
+fn check_label(text: &str) -> Result<(), String> {
+    let length = text.encode_utf16().count();
+    // Neviditeľné znaky a znaky, ktoré menia smer písma: názov by vyzeral inak, než aký je.
+    let invisible = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    let problem = if text.is_empty() {
+        "Názov je prázdny."
+    } else if text.chars().any(invisible) {
+        "V názve je znak, ktorý tam byť nemôže."
+    } else if text.trim() != text {
+        "Medzera nemôže byť na začiatku ani na konci."
+    } else if let Some(c) = text.chars().find(|c| FORBIDDEN.contains(*c)) {
+        return Err(format!("Znak „{c}“ v názve byť nemôže."));
+    } else if length > MAX_LABEL {
+        return Err(format!(
+            "Názov môže mať najviac {MAX_LABEL} znakov, tento má {length}."
+        ));
+    } else {
+        return Ok(());
+    };
+    Err(problem.to_owned())
+}
+
+/// Či disk mohol mať taký názov ešte pred ZOROU. NTFS pustí čokoľvek, aj prázdny názov.
+pub(crate) fn may_be_label(label: &str) -> bool {
+    label.encode_utf16().count() <= MAX_LABEL && !label.contains('\0')
 }
 
 /// Názov, ktorý je nastavený dnes. `None`, keď sa nedá zistiť alebo ho ZORA meniť nemá.
@@ -170,6 +214,7 @@ pub fn clash(system: &dyn System, setting: &Setting, others: &[Setting]) -> Opti
             Named::Workgroup,
             "Počítač sa nemôže volať rovnako ako pracovná skupina.",
         ),
+        Named::Volume => return None,
     };
     let new = others.iter().filter_map(Setting::text);
     let new = new.filter(|(field, _)| field.name == other);

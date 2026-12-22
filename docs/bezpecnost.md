@@ -11,12 +11,12 @@
 
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý.
 
-Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri dvoch z nich aj názov, ktorý napísal človek; skrytá časť vracia priebeh a výsledky.
+Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri troch z nich aj názov, ktorý napísal človek; skrytá časť vracia priebeh a výsledky.
 
 ## Čo chránime
 
 1. **Práva správcu:** ZORA nesmie byť cestou, ako ich získa program alebo konto, ktoré ich nemá.
-2. **Nastavenia počítača:** zmeniť sa smie iba to, čo je v zabudovanom katalógu, a iba na hodnotu z katalógu alebo späť na pôvodnú. Jedinou výnimkou je názov počítača a pracovnej skupiny, ten píše človek.
+2. **Nastavenia počítača:** zmeniť sa smie iba to, čo je v zabudovanom katalógu, a iba na hodnotu z katalógu alebo späť na pôvodnú. Jedinou výnimkou je názov počítača, pracovnej skupiny a disku s Windows, ten píše človek.
 3. **Záznam na vrátenie:** nikto bez práv správcu nesmie určiť, čo skrytá časť vráti.
 4. **Nastavenia konta:** patria tomu, kto pri počítači sedí, nie správcovi, ktorý iba potvrdil UAC.
 
@@ -29,7 +29,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri dvoch z nich 
 | Vymení `Zora.exe`, kým človek číta otázku UAC | Okno drží súbor od svojho štartu až do konca otvorený, takže sa nedá prepísať, zmazať ani premenovať. |
 | Vydáva sa za skrytú časť | Kanál má náhodný názov (256 bitov), jedinú inštanciu, prístup iba pre konto okna, Administrators a SYSTEM a nepripustí nikoho z iného počítača. Okno prijme iba proces, ktorý samo spustilo; iného odpojí. |
 | Vydáva sa za okno | Skrytá časť hovorí iba s procesom, ktorý ju spustil, a pripája sa tak, že druhá strana nemôže konať v jej mene. Z akého súboru okno beží, sa neoveruje: program pod tým istým kontom môže ovládnuť aj pravé okno, takže by to nič nedokázalo. Bráni sa riadok nižšie. |
-| Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“ a „vráť posledné zmeny počítača“, a to raz za jedno potvrdenie UAC. Označenia hľadá vo vlastnom katalógu medzi voľbami počítača. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača a pracovnej skupiny, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
+| Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“ a „vráť posledné zmeny počítača“, a to raz za jedno potvrdenie UAC. Označenia hľadá vo vlastnom katalógu medzi voľbami počítača. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača, pracovnej skupiny a disku, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
 | Podvrhne, zmení alebo vopred zablokuje záznam počítača | Do `HKLM\SOFTWARE` bežné konto nezapíše a nič v ňom nevytvorí. Záznam iného druhu, poškodený alebo pridlhý sa odmietne s dôvodom. Bez uloženého záznamu sa nič nezmení. Dve ZORY naraz nikdy nedostanú ten istý záznam. |
 | Zmení premenné prostredia konta | Skrytá časť ich nepoužíva: register, systémový priečinok ani knižnice od nich nezávisia. |
 | Dostane do záznamu cudziu hodnotu | Miesto zápisu sa berie z katalógu, zo záznamu iba pôvodná hodnota prípustného typu a tvaru. |
@@ -38,12 +38,13 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri dvoch z nich 
 
 ## Text od človeka
 
-Názov počítača a pracovnej skupiny sú jediné texty, ktoré prejdú z okna do skrytej časti.
+Názov počítača, pracovnej skupiny a disku sú jediné texty, ktoré prejdú z okna do skrytej časti.
 
 - **Pravidlá sú na jednom mieste**, v `crates/zora-core/src/names.rs`: najviac 15 znakov, písmená bez diakritiky, číslice a pomlčka, v skupine aj podčiarkovník; nie vyhradené slovo, pri počítači nie samé číslice. Skupina a počítač sa nesmú volať rovnako, ani pred reštartom, keď platí ešte starý názov. Okno podľa nich povie, čo je zle, stránka o tom nerozhoduje.
+- **Názov disku** má vlastné pravidlá: najviac 32 znakov (hranica NTFS), bez neviditeľných znakov, bez znakov, ktoré nesmú byť v názve súboru, a bez medzery na kraji. Diakritika neprekáža. Meniť sa dá iba disk, na ktorom je Windows; ktorý to je, zistí skrytá časť od Windows, okno ani žiadosť písmeno disku neposiela.
 - **Skrytá časť text overí znova sama** a porovná ho aj s dnešnými názvami. Text pri inej voľbe, chýbajúci, neplatný alebo pridlhý znamená odmietnutie celej žiadosti.
-- **Text ide iba do dvoch volaní Windows**, `NetJoinDomain` a `SetComputerNameExW`. Do cesty ani príkazu ho ZORA nedáva a do registra ho zapíše iba ako údaj v zázname na vrátenie.
-- **Pri vracaní** musí názov, ktorý ZORA nastavila, spĺňať tie isté pravidlá. Pôvodný ich spĺňať nemusí, Windows pustí napríklad skupinu s medzerou. Prijme sa preto všetko okrem toho, čo zakazuje sám Windows: riadiace a zakázané znaky, medzera na kraji a priveľká dĺžka. Názov, ktorý by tým neprešiel, ZORA ani nezmení.
+- **Text ide iba do troch volaní Windows**, `NetJoinDomain`, `SetComputerNameExW` a `SetVolumeLabelW`. Do cesty ani príkazu ho ZORA nedáva a do registra ho zapíše iba ako údaj v zázname na vrátenie.
+- **Pri vracaní** musí názov, ktorý ZORA nastavila, spĺňať tie isté pravidlá. Pôvodný ich spĺňať nemusí, Windows pustí napríklad skupinu s medzerou. Prijme sa preto všetko okrem toho, čo zakazuje sám Windows: riadiace a zakázané znaky, medzera na kraji a priveľká dĺžka. Názov, ktorý by tým neprešiel, ZORA ani nezmení. Pôvodný názov disku môže byť aj prázdny.
 - **V doméne a v organizácii** (Microsoft Entra) názvy určuje správca, ZORA ich tam nečíta ani nemení. Zisťuje to bez práv správcu cez `NetGetJoinInformation` a `NetGetAadJoinInformation`. Pracovné konto pridané na vlastnom počítači neprekáža. Správu počítača bez takého zaradenia ZORA nezisťuje.
 
 ## Zvuky konta
@@ -54,6 +55,12 @@ Voľba „Bez zvukov Windows“ je jediná, pri ktorej názvy kľúčov registra
 - **Názov programu a udalosti** nesmie byť prázdny, dlhší než 255 znakov ani obsahovať opačnú lomku alebo riadiaci znak, takže nemôže ukázať na iný kľúč. Programov aj udalostí v jednom programe je najviac 1024.
 - **Zvuk** je iba text do 1024 bajtov. ZORA ho vráti do registra, súbor neotvára ani nehľadá. Prehrá ho až Windows, rovnako ako ktorýkoľvek zvuk, ktorý si konto nastaví samo.
 - **Skrytá časť** zvuky ani ikony konta nemení, ani keď ich dostane v zázname alebo v žiadosti.
+
+## Politiky a chránené nastavenia
+
+- **Politiky konta** (`HKCU\Software\Policies` a `…\CurrentVersion\Policies`) Windows bežnému kontu zapísať nedovolí a skrytá časť do konta nezapisuje. Katalóg ich preto odmietne už pri overení a používa iba politiky počítača.
+- **Miniaplikácie:** politiku `AllowNewsAndInterests` a hodnotu `TaskbarDa` chráni Windows (ovládač UCPD) aj pred programom s právami správcu. ZORA túto ochranu neobchádza, preto takú voľbu nemá.
+- **Lepkavé klávesy:** ich skratku ZORA nemení, keď je funkcia zapnutá, ani pri vracaní. Kto ju potrebuje, nesmie prísť o ovládanie klávesnice.
 
 ## Čo smie stránka okna
 
@@ -78,11 +85,12 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 
 - `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinok `logy`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč.
+- Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať. Nič iné tam ZORA nedáva.
 
-V záznamoch na vrátenie je pôvodný aj nový názov počítača a pracovnej skupiny, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom; v `logy` je iba druh schémy. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
+V záznamoch na vrátenie je pôvodný aj nový názov počítača, pracovnej skupiny a disku, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom; v `logy` je iba druh schémy. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
 
-Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta, počítača a pracovnej skupiny, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Pri zmene názvu je v ňom iba „názov počítača: <pôvodný> → <nový>“. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
+Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta, počítača a pracovnej skupiny, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Pri zmene názvu, aj názvu disku, je v ňom iba „názov počítača: <pôvodný> → <nový>“. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
 
 Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 

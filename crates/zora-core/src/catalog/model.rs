@@ -147,6 +147,8 @@ pub enum Operation {
     Explorer(ExplorerOperation),
     /// Zvuky udalostí Windows a programov pre prihlásené konto.
     SoundScheme(SoundScheme),
+    /// Či päť stlačení Shift zapne Lepkavé klávesy. Kto ich používa, tomu sa nemení nič.
+    StickyKeysShortcut(bool),
     /// Názov, ktorý napíše človek.
     Text(TextOperation),
     /// Úkon, ktorý má v programe vlastný kód.
@@ -345,8 +347,6 @@ pub struct TextOperation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpecialOperation {
-    /// Názov systémového disku.
-    VolumeLabel,
     /// Odobratie starého protokolu SMB1.
     Smb1Removal,
     /// Vypnutie ochrany systému a zmazanie bodov obnovenia.

@@ -8,7 +8,7 @@ use crate::catalog::{
     ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, VisualEffect,
     is_guid, is_time_zone_id,
 };
-use crate::names::Name;
+use crate::names::{Name, Named, may_be_label};
 use crate::sounds::Sounds;
 
 /// Najdlhší text z registra, ktorý ZORA uloží do záznamu (v bajtoch).
@@ -44,10 +44,14 @@ pub enum Place {
     Explorer(ExplorerOption),
     /// Zvuky udalostí Windows a programov.
     Sounds,
+    /// Skratka 5× Shift, ktorá zapína Lepkavé klávesy.
+    StickyKeysShortcut,
     /// Pracovná skupina.
     Workgroup,
     /// Názov počítača, ktorý platí po najbližšom reštarte.
     ComputerName,
+    /// Názov disku, na ktorom je Windows. Ktorý to je, zistí vždy až `zora-win`.
+    VolumeLabel,
 }
 
 impl Place {
@@ -84,10 +88,12 @@ pub enum State {
     Power(BTreeMap<String, PowerValues>),
     /// Časové pásmo.
     TimeZone(TimeZoneState),
-    /// Zapnuté alebo vypnuté (vizuálny efekt, voľba Prieskumníka).
+    /// Zapnuté alebo vypnuté (vizuálny efekt, voľba Prieskumníka, skratka klávesnice).
     Switch(bool),
     /// Názov počítača alebo pracovnej skupiny.
     Name(Name),
+    /// Názov disku; prázdny znamená disk bez názvu. Veľkosť písmen v ňom rozhoduje.
+    Label(String),
     /// Zvuková schéma a zvuky udalostí.
     Sounds(Sounds),
 }
@@ -196,6 +202,7 @@ impl State {
             Self::Power(plans) => plans.keys().all(|plan| is_guid(plan)),
             Self::TimeZone(zone) => is_time_zone_id(&zone.id),
             Self::Sounds(sounds) => sounds.is_well_formed(),
+            Self::Label(label) => may_be_label(label),
             Self::Registry(_) | Self::Service(_) | Self::Switch(_) | Self::Name(_) => true,
         }
     }
@@ -219,6 +226,7 @@ impl Operation {
             Self::SystemParameter(parameter) => Place::SystemParameter(parameter.effect),
             Self::Explorer(explorer) => Place::Explorer(explorer.option),
             Self::SoundScheme(_) => Place::Sounds,
+            Self::StickyKeysShortcut(_) => Place::StickyKeysShortcut,
             Self::Text(field) => field.name.place(),
             Self::Special(_) => return None,
         })
@@ -255,12 +263,16 @@ impl Operation {
                 State::Switch(parameter.enabled)
             }
             (Self::Explorer(explorer), State::Switch(_)) => State::Switch(explorer.enabled),
+            (Self::StickyKeysShortcut(enabled), State::Switch(_)) => State::Switch(*enabled),
             (Self::SoundScheme(SoundScheme::None), State::Sounds(now)) => {
                 State::Sounds(now.silenced())
             }
             // Bez textu ostáva dnešný názov.
             (Self::Text(field), State::Name(now)) if field.name.may_exist(now) => {
                 State::Name(field.text.clone().map_or_else(|| now.clone(), Name))
+            }
+            (Self::Text(field), State::Label(now)) if field.name == Named::Volume => {
+                State::Label(field.text.clone().unwrap_or_else(|| now.clone()))
             }
             _ => return None,
         })
@@ -271,7 +283,9 @@ impl Operation {
     pub(crate) fn may_have_set(&self, applied: &State) -> bool {
         self.goal(applied).is_some()
             && match (self, applied) {
-                (Self::Text(field), State::Name(name)) => field.name.check(&name.0).is_ok(),
+                (Self::Text(field), State::Name(Name(name)) | State::Label(name)) => {
+                    field.name.check(name).is_ok()
+                }
                 (_, State::Sounds(sounds)) => sounds.is_silenced(),
                 _ => *applied != State::Registry(None),
             }

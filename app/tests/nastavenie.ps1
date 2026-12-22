@@ -71,7 +71,7 @@ function Log([string] $koniec) {
     $subor = NajnovsiLog
     Over ($subor.Name -match "^log-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}(-\d+)?\.txt$") "názov záznamu: $($subor.Name)"
     $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($subor.FullName))
-    foreach ($nazov in 'PC-01', 'SKUPINA', $skupina) { Over (-not $text.Contains($nazov)) "v zázname je názov počítača alebo skupiny: $text" }
+    foreach ($nazov in 'PC-01', 'SKUPINA', 'WIN11', $skupina) { Over (-not $text.Contains($nazov)) "v zázname je názov počítača alebo skupiny: $text" }
     foreach ($tajne in $env:USERNAME, $env:COMPUTERNAME, '\\', $env:USERPROFILE) { Over (-not $text.Contains($tajne, 'OrdinalIgnoreCase')) 'v zázname je meno konta, počítača alebo cesta v sieti' }
     if ($koniec) {
         Over ($text.Contains("`n$koniec`r`n") -and $text.EndsWith("Koniec záznamu.`r`n")) "záznam nekončí <$koniec>: $text"
@@ -85,7 +85,7 @@ function Rozdiel([string] $a, [string] $b) {
 }
 
 # Čo voľby konta samy o sebe zmenia; zvyšok stavu je počítač.
-function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky)' }) -join "`n" }
+function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky|lepkave|katalog HKCU)' }) -join "`n" }
 
 # Čo udalosti hrajú a ktorá schéma je vybraná; ostatné je iba pamäť okna Zvuk.
 function Hra([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -match '^zvuky\\Schemes( \[\]|\\Apps\\.*\\\.Current \[\]) = ' }) -join "`n" }
@@ -121,6 +121,8 @@ try {
     $predOknom = StavPocitaca
     $oknoPred = (OknoIkon), (OknoZvuku)
     $plochaPred = NaPloche
+    $nastaveniaPred = OknoNastaveni
+    $disk = (Get-Volume $env:SystemDrive[0]).FileSystemLabel
     $null = OknoZvuku 'No Sounds'
     $hraWindows = Hra (StavPocitaca)
     Over ($hraWindows -ne (Hra $predOknom) -and $hraWindows.Contains('zvuky\Schemes [] = String .None')) "okno Zvuk schému nevybralo: $(Rozdiel (Hra $predOknom) $hraWindows)"
@@ -142,8 +144,21 @@ try {
     Over (-not (JeZaskrtnute 'Názov počítača') -and -not (Tlacidlo '^Spustiť vybrané$').Current.IsEnabled) 'zlý názov pustí ďalej'
     Napis 'Nový názov počítača' 'PC-01'
     $null = Pockaj 'názov sa zaškrtne sám' { JeZaskrtnute 'Názov počítača' } 10
+    # Aj voľby, ktoré vopred zaškrtnuté nie sú, a názov disku s diakritikou by prešiel, s dvojbodkou nie.
+    foreach ($volba in ('^Súkromie', 'Diagnostické údaje na minimum'), ('^Plocha', 'Bez priehľadnosti')) {
+        Stlac (Tlacidlo $volba[0])
+        $policko = Pockaj $volba[1] { Policko $volba[1] } 10
+        $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        $null = Pockaj "zaškrtnuté $($volba[1])" { JeZaskrtnute $volba[1] } 10
+    }
+    Stlac (Tlacidlo '^Počítač')
+    $null = Pockaj 'dnešný názov disku' { (Texty) -contains "Dnes: $disk" } 10
+    Napis 'Nový názov disku' 'C:'
+    $null = Pockaj 'dôvod pri zlom názve disku' { MaText '^Znak „:“ v názve byť nemôže' } 10
+    Napis 'Nový názov disku' 'WIN11'
+    $null = Pockaj 'názov disku sa zaškrtne sám' { JeZaskrtnute 'Názov disku s Windows' } 10
     Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
-    foreach ($text in $skupina, 'SKUPINA', $pocitac, 'PC-01') { Over ((Texty) -contains $text) "v potvrdení chýba $text" }
+    foreach ($text in $skupina, 'SKUPINA', $pocitac, 'PC-01', $disk, 'WIN11') { Over ((Texty) -contains $text) "v potvrdení chýba $text" }
     $sucet = MaText '^Zmen(í|ia) sa \d+'
     Over ($sucet -match '^Zmen(?:í|ia) sa (\d+) \w+: (\d+) v počítači, (\d+) v konte\.$' -and [int] $Matches[1] -eq [int] $Matches[2] + [int] $Matches[3] -and [int] $Matches[2] -ge 5) "počty: $sucet"
     Over ([bool] (MaText 'Windows sa pri tom opýta na povolenie')) 'chýba veta o povolení'
@@ -158,14 +173,23 @@ try {
     foreach ($riadok in 'pasmo = Central Europe Standard Time', 'sluzba = Disabled Stopped', 'edge pozadie = DWord 0', 'edge start = DWord 0', 'pomoc = DWord 0', 'prehravanie = DWord 255', 'pripony skryte = DWord 0', 'efekty = 0 0 0', 'siet 3c0bc021 \S+ = 900', 'siet 29f6c1db \S+ = 0', 'skupina = SKUPINA', 'nazov novy netbios = String PC-01', 'zvuk pri spusteni = DWord 1', 'zvuk pri spusteni v okne = DWord 1', 'nazov novy dns = String PC-01', "nazov teraz dns = String $pocitac") {
         Over ($po -match "(?m)^$riadok") "po nastavení neplatí <$riadok>: $(IbaPocitac $po)"
     }
+    foreach ($riadok in 'disk = WIN11', 'lepkave = String 506') { Over ($po -match "(?m)^$riadok\r?$") "po nastavení neplatí <$riadok>: $(IbaPocitac $po)" }
+    # Všetko, čo sľubuje katalóg; služba, ktorú tento Windows nemá, sa vynechá.
+    $riadky = $po -split "`r?`n"
+    $ciel = & pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/stav.ps1" -Ciel | Where-Object { $_ -match '^katalog ' }
+    $chyba = $ciel | Where-Object { $_ -notin $riadky -and $_.Replace('Disabled Stopped', 'nie je') -notin $riadky }
+    Over ($ciel.Count -gt 40 -and -not $chyba) "z katalógu neplatí: $($chyba -join '; ')"
     Over ((Hra $po) -eq $hraWindows) "zvuky sú iné, než aké po No Sounds nastaví Windows: $(Rozdiel $hraWindows (Hra $po))"
     try { $null = Pockaj 'ikony na ploche' { (NaPloche) -eq ($ikony -join ', ') } 15 } catch { throw "$_; vidno: $(NaPloche)" }
     $oknoPo = (OknoIkon), (OknoZvuku)
     Over (($oknoPo -join '; ') -eq '1 1 1 1 1; No Sounds, pri spustení 0') "okná Windows ukazujú: $($oknoPo -join '; ')"
-    Over ((StavPocitaca) -eq $po) 'pohľad do okien Windows niečo zmenil, skúška je chybná'
+    $nastaveniaPo = OknoNastaveni
+    Over ($nastaveniaPo -match '^Off( Off)*$') "Nastavenia po zmene ukazujú $nastaveniaPo, predtým $nastaveniaPred"
+    Over ((StavPocitaca) -eq $po) "pohľad do okien Windows niečo zmenil, skúška je chybná: $(Rozdiel $po (StavPocitaca))"
     $textNastavenia = Log 'Hotovo'
     Over (@(Zaznamy).Count -eq 1 -and @(ZaznamyKonta).Count -eq 1) 'má byť jeden záznam na vrátenie pre počítač a jeden pre konto'
     $dobre.Add("nastavenie: $sucet $suhrn")
+    $dobre.Add("overených hodnôt a služieb katalógu: $($ciel.Count); prepínače v Nastaveniach: $nastaveniaPred → $nastaveniaPo")
 
     # ---- priečinok so záznamom ----
     Stlac (Tlacidlo '^Otvoriť priečinok so záznamom$')
@@ -241,7 +265,7 @@ try {
     Over ([bool] (Tlacidlo '^Skúsiť znova$')) 'chýba Skúsiť znova'
     $teraz = StavPocitaca
     Over ((IbaPocitac $teraz) -eq (IbaPocitac $pred)) "bez povolenia sa zmenil počítač: $(Rozdiel $pred $teraz)"
-    Over ($teraz -match '(?m)^pripony skryte = DWord 0' -and $teraz -match '(?m)^efekty = 0 0 0') 'voľby konta sa bez povolenia nenastavili'
+    Over ($teraz -match '(?m)^pripony skryte = DWord 0' -and $teraz -match '(?m)^efekty = 0 0 0' -and $teraz -match '(?m)^lepkave = String 506') 'voľby konta sa bez povolenia nenastavili'
     Over (-not (Zaznamy) -and @(ZaznamyKonta).Count -eq 1) 'záznamy na vrátenie nesedia'
     $textOdmietnutia = Log 'Hotovo iba čiastočne'
     Over ($textOdmietnutia -match 'Povolenie na zmenu počítača: nie') $textOdmietnutia

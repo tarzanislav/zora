@@ -14,7 +14,7 @@ use zora_core::catalog::{Restart, Scope, Setting};
 use zora_core::describe::{Words, takes_effect};
 use zora_core::names::{Name, Named, current, is_active};
 use zora_core::state::{Place, State};
-use zora_core::system::System;
+use zora_core::system::{Reading, System};
 use zora_helper::Session;
 use zora_helper::protocol::{Reply, SetReport, SetResult, UndoResult};
 
@@ -252,8 +252,8 @@ fn lock(data: &Path) -> Result<File, String> {
     }
 }
 
-/// Doplní názvy počítača a skupiny, dnešné aj tie z voľby alebo zo záznamu. Mohli by prísť v texte
-/// chyby.
+/// Doplní názvy počítača, skupiny a disku, dnešné aj tie z voľby alebo zo záznamu. Mohli by prísť
+/// v texte chyby.
 fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
     let mut hidden = host.hidden.clone();
     let system = host.words.system;
@@ -261,10 +261,18 @@ fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidde
     let now = now.filter_map(|named| Some((named.place(), State::Name(current(system, named)?))));
     let active = system.active_name().map(State::Name);
     let active = active.map(|name| (Place::ComputerName, name));
-    for (place, state) in names.chain(now).chain(active) {
+    let label = match system.read(&Place::VolumeLabel) {
+        Ok(Reading::Found(label)) => Some((Place::VolumeLabel, label)),
+        _ => None,
+    };
+    for (place, state) in names.chain(now).chain(active).chain(label) {
         match (place, state) {
             (Place::ComputerName, State::Name(Name(name))) => hidden.add(name, "<počítač>"),
             (Place::Workgroup, State::Name(Name(name))) => hidden.add(name, "<skupina>"),
+            // Disk sa môže volať aj „Windows“, preto sa skryje iba tam, kde ide naozaj o názov.
+            (Place::VolumeLabel, State::Label(label)) if !label.is_empty() => {
+                hidden.add(format!("„{label}“"), "„<disk>“");
+            }
             _ => {}
         }
     }

@@ -2,10 +2,13 @@
   "format": 1,
   "groups": [
     { "id": "pocitac", "name": "Počítač" },
+    { "id": "sluzby", "name": "Služby" },
     { "id": "siet", "name": "Sieť" },
     { "id": "napajanie", "name": "Napájanie" },
+    { "id": "sukromie", "name": "Súkromie a reklamy" },
+    { "id": "panel", "name": "Štart a panel úloh" },
     { "id": "plocha", "name": "Plocha a Prieskumník" },
-    { "id": "zvuky", "name": "Zvuky" },
+    { "id": "zvuky", "name": "Zvuky a klávesnica" },
     { "id": "edge", "name": "Edge" }
   ],
   "settings": [
@@ -29,6 +32,27 @@
       "weakens_security": false,
       "operations": [
         { "time-zone": { "id": "Central Europe Standard Time" } }
+      ]
+    },
+    {
+      "id": "pocitac.nazov-disku",
+      "group": "pocitac",
+      "recommended": false,
+      "name": "Názov disku s Windows",
+      "description": "Dá disku, na ktorom je Windows (zvyčajne C:), názov, ktorý napíšeš. V Prieskumníkovi ho potom ľahko rozoznáš od ostatných diskov. Písmeno disku ani súbory sa nemenia. Ak je pole prázdne, názov ostane, aký je.",
+      "side_effect": "Zmení sa iba meno, pod ktorým disk vidíš.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setvolumelabelw"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "text": { "name": "volume", "label": "Nový názov disku", "hint": "Najviac 32 znakov, diakritika a medzery neprekážajú.", "example": "WIN11" }
+        }
       ]
     },
     {
@@ -185,6 +209,172 @@
       ]
     },
     {
+      "id": "pocitac.edge-bez-uvodu",
+      "group": "edge",
+      "recommended": true,
+      "name": "Edge bez sprievodcu a ponúk",
+      "description": "Edge po prvom otvorení neukáže úvodného sprievodcu a neprenáša údaje z iného prehliadača. Neponúka sa ako predvolený prehliadač, neukazuje odporúčania ani karty s reklamou na svoje funkcie.",
+      "side_effect": "Záložky a heslá z iného prehliadača treba v Edge preniesť ručne. Tieto voľby budú v Edge zamknuté a Edge môže ukazovať, že ho spravuje organizácia. Sprievodca zmizne po novom otvorení Edge.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/hidefirstrunexperience",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/DefaultBrowserSettingsCampaignEnabled",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/showrecommendationsenabled",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "úvodný sprievodca Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "HideFirstRunExperience",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "povolený" }, { "data": { "dword": 1 }, "text": "skrytý" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "prenos údajov pri prvom otvorení Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "AutoImportAtFirstRun",
+            "data": { "dword": 4 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 4 }, "text": "vypnutý" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "ponuka Edge ako predvoleného",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "DefaultBrowserSettingsCampaignEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "odporúčania v Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "ShowRecommendationsEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "návrhy a tipy Microsoftu v Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "SpotlightExperiencesAndRecommendationsEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "karty s ponukami v Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "PromotionalTabsEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.edge-bez-doplnkov",
+      "group": "edge",
+      "recommended": true,
+      "name": "Edge bez bočného panela a noviniek",
+      "description": "V Edge zmizne bočný panel, nákupný asistent, odmeny a novinky na novej karte. Reklamy a obsah sa neprispôsobujú podľa toho, čo prezeráš.",
+      "side_effect": "Aplikácie v bočnom paneli a porovnanie cien v obchodoch nebudú dostupné. Ikony Copilota sa voľba netýka. Tieto voľby budú v Edge zamknuté a Edge môže ukazovať, že ho spravuje organizácia.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/hubssidebarenabled",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-browser-policies/personalizationreportingenabled",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "bočný panel Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "HubsSidebarEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "nákupný asistent v Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "EdgeShoppingAssistantEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "odmeny Microsoft Rewards v Edge",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "ShowMicrosoftRewards",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "novinky na novej karte",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "NewTabPageContentEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "údaje na prispôsobenie",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+            "value": "PersonalizationReportingEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje nastavenie Edge",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
+      ]
+    },
+    {
       "id": "pocitac.automaticke-prehravanie",
       "group": "pocitac",
       "recommended": true,
@@ -271,6 +461,341 @@
       "weakens_security": false,
       "operations": [
         { "service": { "label": "Vzdialený register", "name": "RemoteRegistry", "start": "disabled", "stop": true } }
+      ]
+    },
+    {
+      "id": "pocitac.pady-programov",
+      "group": "pocitac",
+      "recommended": true,
+      "name": "Pády programov neposielať",
+      "description": "Keď program spadne, Windows neukáže okno s hlásením a údaje o páde nepošle Microsoftu. Záznam o páde ostane v Prehliadači udalostí. Služba na hlásenie chýb ostáva zapnutá.",
+      "side_effect": "Program po páde iba zmizne a Windows neponúkne hľadanie riešenia. Microsoft sa o chybe nedozvie.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-errorreporting",
+        "https://learn.microsoft.com/en-us/windows/win32/wer/wer-settings"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "odosielanie údajov o pádoch",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+            "value": "Disabled",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "povolené" }, { "data": { "dword": 1 }, "text": "zakázané" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "okno po páde programu",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+            "value": "DontShowUI",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "povolené" }, { "data": { "dword": 1 }, "text": "skryté" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.nove-konta",
+      "group": "pocitac",
+      "recommended": true,
+      "name": "Nové kontá bez úvodných otázok",
+      "description": "Nové konto sa po prvom prihlásení nepýta na nastavenia súkromia a neukáže uvítaciu animáciu, takže je skôr pripravené. Existujúcich kont sa to netýka.",
+      "side_effect": "Voľby súkromia si nové konto samo nevyberie, ostanú predvolené. Treba ich skontrolovať v Nastavenia → Súkromie a zabezpečenie. Konto Microsoft nedostane pri prvom prihlásení ponuku služieb.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy",
+        "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-windowslogon"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "otázky o súkromí pri novom konte",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\OOBE",
+            "value": "DisablePrivacyExperience",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "povolené" }, { "data": { "dword": 1 }, "text": "vypnuté" }]
+          }
+        },
+        {
+          "policy": {
+            "label": "animácia pri prvom prihlásení",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+            "value": "EnableFirstLogonAnimation",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.nepotrebne-sluzby",
+      "group": "sluzby",
+      "recommended": true,
+      "name": "Vypnúť zriedka používané služby",
+      "description": "Zakáže a zastaví služby, ktoré bežný počítač nepotrebuje: stiahnuté mapy (MapsBroker), predvádzací režim z obchodu (RetailDemo), peňaženku (WalletService), staré faxovanie (Fax) a spojenie zariadení AllJoyn (AJRouter). Ktorá v počítači nie je, tá sa vynechá.",
+      "side_effect": "Prestane fungovať faxovanie cez Windows a mapy stiahnuté na použitie bez internetu. Väčšina týchto služieb bežne nebeží, zrýchlenie preto asi nespozoruješ.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services",
+        "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remote-desktop-services-vdi-optimize-configuration"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "service": {"label": "Stiahnuté mapy", "name": "MapsBroker", "start": "disabled", "stop": true} },
+        { "service": {"label": "Predvádzací režim", "name": "RetailDemo", "start": "disabled", "stop": true} },
+        { "service": {"label": "Peňaženka", "name": "WalletService", "start": "disabled", "stop": true} },
+        { "service": {"label": "Fax", "name": "Fax", "start": "disabled", "stop": true} },
+        { "service": {"label": "Smerovač AllJoyn", "name": "AJRouter", "start": "disabled", "stop": true} }
+      ]
+    },
+    {
+      "id": "pocitac.sluzby-telefonu",
+      "group": "sluzby",
+      "recommended": true,
+      "name": "Vypnúť mobilný hotspot a služby telefónu",
+      "description": "Zakáže a zastaví služby Mobilný hotspot (icssvc), Telefón (PhoneSvc) a Smerovač SMS (SmsRouter). Hodí sa na počítač, ktorý nedelí svoj internet a nemá kartu SIM.",
+      "side_effect": "Počítač nebude môcť zdieľať internet ako mobilný hotspot. Nemusia fungovať ani hovory a správy SMS cez počítač. Ak niečo z toho používaš, voľbu nechaj nezaškrtnutú.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services",
+        "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remote-desktop-services-vdi-optimize-configuration"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "service": {"label": "Mobilný hotspot", "name": "icssvc", "start": "disabled", "stop": true} },
+        { "service": {"label": "Telefón", "name": "PhoneSvc", "start": "disabled", "stop": true} },
+        { "service": {"label": "Smerovač SMS", "name": "SmsRouter", "start": "disabled", "stop": true} }
+      ]
+    },
+    {
+      "id": "pocitac.sluzby-xbox",
+      "group": "sluzby",
+      "recommended": true,
+      "name": "Vypnúť služby Xbox",
+      "description": "Zakáže a zastaví štyri služby, ktoré potrebujú iba hry: prihlásenie do siete Xbox, ukladanie hier do cloudu, sieťové hranie a príslušenstvo Xbox. Hodí sa na počítač, na ktorom sa nehrá.",
+      "side_effect": "Hry z Microsoft Store a Xbox Game Pass sa nemusia dať spustiť, uložené pozície sa neprenesú do cloudu a ovládač Xbox nemusí fungovať. Ak na počítači hráš, voľbu nechaj nezaškrtnutú.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services",
+        "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remote-desktop-services-vdi-optimize-configuration"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "service": {"label": "Xbox – ukladanie hier", "name": "XblGameSave", "start": "disabled", "stop": true} },
+        { "service": {"label": "Xbox – prihlásenie", "name": "XblAuthManager", "start": "disabled", "stop": true} },
+        { "service": {"label": "Xbox – sieť", "name": "XboxNetApiSvc", "start": "disabled", "stop": true} },
+        { "service": {"label": "Xbox – príslušenstvo", "name": "XboxGipSvc", "start": "disabled", "stop": true} }
+      ]
+    },
+    {
+      "id": "pocitac.bez-reklamneho-id",
+      "group": "sukromie",
+      "recommended": true,
+      "name": "Bez reklamného ID",
+      "description": "Aplikácie nedostanú reklamné ID, podľa ktorého by ti ukazovali reklamy na mieru. Platí pre všetky kontá.",
+      "side_effect": "Reklám v aplikáciách nebude menej, iba nebudú vyberané podľa teba. Voľba v Nastaveniach bude zamknutá a môže ukazovať, že ju spravuje organizácia.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-privacy"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "reklamné ID",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
+            "value": "DisabledByGroupPolicy",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "povolené" }, { "data": { "dword": 1 }, "text": "zakázané" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.bez-noviniek-vo-hladani",
+      "group": "sukromie",
+      "recommended": true,
+      "name": "Vyhľadávanie bez obrázkov a noviniek",
+      "description": "V poli a v okne Vyhľadávania sa neukážu denné obrázky, výročia a novinky z internetu. Hľadanie programov, súborov a nastavení funguje ďalej.",
+      "side_effect": "Voľba v Nastaveniach bude zamknutá. Webové výsledky pri písaní vypína iná voľba.",
+      "restart": "sign-out",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "obrázky a novinky vo vyhľadávaní",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+            "value": "EnableDynamicContentInWSB",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.telemetria-na-minimum",
+      "group": "sukromie",
+      "recommended": false,
+      "name": "Diagnostické údaje na minimum",
+      "description": "Windows pošle Microsoftu iba povinné diagnostické údaje, nepovinné nie. Úplne vypnúť sa vo verziách Home a Pro nedajú, preto to ZORA ani nesľubuje.",
+      "side_effect": "Voľba v Nastaveniach bude zamknutá. Skúšobné verzie Windows (Insider) potrebujú nepovinné údaje a nemusia sa ponúkať. Ak máš v Enterprise alebo Education nastavené „iba zabezpečenie“, je to ešte menej a voľbu nespúšťaj.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-system"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "diagnostické údaje",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+            "value": "AllowTelemetry",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "iba zabezpečenie" }, { "data": { "dword": 1 }, "text": "iba povinné" }, { "data": { "dword": 3 }, "text": "aj nepovinné" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.start-bez-odporucani",
+      "group": "panel",
+      "recommended": true,
+      "name": "Štart bez odporúčaní",
+      "description": "Z ponuky Štart zmizne časť Odporúčané, takže ostane viac miesta na programy. Platí pre všetky kontá.",
+      "side_effect": "V Štarte neuvidíš naposledy otvorené súbory ani práve nainštalované programy. Súbory nájdeš v Prieskumníkovi.",
+      "restart": "sign-out",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22621,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-start"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "časť Odporúčané v Štarte",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+            "value": "HideRecommendedSection",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "viditeľná" }, { "data": { "dword": 1 }, "text": "skrytá" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.hladanie-ako-ikona",
+      "group": "panel",
+      "recommended": true,
+      "name": "Vyhľadávanie ako ikona",
+      "description": "Na paneli úloh bude namiesto širokého poľa iba ikona lupy. Hľadať sa dá rovnako, stačí aj otvoriť Štart a písať. Platí pre všetky kontá.",
+      "side_effect": "Vzhľad vyhľadávania sa nebude dať zmeniť v Nastaveniach, voľba bude zamknutá.",
+      "restart": "sign-out",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 26100,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "vyhľadávanie na paneli úloh",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+            "value": "SearchOnTaskbarMode",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "skryté" }, { "data": { "dword": 1 }, "text": "iba ikona" }, { "data": { "dword": 2 }, "text": "ikona s textom" }, { "data": { "dword": 3 }, "text": "pole" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pocitac.bez-zobrazenia-uloh",
+      "group": "panel",
+      "recommended": true,
+      "name": "Bez tlačidla Zobrazenie úloh",
+      "description": "Z panela úloh zmizne tlačidlo Zobrazenie úloh, ktoré ukazuje otvorené okná a plochy. To isté urobí aj kláves Windows + Tab. Platí pre všetky kontá.",
+      "side_effect": "Tlačidlo sa nebude dať vrátiť v Nastaveniach, voľba bude zamknutá.",
+      "restart": "sign-out",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22621,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-start"],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "policy": {
+            "label": "tlačidlo Zobrazenie úloh",
+            "hive": "HKLM",
+            "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+            "value": "HideTaskViewButton",
+            "data": { "dword": 1 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "viditeľné" }, { "data": { "dword": 1 }, "text": "skryté" }]
+          }
+        }
       ]
     },
     {

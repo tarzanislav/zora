@@ -9,6 +9,7 @@ $PSNativeCommandUseErrorActionPreference = $false
 $Zora = (Resolve-Path $Zora).Path
 $koren = "$PSScriptRoot/../.."
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$koren/catalog/$_.json" -Raw | ConvertFrom-Json).settings }
+$pocetSkupin = (Get-Content "$koren/catalog/pocitac.json" -Raw | ConvertFrom-Json).groups.Count
 # Server katalóg nepozná, tam sa žiadna voľba netýka.
 $windows11 = (Get-CimInstance Win32_OperatingSystem).ProductType -eq 1
 
@@ -27,7 +28,7 @@ try {
 
     # ---- zoznam ----
     $najdene = [ordered]@{}
-    foreach ($skupina in 0..5) {
+    foreach ($skupina in 0..($pocetSkupin - 1)) {
         $skupiny = @(Prvky $druhy::Button | Where-Object { $_.Current.Name -match 'vybrané \d+ z \d+' })
         Stlac $skupiny[$skupina]
         Start-Sleep -Milliseconds 300
@@ -47,11 +48,14 @@ try {
     Over (-not $chyba -and $najdene.Count -eq $katalog.Count) "v okne chýba: $($chyba -join ', '); vidno: $prehlad"
     # Voľby, do ktorých treba niečo napísať, sú prázdne a nezaškrtnuté.
     $sTextom = $katalog | Where-Object { $_.operations[0].text } | ForEach-Object name
-    Over (@($sTextom).Count -eq 2) "volieb s textom je $(@($sTextom).Count)"
+    Over (@($sTextom).Count -eq 3) "volieb s textom je $(@($sTextom).Count)"
+    $nezaskrtnute = $katalog | Where-Object { -not $_.recommended } | ForEach-Object name
+    $vybrane = @($katalog | Where-Object recommended).Count
     $zle = $najdene.Keys | Where-Object {
         $stav = $najdene[$_]
         if (-not $windows11) { $stav -ne 'Netýka sa' }
         elseif ($_ -in $sTextom) { $stav -ne 'Nezadané' }
+        elseif ($_ -in $nezaskrtnute) { $stav -notmatch '^(Treba zmeniť|Už nastavené)$' }
         else { $stav -notmatch '^(Treba zmeniť|Už nastavené), zaškrtnuté$' }
     }
     Over (-not $zle) "nečakaný stav volieb: $prehlad"
@@ -81,16 +85,16 @@ try {
     # ---- výber a Iba ukáž ----
     if ($windows11) {
         $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        $null = Pockaj 'menej vybraných' { (Texty) -contains '11 vybraných volieb' } 10
+        $null = Pockaj 'menej vybraných' { (Texty) -contains "$($vybrane - 1) vybraných volieb" } 10
         $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        $null = Pockaj 'znova všetky' { (Texty) -contains '12 vybraných volieb' } 10
+        $null = Pockaj 'znova všetky' { (Texty) -contains "$vybrane vybraných volieb" } 10
         Stlac (Tlacidlo '^Iba ukáž$')
         $suhrn = Pockaj 'náhľad' { Texty | Where-Object { $_ -match '^Zmeniť treba' } | Select-Object -First 1 }
-        $menene = @($najdene.Keys | Where-Object { $najdene[$_] -match '^Treba zmeniť' })
+        $menene = @($najdene.Keys | Where-Object { $najdene[$_] -eq 'Treba zmeniť, zaškrtnuté' })
         $vKonte = @($katalog | Where-Object { $_.scope -eq 'account' -and $_.name -in $menene }).Count
         Over ($suhrn -match "^Zmeniť treba $($menene.Count) \w+: $($menene.Count - $vKonte) v počítači, $vKonte v konte\.") "súhrn nesedí so zoznamom ($prehlad): $suhrn"
         $texty = Texty
-        $chyba = $katalog.name | Where-Object { $_ -notin $texty -and $_ -notin $sTextom }
+        $chyba = $katalog.name | Where-Object { $_ -notin $texty -and $_ -notin $nezaskrtnute }
         Over (-not $chyba) "v náhľade chýba: $($chyba -join ', ')"
         # register a služby slovami, nie technickým názvom a číslom
         foreach ($text in 'rozhoduje Windows', 'zakázaná', 'vypnuté pre všetky jednotky') { Over ($texty -contains $text) "v náhľade chýba <$text>" }

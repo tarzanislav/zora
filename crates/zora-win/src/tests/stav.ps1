@@ -1,6 +1,9 @@
 # Odčíta stav, ktorý menia voľby katalógu, nástrojmi Windows a bez ZORY. Iba číta.
 # Každý riadok má tvar „názov = hodnota“; výstup je bez diakritiky, aby nezávisel od kódovania.
-param([switch] $Nazvy) # iba názvy počítača a skupinu
+param(
+    [switch] $Nazvy, # iba názvy počítača a skupinu
+    [switch] $Ciel # namiesto stavu riadky, ktoré majú platiť po nastavení celého katalógu
+)
 $ErrorActionPreference = 'Stop'
 
 function Hodnota($nazov, $kluc, $hodnota) {
@@ -22,6 +25,16 @@ Hodnota 'nazov novy dns' $tcpip 'NV Hostname'
 Hodnota 'nazov teraz dns' $tcpip 'Hostname'
 "skupina = $((Get-CimInstance Win32_ComputerSystem).Workgroup)"
 if ($Nazvy) { exit 0 }
+
+# Hodnoty registra a služby priamo z katalógu, aby sa nová voľba porovnávala sama.
+$katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings.operations }
+$register = $katalog | ForEach-Object { $_.registry; $_.policy } | Where-Object { $_ }
+$sluzby = $katalog | ForEach-Object { $_.service } | Where-Object { $_ }
+if ($Ciel) {
+    foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
+    foreach ($s in $sluzby) { "katalog sluzba $($s.name) = Disabled Stopped" }
+    exit 0
+}
 
 "pasmo = $((Get-TimeZone).Id)"
 $pasmo = Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation'
@@ -62,6 +75,19 @@ $susedia = Get-Item $prehravanie -ErrorAction SilentlyContinue | ForEach-Object 
 $okna = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion'
 Hodnota 'zvuk pri spusteni' "$okna\Authentication\LogonUI\BootAnimation" 'DisableStartupSound'
 Hodnota 'zvuk pri spusteni v okne' "$okna\EditionOverrides" 'UserSetting_DisableStartupSound'
+
+foreach ($r in $register) { Hodnota "katalog $($r.hive)\$($r.key)\$($r.value)" "$($r.hive):\$($r.key)" $r.value }
+# Všetko, čo je v dotknutých kľúčoch politík; zápis vedľa by sa tu ukázal.
+foreach ($kluc in $register | Where-Object { $_.hive -eq 'HKLM' -and $_.key -like 'SOFTWARE\Policies\*' } | ForEach-Object key | Sort-Object -Unique) {
+    $k = Get-Item -LiteralPath "HKLM:\$kluc" -ErrorAction SilentlyContinue
+    if ($k) { foreach ($h in $k.GetValueNames() | Sort-Object) { "politiky $kluc [$h] = $($k.GetValueKind($h)) $($k.GetValue($h))" } }
+}
+foreach ($s in $sluzby) {
+    $je = Get-CimInstance Win32_Service -Filter "Name='$($s.name)'"
+    "katalog sluzba $($s.name) = $(if ($je) { "$($je.StartMode) $($je.State)$(if ($je.DelayedAutoStart) { ' oneskorene' })" } else { 'nie je' })"
+}
+"disk = $((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'").VolumeName)"
+Hodnota 'lepkave' 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags'
 
 # Celá vetva registra konta: každý kľúč aj každá hodnota, tak ako sú uložené.
 function Vetva($nazov, $kluc) {

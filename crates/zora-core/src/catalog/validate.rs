@@ -53,9 +53,9 @@ const COMPUTER_KEYS: &[&str] = &[
     r"SOFTWARE\Microsoft\Windows\CurrentVersion",
     r"SYSTEM\CurrentControlSet\Control",
 ];
-/// Kľúče, pod ktoré smie zapisovať nastavenie konta.
+/// Kľúče, pod ktoré smie zapisovať nastavenie konta. Politiky konta tu nie sú: Windows ich nedovolí
+/// zapísať bez práv správcu a skrytá časť do konta nezapisuje.
 const ACCOUNT_KEYS: &[&str] = &[
-    r"Software\Policies\Microsoft",
     r"Software\Microsoft\Windows\CurrentVersion",
     r"Control Panel",
     r"AppEvents",
@@ -74,6 +74,8 @@ const FORBIDDEN_KEYS: &[&str] = &[
     r"SYSTEM\CurrentControlSet\Control\Lsa",
     r"SYSTEM\CurrentControlSet\Control\SafeBoot",
 ];
+/// Politiky konta mimo `Software\Policies`; ani tie bežné konto nezapíše.
+const ACCOUNT_POLICIES: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies";
 
 /// Overí prečítané súbory ako jeden celok a vráti všetky chyby naraz.
 pub fn validate(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
@@ -205,7 +207,10 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
     match (operation, scope) {
         (Operation::Registry(_) | Operation::Policy(_), _)
         | (
-            Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::SoundScheme(_),
+            Operation::SystemParameter(_)
+            | Operation::Explorer(_)
+            | Operation::SoundScheme(_)
+            | Operation::StickyKeysShortcut(_),
             Scope::Account,
         )
         | (
@@ -249,6 +254,7 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::SoundScheme(_)
+        | Operation::StickyKeysShortcut(_)
         | Operation::Special(_) => {}
     }
 }
@@ -276,6 +282,9 @@ fn check_registry(scope: Scope, registry: &RegistryOperation, out: &mut Vec<Stri
     }
     if !allowed.iter().any(|p| is_under(&registry.key, p)) {
         out.push("kľúč registra nie je medzi povolenými".to_owned());
+    }
+    if scope == Scope::Account && is_under(&registry.key, ACCOUNT_POLICIES) {
+        out.push("politiku konta bežné konto zapísať nesmie".to_owned());
     }
     if FORBIDDEN_KEYS.iter().any(|p| is_under(&registry.key, p)) {
         out.push("tento kľúč registra je zakázaný z bezpečnostných dôvodov".to_owned());

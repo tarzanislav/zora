@@ -15,9 +15,14 @@ use crate::{find, outcome, run, undo};
 
 const GROUP: &str = "pocitac.skupina";
 const NAME: &str = "pocitac.nazov";
+const LABEL: &str = "pocitac.nazov-disku";
 
 fn named(name: &str) -> State {
     State::Name(Name(name.to_owned()))
+}
+
+fn labelled(label: &str) -> State {
+    State::Label(label.to_owned())
 }
 
 /// Počítač, na ktorom sa ešte nič nezmenilo.
@@ -133,7 +138,8 @@ fn group_and_computer_never_share_a_name() {
 fn empty_field_changes_nothing() {
     let catalog = embedded().unwrap().settings;
     let mut system = computer("STARY", "MOJA SKUPINA");
-    for id in [GROUP, NAME] {
+    system.set(&Place::VolumeLabel, labelled("Windows"));
+    for id in [GROUP, NAME, LABEL] {
         let setting = find(&catalog, id);
         assert!(!setting.recommended);
         assert_eq!(outcome(&mut system, setting).0, Outcome::AlreadySet);
@@ -294,4 +300,73 @@ fn unknown_edition_is_told_even_without_a_text() {
         let applies = !matches!(status, Status::NotApplicable(_));
         assert_eq!(applies, edition.is_some());
     }
+}
+
+#[test]
+fn volume_label_has_its_own_rules() {
+    let check = |text: &str| Named::Volume.check(text);
+    for good in ["WIN11", "Môj disk 1", "win-11_(C)", &"ž".repeat(32), "2026"] {
+        assert_eq!(check(good), Ok(()), "{good}");
+    }
+    for (bad, part) in [
+        ("", "prázdny"),
+        (" C", "na začiatku ani na konci"),
+        ("C\u{a0}", "na začiatku ani na konci"),
+        ("a\tb", "ktorý tam byť nemôže"),
+        ("a\0", "ktorý tam byť nemôže"),
+        // znaky, ktoré nevidno alebo otáčajú smer písma
+        ("a\u{200b}b", "ktorý tam byť nemôže"),
+        ("a\u{202e}b", "ktorý tam byť nemôže"),
+        ("a:b", "„:“"),
+        (r"C:\", "„:“"),
+        (&"a".repeat(33), "najviac 32 znakov, tento má 33"),
+        // dva znaky UTF-16 na jeden obrázok
+        (&"😀".repeat(17), "tento má 34"),
+    ] {
+        let problem = check(bad).unwrap_err();
+        assert!(problem.contains(part), "{bad:?}: {problem}");
+    }
+}
+
+#[test]
+fn volume_label_changes_exactly_and_returns_any_original() {
+    let catalog = embedded().unwrap().settings;
+    // Veľkosť písmen je pri disku zmena; pôvodný názov môže byť prázdny aj taký, aký ZORA nepustí.
+    for original in ["win11", "", " a*b?", "a\nb", &"x".repeat(32)] {
+        let mut system = Memory::new(vec![(Place::VolumeLabel, labelled(original))]);
+        let chosen = pick(&system, &[(LABEL, "WIN11")]).unwrap();
+        let (result, record) = outcome(&mut system, &chosen[0]);
+        assert_eq!(result, Outcome::Changed, "{original:?}");
+        assert_eq!(system.get(&Place::VolumeLabel), Some(&labelled("WIN11")));
+        let record = Record::from_json(&record.to_json().unwrap()).unwrap();
+        let undone = undo(&mut system, &catalog, &record);
+        assert_eq!(undone, [RevertOutcome::Restored]);
+        assert_eq!(system.get(&Place::VolumeLabel), Some(&labelled(original)));
+    }
+    // Rovnaký názov ako počítač alebo skupina disku neprekáža.
+    let system = computer("PC-01", "SKUPINA");
+    assert!(pick(&system, &[(LABEL, "PC-01"), (GROUP, "DOMA")]).is_ok());
+
+    // Podvrhnutý záznam: iný druh stavu, pridlhý pôvodný a názov, ktorý by ZORA nenastavila.
+    let mut system = Memory::new(vec![(Place::VolumeLabel, labelled("WIN11"))]);
+    let long = "a".repeat(33);
+    for (kind, original, applied) in [
+        ("name", "A", "WIN11"),
+        ("label", long.as_str(), "WIN11"),
+        ("label", r"A\u0000", "WIN11"),
+        ("label", "A", r"C:\\x"),
+        ("label", "A", ""),
+    ] {
+        let text = format!(
+            r#"{{"format":1,"entries":[{{"setting":"{LABEL}","changes":[{{"place":"volume-label",
+            "original":{{"{kind}":"{original}"}},"applied":{{"{kind}":"{applied}"}}}}]}}]}}"#
+        );
+        let record = Record::from_json(&text).unwrap();
+        let results = undo(&mut system, &catalog, &record);
+        assert!(
+            matches!(results[..], [RevertOutcome::Rejected(_)]),
+            "{original:?} {applied:?}"
+        );
+    }
+    assert_eq!(system.writes(), 0);
 }

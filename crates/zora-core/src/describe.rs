@@ -62,6 +62,7 @@ pub fn technical(operation: &Operation) -> Option<String> {
         Operation::SoundScheme(_) => r"zvuky v HKCU\AppEvents\Schemes".to_owned(),
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
+        | Operation::StickyKeysShortcut(_)
         | Operation::Text(_)
         | Operation::Special(_) => return None,
     })
@@ -115,7 +116,10 @@ impl Words<'_> {
                 None,
             ],
         };
-        let private = matches!(place, Place::Workgroup | Place::ComputerName);
+        let private = matches!(
+            place,
+            Place::Workgroup | Place::ComputerName | Place::VolumeLabel
+        );
         let lines = lines.into_iter().flatten();
         lines.map(|line| Difference { private, ..line }).collect()
     }
@@ -155,7 +159,11 @@ impl Words<'_> {
                     switch(zone.automatic_daylight_saving).to_owned(),
                 ),
             ],
-            State::Registry(_) | State::Switch(_) | State::Name(_) | State::Sounds(_) => {
+            State::Registry(_)
+            | State::Switch(_)
+            | State::Name(_)
+            | State::Label(_)
+            | State::Sounds(_) => {
                 vec![(name, simple(state, operation))]
             }
         }
@@ -221,8 +229,10 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
         },
         Place::Explorer(ExplorerOption::ShowFileExtensions) => "prípony súborov",
         Place::Sounds => "zvuky Windows",
+        Place::StickyKeysShortcut => "zapnutie Lepkavých klávesov cez 5× Shift",
         Place::Workgroup => "pracovná skupina",
         Place::ComputerName => "názov počítača",
+        Place::VolumeLabel => "názov disku s Windows",
     };
     known.to_owned()
 }
@@ -309,6 +319,8 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
         State::Registry(data) => registry(data.as_ref(), operation),
         State::Switch(enabled) => switch(*enabled).to_owned(),
         State::Name(name) => short(&name.0),
+        State::Label(label) if label.is_empty() => "bez názvu".to_owned(),
+        State::Label(label) => short(label),
         State::Sounds(sounds) => sounds.name().to_owned(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),

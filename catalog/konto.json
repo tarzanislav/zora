@@ -120,6 +120,75 @@
       ]
     },
     {
+      "id": "konto.moznosti-priecinka",
+      "group": "plocha",
+      "recommended": true,
+      "name": "Prieskumník nič nezamlčí",
+      "description": "Keď kopíruješ priečinok tam, kde už je iný s rovnakým názvom, Windows sa pred ich spojením opýta. Bežne ich spojí bez otázky. V okne Tento počítač uvidíš aj prázdne jednotky, napríklad čítačku bez karty.",
+      "side_effect": "Pri kopírovaní priečinkov pribudne otázka. Čítačka kariet môže ukázať viac prázdnych jednotiek naraz.",
+      "restart": "sign-out",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows/win32/shell/ssf-constants"],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "registry": {
+            "label": "otázka pred spojením priečinkov",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+            "value": "HideMergeConflicts",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "zapnutá" }, { "data": { "dword": 1 }, "text": "vypnutá" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "prázdne jednotky",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+            "value": "HideDrivesWithNoMedia",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "viditeľné" }, { "data": { "dword": 1 }, "text": "skryté" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "konto.bez-priehladnosti",
+      "group": "plocha",
+      "recommended": false,
+      "name": "Bez priehľadnosti",
+      "description": "Panel úloh, Štart a okná budú mať plnú farbu namiesto priesvitnej. Text sa lepšie číta a slabšia grafická karta má menej práce.",
+      "side_effect": "Windows vyzerá jednoduchšie. Čo sa nezmení hneď, zmení sa po odhlásení a prihlásení.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remote-desktop-services-vdi-optimize-configuration"],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "registry": {
+            "label": "priehľadnosť",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+            "value": "EnableTransparency",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
+      ]
+    },
+    {
       "id": "konto.bez-zvukov",
       "group": "zvuky",
       "recommended": true,
@@ -138,6 +207,187 @@
       "weakens_security": false,
       "operations": [
         { "sound-scheme": "none" }
+      ]
+    },
+    {
+      "id": "konto.lepkave-klavesy",
+      "group": "zvuky",
+      "recommended": true,
+      "name": "5× Shift nespustí Lepkavé klávesy",
+      "description": "Päť rýchlych stlačení klávesu Shift už nevyvolá otázku na Lepkavé klávesy, ktorá vyrušuje najmä pri písaní a hrách. Ak Lepkavé klávesy používaš, ZORA nezmení nič.",
+      "side_effect": "Lepkavé klávesy sa nebudú dať zapnúť z klávesnice, iba v Nastavenia → Zjednodušenie ovládania → Klávesnica.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-stickykeys",
+        "https://learn.microsoft.com/en-us/windows/win32/dxtecharts/disabling-shortcut-keys-in-games"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "sticky-keys-shortcut": false }
+      ]
+    },
+    {
+      "id": "konto.hladanie-bez-webu",
+      "group": "sukromie",
+      "recommended": true,
+      "name": "Vyhľadávanie bez Bingu a webu",
+      "description": "Keď v Štarte píšeš, Windows hľadá iba v počítači a text neposiela Bingu. Microsoft tento zápis neopisuje. Účinok je overený na Windows 11 Enterprise 25H2, na edíciách Home a Pro nie.",
+      "side_effect": "V Štarte neuvidíš počasie, články ani iné výsledky z internetu, tie treba hľadať v prehliadači.",
+      "restart": "sign-out",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": ["https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search"],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "registry": {
+            "label": "webové výsledky v Štarte",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+            "value": "BingSearchEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
+      ]
+    },
+    {
+      "id": "konto.bez-reklam",
+      "group": "sukromie",
+      "recommended": true,
+      "name": "Bez reklám a návrhov Windows",
+      "description": "Vypne návrhy a tipy v Štarte, v Nastaveniach a v oznámeniach, výzvy na dokončenie nastavenia, ponuky podľa diagnostických údajov, oznámenia cloudových služieb v Prieskumníkovi a reklamné ID tohto konta. Každý prepínač je v Nastaveniach a dá sa tam znova zapnúť.",
+      "side_effect": "O novinkách vo Windows sa z tipov nedozvieš. Prieskumník nemusí upozorniť ani na problém so synchronizáciou, napríklad na plný OneDrive. Reklám v aplikáciách nebude menej, iba nebudú vyberané podľa teba.",
+      "restart": "sign-out",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remote-desktop-services-vdi-optimize-configuration"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        {
+          "registry": {
+            "label": "návrhy v Nastaveniach, 1. časť",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+            "value": "SubscribedContent-338393Enabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "návrhy v Nastaveniach, 2. časť",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+            "value": "SubscribedContent-353694Enabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "návrhy v Nastaveniach, 3. časť",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+            "value": "SubscribedContent-353696Enabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "tipy a návrhy pri používaní Windows",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+            "value": "SubscribedContent-338389Enabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "výzvy na dokončenie nastavenia počítača",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+            "value": "ScoobeSystemSettingEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "návrhy aplikácií a tipy v Štarte",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+            "value": "Start_IrisRecommendations",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "oznámenia o konte v Štarte",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+            "value": "Start_AccountNotifications",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "oznámenia cloudových služieb v Prieskumníkovi",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+            "value": "ShowSyncProviderNotifications",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "ponuky podľa diagnostických údajov",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+            "value": "TailoredExperiencesWithDiagnosticDataEnabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }, { "data": { "dword": 2 }, "text": "vypnuté, zatiaľ nevybrané" }]
+          }
+        },
+        {
+          "registry": {
+            "label": "reklamné ID konta",
+            "hive": "HKCU",
+            "key": "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo",
+            "value": "Enabled",
+            "data": { "dword": 0 },
+            "unset": "rozhoduje Windows",
+            "states": [{ "data": { "dword": 0 }, "text": "vypnuté" }, { "data": { "dword": 1 }, "text": "zapnuté" }]
+          }
+        }
       ]
     }
   ]

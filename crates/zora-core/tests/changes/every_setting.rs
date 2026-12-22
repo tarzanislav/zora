@@ -2,7 +2,7 @@
 
 use zora_core::apply::Outcome;
 use zora_core::catalog::{Operation, RegistryData, ServiceStart, Setting};
-use zora_core::names::Name;
+use zora_core::names::{Name, Named};
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::RevertOutcome;
@@ -59,6 +59,12 @@ fn starts(operation: &Operation) -> Vec<State> {
             sounds(None, ["", ""]),
             sounds(Some(".None"), ["", "nove.wav"]),
         ],
+        Operation::StickyKeysShortcut(on) => vec![State::Switch(*on), State::Switch(!on)],
+        Operation::Text(field) if field.name == Named::Volume => {
+            [field.example.as_str(), "", "Môj disk", "a/b\n"]
+                .map(|label| State::Label(label.to_owned()))
+                .to_vec()
+        }
         Operation::Text(field) => {
             let names = [field.example.as_str(), "WORKGROUP", "STARY", "Pôvodný_1"];
             names

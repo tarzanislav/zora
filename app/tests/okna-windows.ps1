@@ -1,4 +1,5 @@
-# Čo o voľbách ukazujú samy okná Windows: Nastavenie ikon na pracovnej ploche, Zvuk a plocha.
+# Čo o voľbách ukazujú samy okná Windows: Nastavenie ikon na pracovnej ploche, Zvuk, plocha
+# a Nastavenia.
 # Načíta sa bodkou. Tieto okná sú staršie a z PowerShellu im čítačka obrazovky nerozumie, preto sa
 # ovládajú správami; prvky majú pevné čísla.
 Add-Type -TypeDefinition @'
@@ -105,4 +106,41 @@ function OknoZvuku([string] $schema) {
         }
         "$([OknaWindows]::Polozka($zoznam, [OknaWindows]::Sprava($zoznam, 0x147, 0))), pri spustení $(JeOznacene $dialog 1108)"
     }
+}
+
+# Prepínače v Nastaveniach, ktoré menia voľby konta: strana a pevné označenia prvkov.
+$prepinace = [ordered]@{
+    'privacy-general'       = 'SystemSettings_Privacy_EnableSuggestionsInSettings_ToggleSwitch', 'SystemSettings_Privacy_TailoredExperiences2_ToggleSwitch', 'SystemSettings_Privacy_AdvertisingIdEnabled_ToggleSwitch'
+    'notifications'         = 'SystemSettings_Notifications_ScoobeEnabled_CheckBox', 'SystemSettings_Notifications_WindowsTipEnabled_CheckBox'
+    'personalization-start' = 'SystemSettings_Start_IrisRecommendations_ToggleSwitch', 'SystemSettings_Start_AccountNotifications_ToggleSwitch'
+    'colors'                = , 'SystemSettings_Personalize_Color_EnableTransparency_ToggleSwitch'
+    'taskbar'               = , 'SystemSettings_DesktopTaskbar_TaskView_ToggleSwitch'
+}
+
+# Stav týchto prepínačov, tak ako ich ukazuje okno Nastavenia. Nič neprepína.
+function OknoNastaveni {
+    $vetva = [Windows.Automation.TreeScope]::Descendants
+    $rozbalenie = [Windows.Automation.ExpandCollapsePattern]::Pattern
+    try {
+        $stavy = foreach ($strana in $prepinace.Keys) {
+            Start-Process "ms-settings:$strana"
+            foreach ($cislo in $prepinace[$strana]) {
+                $prvok = Pockaj "prepínač $cislo v Nastaveniach" {
+                    $nastavenia = $uia::RootElement.FindAll($dieta, (Podmienka $uia::ClassNameProperty 'ApplicationFrameWindow')) | Where-Object { $_.Current.Name -eq 'Settings' } | Select-Object -First 1
+                    $najdene = $nastavenia.FindFirst($vetva, (Podmienka $uia::AutomationIdProperty $cislo))
+                    if ($najdene) { return $najdene }
+                    # Časť prepínačov je v zbalenej časti strany.
+                    foreach ($cast in $nastavenia.FindAll($vetva, (Podmienka $uia::IsExpandCollapsePatternAvailableProperty $true))) {
+                        if ($cast.Current.ControlType -eq $druhy::ComboBox) { continue }
+                        $cast = $cast.GetCurrentPattern($rozbalenie)
+                        if ($cast.Current.ExpandCollapseState -eq 'Collapsed') { $cast.Expand() }
+                    }
+                    Start-Sleep 1
+                } 40
+                Start-Sleep -Milliseconds 500
+                "$($prvok.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)"
+            }
+        }
+        $stavy -join ' '
+    } finally { Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue }
 }
