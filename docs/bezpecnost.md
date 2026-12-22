@@ -72,7 +72,7 @@ Voľbu „Sieťový adresár ako disk“ robí iba okno pod prihláseným kontom
 - Písmeno je voľné, od D po Z.
 - Pripája sa výslovne cez poskytovateľa SMB. Keby si ho vyberal Windows, mohol by skúsiť aj HTTP.
 
-**Postup.** ZORA sa k adresáru najprv naozaj pripojí zadanými údajmi a otvorí ho. Pripája sa pritom v novom sieťovom prihlásení: keby k serveru už viedlo spojenie pod tým istým menom, napríklad z Prieskumníka, Windows by mohol použiť to a heslo neoveriť. Až potom ich uloží, toto pripojenie zruší a disk pripojí natrvalo už iba uloženými údajmi, tak ako Windows po každom prihlásení. Pri chybe v ktoromkoľvek kroku neostane disk ani údaje.
+**Postup.** ZORA sa k adresáru najprv naozaj pripojí zadanými údajmi a otvorí ho. Zlé heslo Windows odmietne aj vtedy, keď k serveru už vedie spojenie pod tým istým menom; stráži to skúška. Až potom ich uloží, toto pripojenie zruší a disk pripojí natrvalo už iba uloženými údajmi, tak ako Windows po každom prihlásení. Pri chybe v ktoromkoľvek kroku neostane disk ani údaje.
 
 **Ochrany Windows** (podpisovanie SMB, odmietnutie hostí) ZORA nevypína ani neradí vypnúť. Povie, čo zmeniť na serveri.
 
