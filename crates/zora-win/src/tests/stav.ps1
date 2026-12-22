@@ -1,0 +1,58 @@
+# Odčíta stav, ktorý menia voľby katalógu, nástrojmi Windows a bez ZORY. Iba číta.
+# Každý riadok má tvar „názov = hodnota“; výstup je bez diakritiky, aby nezávisel od kódovania.
+$ErrorActionPreference = 'Stop'
+
+function Hodnota($nazov, $kluc, $hodnota) {
+    $k = Get-Item -LiteralPath $kluc -ErrorAction SilentlyContinue
+    if ($k -and $k.GetValueNames() -contains $hodnota) {
+        "$nazov = $($k.GetValueKind($hodnota)) $($k.GetValue($hodnota))"
+    } else {
+        "$nazov = nie je"
+    }
+}
+
+"pasmo = $((Get-TimeZone).Id)"
+$pasmo = Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation'
+foreach ($n in $pasmo.GetValueNames() | Sort-Object) { "pasmo $n = $($pasmo.GetValue($n))" }
+
+$nastavenia = @(
+    '7516b95f-f776-4464-8c53-06167f40cc99', '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'
+    '238c9fa8-0aad-41ed-83f4-97be242c8f20', '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'
+    '238c9fa8-0aad-41ed-83f4-97be242c8f20', '7bc4a2f9-d8fc-4469-b07b-33eb785aaca0'
+    '4f971e89-eebd-4455-a8de-9e59040e7347', '5ca83367-6e45-459f-a27b-476b1d01c936'
+    '4f971e89-eebd-4455-a8de-9e59040e7347', '7648efa3-dd9c-4e3e-b566-50f929386280'
+)
+$guid = '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+"aktivny plan = $([regex]::Match((powercfg /getactivescheme), $guid).Value)"
+foreach ($plan in [regex]::Matches((powercfg /list), $guid).Value) {
+    for ($i = 0; $i -lt $nastavenia.Count; $i += 2) {
+        # /qh ukáže aj skryté nastavenia; posledné dve čísla sú hodnoty v sieti a na batérii
+        $vypis = (powercfg /qh $plan $nastavenia[$i] $nastavenia[$i + 1]) -join "`n"
+        $cisla = [regex]::Matches($vypis, '0x[0-9a-f]{8}').Value
+        $kratko = $nastavenia[$i + 1].Substring(0, 8)
+        "siet $kratko $plan = $([Convert]::ToUInt32($cisla[-2], 16))"
+        "bateria $kratko $plan = $([Convert]::ToUInt32($cisla[-1], 16))"
+    }
+}
+
+$sluzba = Get-CimInstance Win32_Service -Filter "Name='RemoteRegistry'"
+"sluzba = $($sluzba.StartMode) $($sluzba.State) $($sluzba.DelayedAutoStart)"
+
+$politiky = 'HKLM:\SOFTWARE\Policies\Microsoft'
+Hodnota 'edge pozadie' "$politiky\Edge" 'BackgroundModeEnabled'
+Hodnota 'edge start' "$politiky\Edge" 'StartupBoostEnabled'
+Hodnota 'pomoc' "$politiky\Windows NT\Terminal Services" 'fAllowToGetHelp'
+$prehravanie = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+Hodnota 'prehravanie' $prehravanie 'NoDriveTypeAutoRun'
+$susedia = Get-Item $prehravanie -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValueNames() }
+"prehravanie susedia = $(@($susedia) -ne 'NoDriveTypeAutoRun' -join ',')"
+
+Hodnota 'pripony skryte' 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'HideFileExt'
+$plocha = 'HKCU:\Control Panel\Desktop'
+Hodnota 'obsah pri tahani' $plocha 'DragFullWindows'
+Hodnota 'minimalizacia' "$plocha\WindowMetrics" 'MinAnimate'
+$maska = (Get-Item $plocha).GetValue('UserPreferencesMask')
+"maska = $($maska -join ' ')"
+# Bity efektov, ktoré voľba vypína (poradie bitu je polovica čísla SPI_GET… bez 0x1000).
+"efekty = $($maska[0] -band 0x0E) $($maska[1] -band 0x2E) $($maska[4] -band 0x02)"
+exit 0

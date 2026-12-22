@@ -1,0 +1,467 @@
+//! Skúšky na skutočnom Windows.
+//!
+//! Bežné skúšky iba čítajú. Tie, ktoré počítač menia, sú označené `#[ignore]` a navyše vyžadujú
+//! premennú prostredia; patria iba na jednorazový stroj, kde ich spúšťa GitHub.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::process::Command;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use windows_sys::Win32::System::Registry::{REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ};
+use zora_core::apply::{Outcome, apply};
+use zora_core::catalog::{
+    Edition, ExplorerOption, Hive, RegistryData, ServiceStart, Setting, VisualEffect, embedded,
+};
+use zora_core::describe::describe;
+use zora_core::plan::{Status, plan};
+use zora_core::record::Record;
+use zora_core::revert::{RevertOutcome, revert};
+use zora_core::state::{Place, PowerValues, ServiceState, State, TimeZoneState};
+use zora_core::system::{Reading, System, SystemError, Windows};
+
+use crate::ThisComputer;
+use crate::registry::Key;
+
+const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";
+
+/// Dovolí skúške meniť počítač. Všetky menia ten istý, preto bežia po jednej.
+fn permitted() -> MutexGuard<'static, ()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    assert!(
+        std::env::var(PERMISSION).as_deref() == Ok("1"),
+        "táto skúška mení nastavenia Windows, preto nič neurobila; spúšťaj ju iba na jednorazovom stroji s {PERMISSION}=1"
+    );
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Správa viditeľná priamo pri zmene na GitHube.
+fn message(kind: &str, title: &str, lines: &[String]) {
+    let text = lines.join("\n").replace('%', "%25").replace('\n', "%0A");
+    println!("\n::{kind} title={title}::{text}");
+}
+
+fn powershell(args: &[&str]) -> String {
+    let output = Command::new("pwsh")
+        .args(["-NoProfile", "-NonInteractive"])
+        .args(args)
+        .output()
+        .expect("PowerShell");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "PowerShell: {text} {errors}");
+    text
+}
+
+/// Stav počítača odčítaný nástrojmi Windows, nezávisle od ZORY.
+fn independent_state() -> Vec<String> {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/stav.ps1");
+    powershell(&["-File", script])
+        .lines()
+        .map(|line| line.trim_end().to_owned())
+        .collect()
+}
+
+fn found(place: &Place) -> State {
+    match ThisComputer.read(place) {
+        Ok(Reading::Found(state)) => state,
+        other => panic!("{place:?}: {other:?}"),
+    }
+}
+
+/// Zapíše stav a overí, že presne ten sa aj prečíta.
+#[track_caller]
+fn put(place: &Place, state: &State) {
+    assert_eq!(
+        ThisComputer.write(place, state),
+        Ok(()),
+        "{place:?} {state:?}"
+    );
+    assert_eq!(found(place), *state, "{place:?}");
+}
+
+// ---- skúšky, ktoré iba čítajú ----
+
+#[test]
+fn version_is_plausible() {
+    let windows = ThisComputer.windows().unwrap();
+    assert!((22000..99999).contains(&windows.build), "{windows:?}");
+}
+
+#[test]
+fn whole_catalog_can_be_read() {
+    for setting in embedded().unwrap() {
+        for operation in &setting.operations {
+            let place = operation.place().unwrap();
+            assert!(ThisComputer.read(&place).is_ok(), "{place:?}");
+        }
+    }
+}
+
+#[test]
+fn missing_things_are_told_apart() {
+    let service = Place::Service("ZoraTakaSluzbaNieJe".to_owned());
+    assert!(matches!(
+        ThisComputer.read(&service),
+        Ok(Reading::Absent(_))
+    ));
+    let power = Place::Power {
+        subgroup: "00000000-0000-0000-0000-000000000001".to_owned(),
+        setting: "00000000-0000-0000-0000-000000000002".to_owned(),
+    };
+    assert!(matches!(ThisComputer.read(&power), Ok(Reading::Absent(_))));
+    let key = value(Hive::LocalMachine, "Nic");
+    assert_eq!(found(&key), State::Registry(None));
+}
+
+#[test]
+fn name_with_a_nul_is_refused() {
+    let registry = |key: &str, value: &str| Place::Registry {
+        hive: Hive::CurrentUser,
+        key: key.to_owned(),
+        value: value.to_owned(),
+    };
+    for place in [
+        registry("Software\0x", "Vzor"),
+        registry("Software", "Vzor\0x"),
+        Place::Service("EventLog\0x".to_owned()),
+    ] {
+        assert!(ThisComputer.read(&place).is_err(), "{place:?}");
+    }
+}
+
+// ---- skúšky, ktoré počítač menia ----
+
+const KEY: &str = r"Software\ZORA-skuska\Vnorený";
+
+fn value(hive: Hive, name: &str) -> Place {
+    Place::Registry {
+        hive,
+        key: KEY.to_owned(),
+        value: name.to_owned(),
+    }
+}
+
+#[test]
+#[ignore = "mení register"]
+fn registry_keeps_type_and_data() {
+    let _one = permitted();
+    let long = "ž".repeat(30_000);
+    for hive in [Hive::CurrentUser, Hive::LocalMachine] {
+        let place = value(hive, "Vzor");
+        // Kľúč ešte neexistuje; mazanie nesmie zlyhať ani ho vytvoriť.
+        put(&place, &State::Registry(None));
+        for data in [
+            RegistryData::Dword(0),
+            RegistryData::Dword(u32::MAX),
+            RegistryData::Qword(u64::MAX - 1),
+            RegistryData::String(String::new()),
+            RegistryData::String("príklad 😀 %TEMP%".to_owned()),
+            RegistryData::ExpandString("%SystemRoot%\\x".to_owned()),
+            RegistryData::String(long.clone()),
+        ] {
+            put(&place, &State::Registry(Some(data)));
+        }
+        put(&place, &State::Registry(None));
+        put(&place, &State::Registry(None));
+    }
+
+    // Údaje, ktoré v registri nemajú byť, ale môžu.
+    let key = Key::create(Hive::CurrentUser, KEY).unwrap();
+    let place = value(Hive::CurrentUser, "Zvláštne");
+    for (kind, bytes) in [
+        (REG_DWORD, &[1, 2, 3][..]),
+        (REG_DWORD, &[]),
+        (REG_BINARY, &[1, 2, 3, 4]),
+        (REG_SZ, b"a"),
+        (REG_SZ, b"a\0\0\0b\0\0\0"),
+        (REG_EXPAND_SZ, &[0x00, 0xD8, 0, 0]),
+    ] {
+        key.set("Zvláštne", kind, bytes).unwrap();
+        assert_eq!(
+            ThisComputer.read(&place),
+            Err(SystemError::UnexpectedType),
+            "{kind} {bytes:?}"
+        );
+    }
+    // Chýbajúca ukončovacia nula nie je chyba a nesmie sa čítať za koniec údaja.
+    for (bytes, text) in [(&[][..], ""), (b"a\0b\0", "ab")] {
+        key.set("Zvláštne", REG_SZ, bytes).unwrap();
+        let expected = RegistryData::String(text.to_owned());
+        assert_eq!(found(&place), State::Registry(Some(expected)));
+    }
+    key.set("Zvláštne", REG_SZ, &vec![b'a'; 100_000]).unwrap();
+    assert!(matches!(
+        ThisComputer.read(&place),
+        Err(SystemError::Other(_))
+    ));
+    drop(key);
+    powershell(&[
+        "-Command",
+        r"Remove-Item -Recurse HKCU:\Software\ZORA-skuska, HKLM:\Software\ZORA-skuska",
+    ]);
+}
+
+#[test]
+#[ignore = "mení službu"]
+fn service_changes_start_and_really_stops() {
+    let _one = permitted();
+    let place = Place::Service("RemoteRegistry".to_owned());
+    let original = found(&place);
+    let state = |start, running| {
+        State::Service(ServiceState {
+            start,
+            running: Some(running),
+        })
+    };
+    // Prvý stav zastaví službu, ktorá možno beží; ostatné skúšajú všetky prechody.
+    put(&place, &state(ServiceStart::Disabled, false));
+    put(&place, &state(ServiceStart::Manual, true));
+    put(&place, &state(ServiceStart::AutomaticDelayed, true));
+    put(&place, &state(ServiceStart::Automatic, false));
+    put(&place, &state(ServiceStart::Disabled, false));
+    // Bez pokynu o behu sa beh nemení.
+    let only_start = State::Service(ServiceState {
+        start: ServiceStart::Manual,
+        running: None,
+    });
+    assert_eq!(ThisComputer.write(&place, &only_start), Ok(()));
+    assert_eq!(found(&place), state(ServiceStart::Manual, false));
+    put(&place, &original);
+}
+
+#[test]
+#[ignore = "mení napájanie"]
+fn battery_values_are_written_even_without_a_battery() {
+    let _one = permitted();
+    let subgroup = "7516b95f-f776-4464-8c53-06167f40cc99";
+    let setting = "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e";
+    let read = || match crate::power::read_plans(subgroup, setting, true) {
+        Ok(Reading::Found(State::Power(plans))) => plans,
+        other => panic!("{other:?}"),
+    };
+    let original = read();
+    assert!(original.len() > 1);
+    let mut wanted = original.clone();
+    for (index, values) in wanted.values_mut().enumerate() {
+        *values = PowerValues {
+            ac: values.ac,
+            dc: Some(1000 + index as u32),
+        };
+    }
+    crate::power::write(subgroup, setting, &wanted).unwrap();
+    assert_eq!(read(), wanted);
+    crate::power::write(subgroup, setting, &original).unwrap();
+    assert_eq!(read(), original);
+}
+
+#[test]
+#[ignore = "mení časové pásmo"]
+fn time_zone_changes_with_and_without_daylight_saving() {
+    let _one = permitted();
+    let original = found(&Place::TimeZone);
+    let zone = |id: &str, automatic_daylight_saving| {
+        State::TimeZone(TimeZoneState {
+            id: id.to_owned(),
+            automatic_daylight_saving,
+        })
+    };
+    put(&Place::TimeZone, &zone("Tokyo Standard Time", true));
+    put(
+        &Place::TimeZone,
+        &zone("Central Europe Standard Time", false),
+    );
+    put(
+        &Place::TimeZone,
+        &zone("Central Europe Standard Time", true),
+    );
+    let unknown = zone("Také pásmo nie je", true);
+    assert!(ThisComputer.write(&Place::TimeZone, &unknown).is_err());
+    assert_eq!(
+        found(&Place::TimeZone),
+        zone("Central Europe Standard Time", true)
+    );
+    put(&Place::TimeZone, &original);
+}
+
+#[test]
+#[ignore = "mení vizuálne efekty a Prieskumníka"]
+fn every_switch_goes_both_ways() {
+    let _one = permitted();
+    let effects = [
+        VisualEffect::WindowAnimation,
+        VisualEffect::ClientAreaAnimation,
+        VisualEffect::MenuAnimation,
+        VisualEffect::MenuFade,
+        VisualEffect::ComboBoxAnimation,
+        VisualEffect::ListBoxSmoothScrolling,
+        VisualEffect::SelectionFade,
+        VisualEffect::TooltipAnimation,
+        VisualEffect::CursorShadow,
+        VisualEffect::DropShadow,
+        VisualEffect::DragFullWindows,
+    ];
+    let mut places = effects.map(Place::SystemParameter).to_vec();
+    places.push(Place::Explorer(ExplorerOption::ShowFileExtensions));
+    let before: Vec<State> = places.iter().map(found).collect();
+    for (place, state) in places.iter().zip(&before) {
+        let State::Switch(enabled) = *state else {
+            panic!("{state:?}");
+        };
+        put(place, &State::Switch(!enabled));
+        put(place, state);
+    }
+    let after: Vec<State> = places.iter().map(found).collect();
+    assert_eq!(after, before);
+}
+
+/// Čo má po nastavení celého katalógu ukázať Windows: začiatok názvu riadku a hodnota.
+const EXPECTED: &[(&str, &str)] = &[
+    ("pasmo =", "Central Europe Standard Time"),
+    ("pasmo DynamicDaylightTimeDisabled", "0"),
+    ("siet 3c0bc021", "900"),
+    ("siet 29f6c1db", "0"),
+    ("siet 7bc4a2f9", "0"),
+    ("siet 5ca83367", "0"),
+    ("siet 7648efa3", "3"),
+    ("edge pozadie", "DWord 0"),
+    ("edge start", "DWord 0"),
+    ("prehravanie =", "DWord 255"),
+    ("pomoc", "DWord 0"),
+    ("sluzba", "Disabled Stopped False"),
+    ("pripony skryte", "DWord 0"),
+    ("obsah pri tahani", "String 0"),
+    ("minimalizacia", "String 0"),
+    ("efekty", "0 0 0"),
+];
+
+/// Tento počítač s inou edíciou. Windows Server katalóg nepozná, takže by sa na ňom nevyskúšalo
+/// nič; takto sa overia aspoň volania Windows, nie platnosť volieb.
+struct WithEdition(Option<Edition>);
+
+impl System for WithEdition {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        ThisComputer.windows().map(|windows| Windows {
+            edition: self.0,
+            ..windows
+        })
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        ThisComputer.read(place)
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        ThisComputer.write(place, state)
+    }
+}
+
+#[test]
+#[ignore = "mení všetko, čo pozná katalóg"]
+fn whole_catalog_is_set_and_reverted_exactly() {
+    let _one = permitted();
+    let catalog = embedded().unwrap();
+    let all: Vec<&Setting> = catalog.iter().collect();
+
+    // 1. Ako je na tom stroj sám od seba, s jeho skutočnou edíciou.
+    let windows = ThisComputer.windows().unwrap();
+    let mut lines = vec![format!("{windows:?}")];
+    for item in plan(&ThisComputer, &catalog) {
+        lines.push(match item.status {
+            Status::Change(_) => format!("{}: zmenilo by sa", item.setting.id),
+            Status::AlreadySet => format!("{}: už je nastavené", item.setting.id),
+            Status::NotApplicable(reason) => format!("{}: NETÝKA SA: {reason}", item.setting.id),
+            Status::Unknown(reason) => panic!("{}: {reason}", item.setting.id),
+        });
+    }
+    message("notice", "Voľby na tomto stroji", &lines);
+
+    // 2. Ťažšie východisko: vypnutý letný čas a bežiaca služba.
+    powershell(&[
+        "-Command",
+        "$ErrorActionPreference = 'Stop';
+         tzutil /s 'Central Europe Standard Time_dstoff';
+         Set-Service RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry",
+    ]);
+    let before = independent_state();
+
+    // 3. Nastavenie; výsledok potvrdia nástroje Windows.
+    let mut system = WithEdition(windows.edition.or(Some(Edition::Enterprise)));
+    let path = std::env::temp_dir().join("zora-skuska-zaznam.json");
+    let mut record = Record::default();
+    let mut save = |record: &Record| record.save(&path);
+    let mut lines = Vec::new();
+    if windows.edition.is_none() {
+        lines.push("Edíciu katalóg nepozná: skúšali sa iba volania Windows.".to_owned());
+    }
+    let mut errors = Vec::new();
+    for result in apply(&mut system, &all, &mut record, &mut save, &mut |_| {}) {
+        let line = format!("{}: {:?}", result.setting.id, result.outcome);
+        if result.outcome != Outcome::Changed {
+            errors.push(line.clone());
+        }
+        lines.push(line);
+        lines.extend(result.left_out.iter().map(|r| format!("   vynechané: {r}")));
+        let entry = record
+            .entries
+            .iter()
+            .find(|entry| entry.setting == result.setting.id);
+        for change in entry.iter().flat_map(|entry| &entry.changes) {
+            let changes = describe(&change.place, &change.original, &change.applied);
+            lines.extend(changes.into_iter().map(|line| format!("   {line}")));
+        }
+    }
+    message("notice", "Nastavenie celého katalógu", &lines);
+    let set = independent_state();
+    for (name, wanted) in EXPECTED {
+        let values: Vec<_> = set.iter().filter(|line| line.starts_with(name)).collect();
+        if values.is_empty() || !values.iter().all(|v| v.ends_with(&format!("= {wanted}"))) {
+            errors.push(format!("má byť {name} {wanted}, je {values:?}"));
+        }
+    }
+
+    // 4. Druhý beh nič nezmení.
+    let mut second = Record::default();
+    for result in apply(&mut system, &all, &mut second, &mut |_| Ok(()), &mut |_| {}) {
+        if result.outcome != Outcome::AlreadySet {
+            errors.push(format!(
+                "druhý beh, {}: {:?}",
+                result.setting.id, result.outcome
+            ));
+        }
+    }
+
+    // 5. Vrátenie podľa záznamu z disku. Stav musí byť presne pôvodný.
+    let saved = Record::load(&path).unwrap();
+    assert_eq!(saved, record);
+    for result in revert(&mut system, &catalog, &saved, &mut |_| {}) {
+        if result.outcome != RevertOutcome::Restored {
+            errors.push(format!(
+                "vrátenie, {}: {:?}",
+                result.setting, result.outcome
+            ));
+        }
+    }
+    let after = independent_state();
+    let lost = before.iter().filter(|line| !after.contains(line));
+    errors.extend(lost.map(|line| format!("pred zmenou: {line}")));
+    let new = after.iter().filter(|line| !before.contains(line));
+    errors.extend(new.map(|line| format!("po vrátení: {line}")));
+
+    std::fs::remove_file(&path).unwrap();
+    if !errors.is_empty() {
+        message("error", "Katalóg na skutočnom Windows", &errors);
+        panic!("počet rozdielov: {}", errors.len());
+    }
+    let summary = format!(
+        "nastavených a vrátených volieb: {}, zmenených miest: {}, porovnaných riadkov: {}",
+        record.entries.len(),
+        record
+            .entries
+            .iter()
+            .map(|e| e.changes.len())
+            .sum::<usize>(),
+        before.len()
+    );
+    message("notice", "Stav po vrátení je presne pôvodný", &[summary]);
+}

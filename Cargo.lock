@@ -3823,3 +3823,7 @@ version = "0.0.1"
 [[package]]
 name = "zora-win"
 version = "0.0.1"
+dependencies = [
+ "windows-sys 0.61.2",
+ "zora-core",
+]

@@ -10,14 +10,16 @@
 | `tauri-build` | `app`, iba pri zostavení | oprávnenia okna, ikona a údaje o súbore `Zora.exe` | MIT alebo Apache-2.0 | Patrí k `tauri`, bez nej sa okno nezostaví. |
 | `serde` | `zora-core`, `app` | prevod údajov na typy; neznáme pole je chyba | MIT alebo Apache-2.0 | Bežný základ v Ruste, `tauri` ju používa tiež, takže nič nepribudne. |
 | `serde_json` | `zora-core` | čítanie katalógu a záznamu vrátenia vo formáte JSON | MIT alebo Apache-2.0 | Vlastné čítanie JSON by bolo ďalšie miesto na chyby; aj túto používa `tauri`. |
+| `windows-sys` | `zora-win`, iba vo Windows | opis funkcií a konštánt Windows od Microsoftu | MIT alebo Apache-2.0 | Ručne prepísané podpisy funkcií a štruktúry sú častý zdroj nebezpečných chýb. Knižnica nemá vlastnú logiku a v rovnakej verzii ju používa aj `tauri`. |
 
-Ostatné knižnice v `Cargo.lock` si priniesli tieto štyri.
+Ostatné knižnice v `Cargo.lock` si priniesli tieto.
 
 ## Čo je vlastné
 
 - kontrola súkromia vrátane hľadania adries, ciest a hesiel (bez knižnice na regulárne výrazy);
 - čítanie formátu PE pri kontrole `Zora.exe`;
 - overenie katalógu;
+- všetko okolo volaní Windows: práva, čakanie, preklad chýb a zatváranie toho, čo sa otvorilo;
 - ikona a skript, ktorý ju kreslí.
 
 ## Nová knižnica

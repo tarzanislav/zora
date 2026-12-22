@@ -1,6 +1,72 @@
-//! Jediné miesto, kde ZORA volá Windows (register, služby, napájanie, časové pásmo…).
+//! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
+//! efekty, Prieskumník a zistenie verzie.
 //!
-//! Zatiaľ prázdne. Volania pribudnú spolu s prvými dvoma nastaveniami.
+//! Volajú sa iba zdokumentované funkcie Windows. Žiadny iný program sa nespúšťa.
 //!
 //! Ostatné časti majú `unsafe` zakázané. Tu je povolené, ale každý blok musí mať komentár
 //! `SAFETY` s dôvodom, prečo je volanie bezpečné; stráži to clippy (pozri `Cargo.toml`).
+//!
+//! Na iných systémoch je táto časť prázdna, aby sa zvyšok dal prekladať a skúšať všade.
+
+#![cfg(windows)]
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod desktop;
+mod error;
+mod power;
+mod registry;
+mod service;
+#[cfg(test)]
+mod tests;
+mod time_zone;
+mod version;
+
+use zora_core::state::{Place, State};
+use zora_core::system::{Reading, System, SystemError, Windows};
+
+/// Počítač, na ktorom program beží.
+///
+/// Nastavenia konta sa týkajú konta, pod ktorým program beží.
+#[derive(Debug, Default)]
+pub struct ThisComputer;
+
+impl System for ThisComputer {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        version::read()
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        let state = match place {
+            Place::Registry { hive, key, value } => {
+                State::Registry(registry::read(*hive, key, value)?)
+            }
+            Place::Service(name) => return service::read(name),
+            Place::Power { subgroup, setting } => return power::read(subgroup, setting),
+            Place::TimeZone => State::TimeZone(time_zone::read()?),
+            Place::SystemParameter(effect) => State::Switch(desktop::read_effect(*effect)?),
+            Place::Explorer(option) => State::Switch(desktop::read_explorer(*option)),
+        };
+        Ok(Reading::Found(state))
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        match (place, state) {
+            (Place::Registry { hive, key, value }, State::Registry(data)) => {
+                registry::write(*hive, key, value, data.as_ref())
+            }
+            (Place::Service(name), State::Service(state)) => service::write(name, state),
+            (Place::Power { subgroup, setting }, State::Power(plans)) => {
+                power::write(subgroup, setting, plans)
+            }
+            (Place::TimeZone, State::TimeZone(zone)) => time_zone::write(zone),
+            (Place::SystemParameter(effect), State::Switch(enabled)) => {
+                desktop::write_effect(*effect, *enabled)
+            }
+            (Place::Explorer(option), State::Switch(enabled)) => {
+                desktop::write_explorer(*option, *enabled);
+                Ok(())
+            }
+            _ => Err(SystemError::UnexpectedType),
+        }
+    }
+}

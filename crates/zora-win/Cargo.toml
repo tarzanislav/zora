@@ -9,6 +9,22 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+zora-core.workspace = true
+windows-sys = { workspace = true, features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 # Jediná časť, kde je unsafe povolené, preto nepreberá spoločné pravidlá: každý blok musí mať
 # komentár SAFETY s dôvodom a smie obsahovať iba jedno nebezpečné volanie.
 [lints.rust]

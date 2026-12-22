@@ -1,0 +1,200 @@
+//! Register, vždy v 64-bitovom pohľade.
+
+use std::ptr;
+
+use windows_sys::Win32::Foundation::{
+    ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, ERROR_SUCCESS,
+};
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY,
+    REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD, REG_SAM_FLAGS, REG_SZ,
+    REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+    RegSetValueExW,
+};
+use zora_core::catalog::{Hive, RegistryData};
+use zora_core::system::SystemError;
+
+use crate::error::{check, error, wide};
+
+/// Najväčší údaj, ktorý sa číta. Dlhší text by sa do záznamu vrátenia aj tak nezmestil.
+const MAX_DATA: u32 = 64 * 1024 + 2;
+
+/// Prečíta hodnotu; `None` znamená, že hodnota alebo celý kľúč neexistuje.
+pub(crate) fn read(
+    hive: Hive,
+    key: &str,
+    value: &str,
+) -> Result<Option<RegistryData>, SystemError> {
+    let Some(key) = Key::open(hive, key, KEY_QUERY_VALUE)? else {
+        return Ok(None);
+    };
+    match key.get(value)? {
+        Some((kind, bytes)) => decode(kind, &bytes)
+            .map(Some)
+            .ok_or(SystemError::UnexpectedType),
+        None => Ok(None),
+    }
+}
+
+/// Zapíše hodnotu a podľa potreby vytvorí kľúč; `None` hodnotu zmaže. Prázdny kľúč po zmazaní
+/// ostáva: nedá sa zistiť, či tam nebol aj predtým, a nič neovplyvňuje.
+pub(crate) fn write(
+    hive: Hive,
+    key: &str,
+    value: &str,
+    data: Option<&RegistryData>,
+) -> Result<(), SystemError> {
+    if let Some(data) = data {
+        let (kind, bytes) = encode(data)?;
+        Key::create(hive, key)?.set(value, kind, &bytes)
+    } else if let Some(key) = Key::open(hive, key, KEY_SET_VALUE)? {
+        key.delete(value)
+    } else {
+        Ok(())
+    }
+}
+
+/// Otvorený kľúč; zatvorí sa sám.
+pub(crate) struct Key(HKEY);
+
+impl Drop for Key {
+    fn drop(&mut self) {
+        // SAFETY: kľúč otvoril `open` alebo `create`, patrí iba tejto hodnote a zatvára sa raz.
+        unsafe { RegCloseKey(self.0) };
+    }
+}
+
+fn root(hive: Hive) -> HKEY {
+    match hive {
+        Hive::LocalMachine => HKEY_LOCAL_MACHINE,
+        Hive::CurrentUser => HKEY_CURRENT_USER,
+    }
+}
+
+impl Key {
+    /// Otvorí kľúč iba s právami `access`; `None`, keď neexistuje.
+    fn open(hive: Hive, key: &str, access: REG_SAM_FLAGS) -> Result<Option<Self>, SystemError> {
+        let path = wide(key)?;
+        let access = access | KEY_WOW64_64KEY;
+        let mut handle: HKEY = ptr::null_mut();
+        // SAFETY: `path` je ukončený nulou, `handle` je miesto na výsledok; oboje volanie prežije.
+        let code = unsafe { RegOpenKeyExW(root(hive), path.as_ptr(), 0, access, &mut handle) };
+        match code {
+            ERROR_SUCCESS => Ok(Some(Self(handle))),
+            ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(None),
+            _ => Err(error(code)),
+        }
+    }
+
+    /// Otvorí kľúč na zápis hodnôt, a ak neexistuje, vytvorí ho.
+    pub(crate) fn create(hive: Hive, key: &str) -> Result<Self, SystemError> {
+        let path = wide(key)?;
+        let mut handle: HKEY = ptr::null_mut();
+        // SAFETY: `path` je ukončený nulou, `handle` je miesto na výsledok; oboje volanie prežije.
+        // Nulové ukazovatele sú povolené: druh kľúča, zabezpečenie (zdedí sa) a správa, či je nový.
+        check(unsafe {
+            RegCreateKeyExW(
+                root(hive),
+                path.as_ptr(),
+                0,
+                ptr::null(),
+                REG_OPTION_NON_VOLATILE,
+                KEY_SET_VALUE | KEY_WOW64_64KEY,
+                ptr::null(),
+                &mut handle,
+                ptr::null_mut(),
+            )
+        })?;
+        Ok(Self(handle))
+    }
+
+    /// Typ a údaj hodnoty, presne ako je uložený; `None`, keď hodnota neexistuje.
+    fn get(&self, value: &str) -> Result<Option<(REG_VALUE_TYPE, Vec<u8>)>, SystemError> {
+        let name = wide(value)?;
+        let mut kind = 0;
+        let mut size = MAX_DATA;
+        let mut data = vec![0; MAX_DATA as usize];
+        // SAFETY: kľúč je otvorený, `name` je ukončený nulou a `size` je skutočná dĺžka `data`,
+        // takže Windows nezapíše viac, než sa tam zmestí.
+        let code = unsafe {
+            RegQueryValueExW(
+                self.0,
+                name.as_ptr(),
+                ptr::null(),
+                &mut kind,
+                data.as_mut_ptr(),
+                &mut size,
+            )
+        };
+        match code {
+            ERROR_SUCCESS => {
+                data.truncate(size as usize);
+                Ok(Some((kind, data)))
+            }
+            ERROR_FILE_NOT_FOUND => Ok(None),
+            ERROR_MORE_DATA => Err(SystemError::Other(
+                "údaj v registri je dlhší, než ZORA číta".to_owned(),
+            )),
+            _ => Err(error(code)),
+        }
+    }
+
+    pub(crate) fn set(
+        &self,
+        value: &str,
+        kind: REG_VALUE_TYPE,
+        data: &[u8],
+    ) -> Result<(), SystemError> {
+        let name = wide(value)?;
+        let size = u32::try_from(data.len()).map_err(|_| SystemError::UnexpectedType)?;
+        // SAFETY: kľúč je otvorený, `name` je ukončený nulou a `size` je presná dĺžka `data`.
+        check(unsafe { RegSetValueExW(self.0, name.as_ptr(), 0, kind, data.as_ptr(), size) })
+    }
+
+    fn delete(&self, value: &str) -> Result<(), SystemError> {
+        let name = wide(value)?;
+        // SAFETY: kľúč je otvorený a `name` je ukončený nulou.
+        match unsafe { RegDeleteValueW(self.0, name.as_ptr()) } {
+            ERROR_FILE_NOT_FOUND => Ok(()),
+            code => check(code),
+        }
+    }
+}
+
+/// Údaj pre register; text aj s ukončovacou nulou.
+fn encode(data: &RegistryData) -> Result<(REG_VALUE_TYPE, Vec<u8>), SystemError> {
+    let text = |text| Ok(wide(text)?.into_iter().flat_map(u16::to_le_bytes).collect());
+    Ok(match data {
+        RegistryData::Dword(number) => (REG_DWORD, number.to_le_bytes().to_vec()),
+        RegistryData::Qword(number) => (REG_QWORD, number.to_le_bytes().to_vec()),
+        RegistryData::String(string) => (REG_SZ, text(string)?),
+        RegistryData::ExpandString(string) => (REG_EXPAND_SZ, text(string)?),
+    })
+}
+
+/// Register nezaručuje, že dĺžka údaja sedí s typom, ani že text je platný a končí sa nulou.
+/// Čo by ZORA nevedela zapísať späť rovnaké, je `None`.
+fn decode(kind: REG_VALUE_TYPE, bytes: &[u8]) -> Option<RegistryData> {
+    match kind {
+        REG_DWORD => Some(RegistryData::Dword(u32::from_le_bytes(
+            bytes.try_into().ok()?,
+        ))),
+        REG_QWORD => Some(RegistryData::Qword(u64::from_le_bytes(
+            bytes.try_into().ok()?,
+        ))),
+        REG_SZ => decode_text(bytes).map(RegistryData::String),
+        REG_EXPAND_SZ => decode_text(bytes).map(RegistryData::ExpandString),
+        _ => None,
+    }
+}
+
+fn decode_text(bytes: &[u8]) -> Option<String> {
+    let (units, []) = bytes.as_chunks::<2>() else {
+        return None;
+    };
+    let units: Vec<u16> = units.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
+    let units = units.strip_suffix(&[0]).unwrap_or(&units);
+    String::from_utf16(units)
+        .ok()
+        .filter(|text| !text.contains('\0'))
+}
