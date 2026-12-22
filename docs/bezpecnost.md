@@ -58,12 +58,13 @@ Voľbu „Sieťový adresár ako disk“ robí iba okno pod prihláseným kontom
 **Kade ide heslo.** Pole v okne → jediné volanie príkazu `apply` → `Secret` (`crates/zora-core/src/secret.rs`) → `Connector` (`crates/zora-win/src/drive.rs`) → funkcie Windows `WNetAddConnection2W` a `CredWriteW`. Nikam inam.
 
 - `Secret` sa nedá vypísať, skopírovať ani uložiť; kód, ktorý by to skúsil, sa nepreloží. Po zápise do Správcu poverení, po chybe aj vtedy, keď sa disk nepripája, sa prepíše nulami.
+- Na otázku UAC pre iné voľby heslo nečaká. Disk sa pripája ešte pred ňou a zadané heslo sa hneď potom prepíše, aj keď sa vôbec nepoužilo.
 - Pole okna sa vymaže hneď pri spustení práce a znova pri zavretí. Posudzovanie počas písania heslo nedostane, iba to, či nejaké je. Odkryté heslo sa skryje, keď človek z polí odíde.
 - WebView2 beží v súkromnom režime bez dopĺňania polí, stránka nemá formulár ani kontrolu pravopisu, ktorá by odkrytý text mohla poslať preč.
 - `zora-cli` heslo ako parameter neprijme, číta ho zo vstupu a v konzole ho neukáže.
 - Vo Windows ostane v Správcovi poverení ako doménové heslo tohto konta, rovnako ako keď si ho zapamätá Prieskumník. V organizácii s cestovnými profilmi ide s kontom aj na iné jej počítače. Programom ho Windows späť nedáva, ani ZORE.
 
-**Čo sa zaručiť nedá.** Prepísať vieme iba vlastnú kópiu. Ďalšie, ktoré nikto neprepíše, vzniknú v pamäti WebView2 (text poľa a JavaScript), pri prenose do programu (`tauri` prijme celú správu ako JSON) a vo Windows. Zaniknú, až keď pamäť použije niečo iné, najneskôr s koncom programu. Dovtedy ich prečíta program pod tým istým kontom, správca počítača alebo výpis pamäte po páde; časť pamäte môže Windows odložiť aj na disk. Odkryté heslo vidí aj čítačka obrazovky. Kým sa čaká na potvrdenie UAC pre iné voľby, heslo čaká tiež.
+**Čo sa zaručiť nedá.** Prepísať vieme iba vlastnú kópiu. Ďalšie, ktoré nikto neprepíše, vzniknú v pamäti WebView2 (text poľa a JavaScript), pri prenose do programu (`tauri` prijme celú správu ako JSON) a vo Windows. Zaniknú, až keď pamäť použije niečo iné, najneskôr s koncom programu. Dovtedy ich prečíta program pod tým istým kontom, správca počítača alebo výpis pamäte po páde; časť pamäte môže Windows odložiť aj na disk. Odkryté heslo vidí aj čítačka obrazovky.
 
 **Pravidlá** sú na jednom mieste, v `crates/zora-core/src/drive.rs`, a rovnako prísne sa číta aj záznam:
 

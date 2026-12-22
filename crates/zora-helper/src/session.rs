@@ -9,7 +9,7 @@ use zora_core::plan::{Status, plan};
 use zora_core::record::{ComputerRun, Record};
 use zora_core::system::System;
 
-use crate::part;
+use crate::part::{self, Run};
 use crate::protocol::{MAX_REPLY, Reply, Request, SetReport, SetResult, UndoResult, receive, send};
 use crate::store::{last_number, newest};
 use crate::{Folder, Link, Records};
@@ -133,34 +133,23 @@ impl Session<'_> {
                 }
             }
         }
-        let own = distinct(settings, Scope::Account);
-        let same = if remote.is_empty() {
-            None
-        } else {
-            set_computer(&mut self.helper, &remote, &mut results)
-        };
-        match &self.account {
-            Ok(records) => {
-                let mut sink = |reply| {
-                    results.note(reply);
-                    Ok(())
-                };
-                let mut record = Record::default();
-                let last = last_number(&*self.computer).ok().flatten();
-                record.computer = last.map(|last| match same {
-                    Some(number) if number == last => ComputerRun::Same(last),
-                    _ => ComputerRun::Earlier(last),
-                });
-                let (system, scope) = (&mut *self.system, Scope::Account);
-                // Vlastné výsledky sa doručia vždy, takže chyba tu nastať nemôže.
-                let _ = part::set(system, scope, &own, records, record, &mut sink);
-            }
-            Err(reason) => {
-                for setting in own {
-                    results.add(setting, SetReport::Skipped(reason.clone()), Vec::new());
-                }
+        let own = distinct(settings, Scope::Account).into_iter();
+        let (drives, others): (Vec<_>, Vec<_>) = own.partition(|s| s.drive_example().is_some());
+        let account = self.account.as_ref().map_err(Clone::clone);
+        let mut run = account.map(|records| Run::new(records));
+        if let Ok(run) = &mut run {
+            run.relate(relation(&*self.computer, None));
+        }
+        // Heslo k sieťovému disku nemá čakať, kým človek odpovie na otázku Windows.
+        set_account(&mut *self.system, &mut run, &drives, &mut results);
+        self.system.forget_password();
+        if !remote.is_empty() {
+            let same = set_computer(&mut self.helper, &remote, &mut results);
+            if let Ok(run) = &mut run {
+                run.relate(relation(&*self.computer, same));
             }
         }
+        set_account(&mut *self.system, &mut run, &others, &mut results);
         settings
             .iter()
             .filter_map(|setting| results.done.get(&setting.id).cloned())
@@ -258,6 +247,40 @@ fn distinct<'a>(settings: &[&'a Setting], scope: Scope) -> Vec<&'a Setting> {
         }
     }
     chosen
+}
+
+/// Posledný záznam počítača voči behu konta; `same` je číslo, pod ktorým sa zapísal ten istý beh.
+fn relation(computer: &dyn Records, same: Option<u64>) -> Option<ComputerRun> {
+    let last = last_number(computer).ok().flatten()?;
+    Some(if same == Some(last) {
+        ComputerRun::Same(last)
+    } else {
+        ComputerRun::Earlier(last)
+    })
+}
+
+/// Nastaví voľby konta, alebo pri každej povie, prečo sa to nedá.
+fn set_account(
+    system: &mut dyn System,
+    run: &mut Result<Run<'_>, String>,
+    settings: &[&Setting],
+    results: &mut Results<'_>,
+) {
+    match run {
+        Ok(run) => {
+            let mut sink = |reply| {
+                results.note(reply);
+                Ok(())
+            };
+            // Vlastné výsledky sa doručia vždy, takže chyba tu nastať nemôže.
+            let _ = run.set(system, Scope::Account, settings, &mut sink);
+        }
+        Err(reason) => {
+            for setting in settings {
+                results.add(setting, SetReport::Skipped(reason.clone()), Vec::new());
+            }
+        }
+    }
 }
 
 /// Nastaví voľby počítača cez skrytú časť. Výsledok dostane každá, aj keď skrytá časť zlyhá. Vráti

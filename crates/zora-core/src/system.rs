@@ -73,6 +73,10 @@ pub trait System {
     ///   spustiť nedá, preto sa pred spustením najprv mení spôsob spúšťania.
     /// - `Ok` neznamená, že zmena platí; jadro ju vždy prečíta späť.
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError>;
+
+    /// Prepíše heslo k sieťovému disku, ak nejaké má. Volá sa, keď ho už netreba, aj keď sa
+    /// nepoužilo.
+    fn forget_password(&mut self) {}
 }
 
 /// Zmena, ktorá sa nepodarila.

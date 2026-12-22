@@ -1,16 +1,20 @@
 //! Okno: rozdelenie volieb, spojenie výsledkov a nehody skrytej časti.
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use zora_core::catalog::Setting;
+use zora_core::drive::{Form, Password};
+use zora_core::state::{Place, State};
+use zora_core::system::{Reading, System, SystemError, Windows};
 use zora_helper::protocol::{
     MAX_REQUEST, Reply, Request, SetReport, SetResult, UndoReport, receive, send,
 };
 use zora_helper::{Folder, Link, Records, Session, begin};
 
 use crate::support::{
-    Computer, EDGE, EXTENSIONS, HELP, PLAY, TestFolder, Wire, catalog, choice, start_helper,
+    Computer, DRIVE, EDGE, EXTENSIONS, HELP, PLAY, TestFolder, Wire, catalog, choice, start_helper,
 };
 
 const ANIMATIONS: &str = "konto.bez-animacii";
@@ -324,6 +328,79 @@ fn moved_clock_neither_splits_nor_reorders_runs() {
             assert_eq!(returned, *run, "{name}");
         }
         assert!(bench.computer.values().is_empty());
+    }
+}
+
+/// Počítač, ktorý drží heslo, kým ho okno nezahodí.
+struct Holder {
+    inner: Computer,
+    password: Rc<Cell<bool>>,
+}
+
+impl System for Holder {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        self.inner.windows()
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        self.inner.read(place)
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        self.inner.write(place, state)
+    }
+
+    fn forget_password(&mut self) {
+        self.password.set(false);
+    }
+}
+
+/// Kým človek odpovedá na otázku Windows, disk už je pripojený a heslo v pamäti nie je. Vráti sa
+/// potom všetko spolu, aj keby program počas otázky niekto ukončil.
+#[test]
+fn password_does_not_wait_for_the_windows_question() {
+    let form = Form {
+        letter: "Z".to_owned(),
+        path: r"\\server\adresar".to_owned(),
+        user: "meno".to_owned(),
+        password: Password::Typed,
+    };
+    for refused in [false, true] {
+        let bench = Bench::new(&format!("heslo-{refused}"));
+        let drive = form.check(&bench.computer).unwrap();
+        let find = |id: &str| bench.catalog.iter().find(|s| s.id == id).unwrap();
+        let drive = find(DRIVE).with_drive(&drive);
+        let password = Rc::new(Cell::new(true));
+        let mut session = bench.session();
+        session.system = Box::new(Holder {
+            inner: bench.computer.clone(),
+            password: Rc::clone(&password),
+        });
+        session.helper = Box::new(|| {
+            assert!(!password.get(), "heslo čaká na odpoveď");
+            // Z voľby konta je zapísaný iba disk, ostatné prídu až po otázke.
+            let last = bench.session().last();
+            let entries = last.records().flat_map(|record| &record.entries);
+            let entries: Vec<&str> = entries.map(|entry| entry.setting.as_str()).collect();
+            assert_eq!(entries, [DRIVE]);
+            if refused {
+                return Err(REFUSED.to_owned());
+            }
+            Ok(Box::new(start_helper(&bench.computer, &bench.shared.0).0))
+        });
+        let settings = [find(EXTENSIONS), find(EDGE), &drive];
+        let results = session.set(&settings, &mut |_| {});
+        let order: Vec<&str> = results.iter().map(|r| r.setting.as_str()).collect();
+        assert_eq!(order, [EXTENSIONS, EDGE, DRIVE]);
+        let done: Vec<bool> = results.iter().map(changed).collect();
+        assert_eq!(done, [true, !refused, true]);
+        assert_eq!(bench.account.count(), 1);
+
+        let undone = bench.session().undo(false, &mut |_| {});
+        assert!(undone.problems.is_empty(), "{:?}", undone.problems);
+        assert_eq!(undone.results.len(), if refused { 3 } else { 5 });
+        assert!(bench.computer.values().is_empty());
+        assert_eq!((bench.account.count(), bench.shared.count()), (0, 0));
     }
 }
 

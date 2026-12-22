@@ -10,10 +10,9 @@ use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
 use zora_core::choice::{Choice, choose};
-use zora_core::record::Record;
 use zora_core::system::System;
 
-use crate::part;
+use crate::part::{self, Run};
 use crate::protocol::{MAX_REQUEST, Reply, Request, receive, send};
 use crate::store::newest;
 use crate::{Link, Records};
@@ -33,9 +32,12 @@ pub fn serve(
         Request::Set(choices) => {
             let settings = permitted(system, catalog, &choices)?;
             let settings: Vec<&Setting> = settings.iter().collect();
-            let (computer, record) = (Scope::Computer, Record::default());
+            let mut run = Run::new(records);
             let mut sink = |reply| send(link, PATIENCE, &reply);
-            part::set(system, computer, &settings, records, record, &mut sink)?;
+            if let Ok(number) = run.number() {
+                sink(Reply::Record(number))?;
+            }
+            run.set(system, Scope::Computer, &settings, &mut sink)?;
         }
         Request::Undo { record, close } => {
             if let Err(reason) = undo(link, system, catalog, records, record, close) {

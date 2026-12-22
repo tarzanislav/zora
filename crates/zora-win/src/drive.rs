@@ -96,6 +96,10 @@ impl System for Connector {
             _ => ThisComputer.write(place, state),
         }
     }
+
+    fn forget_password(&mut self) {
+        self.password = None;
+    }
 }
 
 /// Prečo sa pripojiť alebo odpojiť nedalo, slovami a s radou. Ochrany Windows sa nikdy neobchádzajú,

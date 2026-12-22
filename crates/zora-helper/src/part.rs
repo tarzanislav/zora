@@ -4,69 +4,89 @@ use std::io;
 
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{Scope, Setting};
-use zora_core::record::{Change, Record};
+use zora_core::record::{Change, ComputerRun, Record};
 use zora_core::revert::{RevertOutcome, preview, revert};
 use zora_core::system::System;
 
 use crate::protocol::{Reply, SetReport, SetResult, UndoReport, UndoResult};
 use crate::{Records, begin};
 
-/// Nastaví voľby ako jeden nový beh. Bez záznamu sa nič nezmení a po behu, ktorý nič nezmenil,
+/// Jeden nový beh jednej časti programu. Bez záznamu sa nič nezmení a po behu, ktorý nič nezmenil,
 /// záznam neostane.
-pub(crate) fn set(
-    system: &mut dyn System,
-    scope: Scope,
-    settings: &[&Setting],
-    records: &dyn Records,
-    mut record: Record,
-    sink: &mut dyn FnMut(Reply) -> io::Result<()>,
-) -> io::Result<()> {
-    if settings.is_empty() {
-        return Ok(());
-    }
-    let number = begin(records);
-    let told = match number {
-        Ok(number) => sink(Reply::Record(number)),
-        Err(_) => Ok(()),
-    };
-    let mut save = |record: &Record| records.save(number.clone()?, record);
-    let done = told.and_then(|()| set_all(system, scope, settings, &mut record, &mut save, sink));
-    if let (true, Ok(number)) = (record.entries.is_empty(), number) {
-        let _ = records.remove(number);
-    }
-    done
+pub(crate) struct Run<'a> {
+    records: &'a dyn Records,
+    /// Obsadí sa, až keď ho treba.
+    number: Option<Result<u64, String>>,
+    record: Record,
 }
 
-/// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne.
-fn set_all(
-    system: &mut dyn System,
-    scope: Scope,
-    settings: &[&Setting],
-    record: &mut Record,
-    save: &mut dyn FnMut(&Record) -> Result<(), String>,
-    sink: &mut dyn FnMut(Reply) -> io::Result<()>,
-) -> io::Result<()> {
-    for setting in settings {
-        sink(Reply::Started(setting.id.clone()))?;
-        for result in apply(system, scope, &[*setting], record, save, &mut |_| {}) {
-            let report = match result.outcome {
-                Outcome::Changed => {
-                    let entry = record.entries.last();
-                    SetReport::Changed(entry.map_or(Vec::new(), |entry| entry.changes.clone()))
-                }
-                Outcome::AlreadySet => SetReport::AlreadySet,
-                Outcome::NotApplicable(reason) => SetReport::NotApplicable(reason.to_string()),
-                Outcome::Unknown(reason) => SetReport::Unknown(reason),
-                Outcome::Failed { reason, restored } => SetReport::Failed { reason, restored },
-            };
-            sink(Reply::Set(SetResult {
-                setting: setting.id.clone(),
-                report,
-                left_out: result.left_out,
-            }))?;
+impl Drop for Run<'_> {
+    fn drop(&mut self) {
+        if let (true, Some(Ok(number))) = (self.record.entries.is_empty(), &self.number) {
+            let _ = self.records.remove(*number);
         }
     }
-    Ok(())
+}
+
+impl<'a> Run<'a> {
+    pub(crate) fn new(records: &'a dyn Records) -> Self {
+        Self {
+            records,
+            number: None,
+            record: Record::default(),
+        }
+    }
+
+    pub(crate) fn number(&mut self) -> Result<u64, String> {
+        let begin = || begin(self.records);
+        self.number.get_or_insert_with(begin).clone()
+    }
+
+    /// Zapíše, ako je na tom posledný záznam počítača voči tomuto behu konta.
+    pub(crate) fn relate(&mut self, computer: Option<ComputerRun>) {
+        self.record.computer = computer;
+        if let (false, Some(Ok(number))) = (self.record.entries.is_empty(), &self.number) {
+            // Keby sa to nepodarilo, vrátia sa konto a počítač ako dva behy.
+            let _ = self.records.save(*number, &self.record);
+        }
+    }
+
+    /// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne.
+    pub(crate) fn set(
+        &mut self,
+        system: &mut dyn System,
+        scope: Scope,
+        settings: &[&Setting],
+        sink: &mut dyn FnMut(Reply) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if settings.is_empty() {
+            return Ok(());
+        }
+        let number = self.number();
+        let (records, record) = (self.records, &mut self.record);
+        let mut save = |record: &Record| records.save(number.clone()?, record);
+        for setting in settings {
+            sink(Reply::Started(setting.id.clone()))?;
+            for result in apply(system, scope, &[*setting], record, &mut save, &mut |_| {}) {
+                let report = match result.outcome {
+                    Outcome::Changed => {
+                        let entry = record.entries.last();
+                        SetReport::Changed(entry.map_or(Vec::new(), |entry| entry.changes.clone()))
+                    }
+                    Outcome::AlreadySet => SetReport::AlreadySet,
+                    Outcome::NotApplicable(reason) => SetReport::NotApplicable(reason.to_string()),
+                    Outcome::Unknown(reason) => SetReport::Unknown(reason),
+                    Outcome::Failed { reason, restored } => SetReport::Failed { reason, restored },
+                };
+                sink(Reply::Set(SetResult {
+                    setting: setting.id.clone(),
+                    report,
+                    left_out: result.left_out,
+                }))?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Čo by [`undo`] urobil. Iba číta.
@@ -103,7 +123,7 @@ fn undo_report(outcome: &RevertOutcome) -> UndoReport {
 }
 
 /// Vráti celý beh a zmaže jeho záznam, keď je s ním hotovo alebo ho človek chce uzavrieť (`close`) aj
-/// s tým, čo sa vrátiť nedá. Na rozdiel od [`set`] dobehne, aj keď ho už nikto nepočúva: napoly
+/// s tým, čo sa vrátiť nedá. Na rozdiel od [`Run::set`] dobehne, aj keď ho už nikto nepočúva: napoly
 /// vrátený beh je horší než vrátený celý.
 pub(crate) fn undo(
     system: &mut dyn System,
