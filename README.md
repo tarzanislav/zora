@@ -8,7 +8,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 
 - Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
 - Každé nastavenie prejde štyrmi krokmi: **zisti → ukáž → nastav → over**. Pôvodný stav sa uloží, aby sa dal vrátiť.
-- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu.
+- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
 - Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
 
 ## Súkromie
@@ -43,7 +43,7 @@ cargo xtask all           súkromie a katalóg
 | `catalog/` | katalóg nastavení |
 | `crates/zora-core` | jadro nezávislé od systému: katalóg, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows |
-| `crates/zora-helper` | skrytá časť s právami správcu (zatiaľ prázdne) |
+| `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč a záznamy |
 | `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
 | `app/` | okno (Tauri, čisté HTML, CSS a JavaScript) |
