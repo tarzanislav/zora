@@ -6,12 +6,12 @@
   --muted: light-dark(#5a5480, #b9b2dd);
   --line: light-dark(#d9dced, #382f66);
   --picked: light-dark(#ffe9d6, #3b2c5e);
-  --accent: light-dark(#c23b2b, #ffb35c);
+  --accent: light-dark(#b34f42, #ffc78a);
   --focus: light-dark(#6a4fd0, #ffd9a8);
   --on-accent: light-dark(#ffffff, #2a1605);
   --good: light-dark(#08703a, #6fe8a4);
   --bad: light-dark(#b0281c, #ff9d8f);
-  --glow: linear-gradient(100deg, light-dark(#c8402a, #ffc470), light-dark(#b93268, #ff9c66));
+  --glow: linear-gradient(100deg, light-dark(#b9553f, #ffd7a0), light-dark(#a94f78, #ffb897));
   --edge: 28px;
   --gap: 20px;
   --round: 24px;
@@ -32,7 +32,7 @@
   .sky {
     height: 128px;
     overflow: hidden;
-    background: linear-gradient(100deg, #2b2360, #43297a 55%, #5d2c78);
+    background: linear-gradient(100deg, #3a3270, #524087 55%, #6b4586);
     color: #fff;
   }
 
@@ -42,6 +42,10 @@
     inset: 0;
     width: 100%;
     height: 100%;
+  }
+
+  .ground {
+    fill: light-dark(#b9e0b0, #5d9378);
   }
 
   h1 {
