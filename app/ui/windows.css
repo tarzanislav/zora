@@ -10,17 +10,17 @@
   --muted: light-dark(#3a5078, #a9bcec);
   --line: light-dark(#c3dcf5, #2d437f);
   --picked: light-dark(#fff0c2, #2a3d63);
-  --accent: light-dark(#1763c9, #ffc64d);
+  --accent: light-dark(#3a6fc0, #ffd791);
   --focus: light-dark(#b85c00, #8fc4ff);
   --on-accent: light-dark(#ffffff, #231700);
   --good: light-dark(#08763d, #6fe8a4);
   --bad: light-dark(#ad2a1a, #ffa596);
-  --wall: linear-gradient(160deg, light-dark(#8cc8ff, #3a4fb0), light-dark(#5f93ee, #1f2f78));
-  --roof: linear-gradient(100deg, light-dark(#4f8fe6, #2b3b96), light-dark(#4a6fd6, #1a2768));
-  --glass: light-dark(#3f68b8, #5168c2);
+  --wall: linear-gradient(160deg, light-dark(#b9dcfb, #46579f), light-dark(#9dbcf0, #2c3b78));
+  --roof: linear-gradient(100deg, light-dark(#8db6ec, #37468a), light-dark(#8ea4e2, #26336b));
+  --glass: light-dark(#6d8fcb, #5f73bb);
   --off: light-dark(#5c7fb4, #6482cf);
-  --glow: linear-gradient(100deg, light-dark(#0b74c4, #ffda78), light-dark(#3f56d8, #ffb84d));
-  --lit: light-dark(#ffd35c, #ffc64d);
+  --glow: linear-gradient(100deg, light-dark(#3a78b8, #ffe6b0), light-dark(#5c69c4, #ffd094));
+  --lit: light-dark(#ffe39a, #ffd98f);
   --edge: 28px;
   --round: 8px;
   --street: 272px;
@@ -173,8 +173,10 @@
     clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 100%, 0 100%);
   }
 
+  /* Trávnik pred domom. */
   #parts::after {
     inset: 100% -28px -14px;
+    background: linear-gradient(100deg, light-dark(#c4e8b8, #4f8a6c), light-dark(#a5dcbb, #3b6f66));
   }
 
   #parts i {

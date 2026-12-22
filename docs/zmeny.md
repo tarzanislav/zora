@@ -50,7 +50,7 @@
 - Okno má tri vzhľady, každý na deň aj na noc: Obzor, Svetlá v oknách a Dlaždice. Prepnutie je okamžité a výber, rozpísaný text ani obrazovka sa ním nestratia. Zapamätá si ho profil.
 - Vzhľady zvládnu celý katalóg: dom vo Svetlách v oknách má aj pri mnohých voľbách riadne okná a zoznam skupín sa zmestí aj do nízkeho okna.
 - V Dlaždiciach sa popis ukáže, keď na dlaždici zastane myš alebo keď na ňu prejde klávesnica. Výber sa tým nemení, prepne ho iba kliknutie alebo medzerník.
-- Farby sú živšie: v Dlaždiciach je každá skupina rodina odtieňov, ktorými jej dlaždice plynule prechádzajú, sýte skupiny sa striedajú so svetlými. Svetlá v oknách prechádzajú odtieňmi modrej od rannej oblohy po polnočnú, Obzor od fialovej po oranžovú. Text je všade čitateľný aj v najhoršom mieste prechodu.
+- Farby sú pastelové: v Dlaždiciach je každá skupina rodina odtieňov, ktorými jej dlaždice plynule prechádzajú, medzi nimi dve zelené. Svetlá v oknách prechádzajú odtieňmi modrej a dom stojí na trávniku, Obzor od fialovej po oranžovú nad zelenou zemou. Text je všade čitateľný aj v najhoršom mieste prechodu.
 - Priebeh práce má v každom vzhľade vlastnú podobu: vychádza slnko, rozsvecujú sa okná domu alebo sa zapĺňajú dlaždice. V Dlaždiciach vidno všetky skupiny naraz.
 - Medzi voľbami sa dá chodiť aj šípkami vľavo a vpravo. Vo vysokom kontraste Windows vidno, koľko práce je hotovej.
 - Nová voľba „Sieťový adresár ako disk“: písmeno, cesta, meno a heslo. ZORA sa najprv naozaj pripojí, až potom údaje zapamätá v Správcovi poverení a disk pripojí tak, ako ho po každom prihlásení pripojí Windows. Pri chybe neostane nič a okno povie, čo je zle a čo s tým.
