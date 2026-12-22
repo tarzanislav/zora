@@ -12,10 +12,10 @@ use zora_core::choice::{Choice, choose};
 use zora_core::record::Record;
 use zora_core::system::System;
 
-use crate::part::{self, Target};
+use crate::part;
 use crate::protocol::{MAX_REQUEST, Reply, Request, receive, send};
 use crate::store::newest;
-use crate::{Link, Records, begin};
+use crate::{Link, Records};
 
 /// Okno pošle žiadosť hneď po ohlásení a správy stále číta. Kto mlčí dlhšie, okno nie je.
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -32,19 +32,12 @@ pub fn serve(
         Request::Set(choices) => {
             let settings = permitted(system, catalog, &choices)?;
             let settings: Vec<&Setting> = settings.iter().collect();
-            let target: Target<'_> = begin(records, None).map(|number| (records, number));
-            let mut record = Record::default();
+            let (computer, record) = (Scope::Computer, Record::default());
             let mut sink = |reply| send(link, PATIENCE, &reply);
-            let computer = Scope::Computer;
-            let done = part::set(system, computer, &settings, &target, &mut record, &mut sink);
-            if let (true, Ok((_, number))) = (record.entries.is_empty(), &target) {
-                // Nič sa nezmenilo. Prázdny beh neškodí, pri vrátení by iba zavadzal.
-                let _ = records.remove(*number);
-            }
-            done?;
+            part::set(system, computer, &settings, records, record, &mut sink)?;
         }
-        Request::Undo => {
-            if let Err(reason) = undo(link, system, catalog, records) {
+        Request::Undo { record } => {
+            if let Err(reason) = undo(link, system, catalog, records, record) {
                 return send(link, PATIENCE, &Reply::Refused(reason));
             }
         }
@@ -67,22 +60,20 @@ fn permitted(
     Ok(settings)
 }
 
+/// Vráti posledný beh zo svojich záznamov. Číslu od okna sa neverí: keď to nie je číslo posledného
+/// behu, nevráti sa nič.
 fn undo(
     link: &mut dyn Link,
     system: &mut dyn System,
     catalog: &[Setting],
     records: &dyn Records,
+    expected: u64,
 ) -> Result<(), String> {
-    let Some(number) = newest(records)? else {
-        return Ok(());
-    };
-    let record = records.load(number)?;
-    let settled = part::undo(system, Scope::Computer, catalog, &record, &mut |reply| {
+    let run = newest(records)?.filter(|(number, _)| *number == expected);
+    let run = run.ok_or("zmeny počítača sú medzitým iné; pozri si ich a skús to znova")?;
+    let mut sink = |reply| {
         // Prerušené spojenie sa prejaví pri poslednej správe.
         let _ = send(link, PATIENCE, &reply);
-    });
-    if settled {
-        records.remove(number)?;
-    }
-    Ok(())
+    };
+    part::undo(system, Scope::Computer, catalog, records, &run, &mut sink)
 }

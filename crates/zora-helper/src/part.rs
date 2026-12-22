@@ -8,28 +8,47 @@ use zora_core::record::{Change, Record};
 use zora_core::revert::{RevertOutcome, preview, revert};
 use zora_core::system::System;
 
-use crate::Records;
 use crate::protocol::{Reply, SetReport, SetResult, UndoReport, UndoResult};
+use crate::{Records, begin};
 
-/// Kam sa ukladá záznam behu, alebo prečo sa nedá. Bez záznamu sa nič nezmení.
-pub(crate) type Target<'a> = Result<(&'a dyn Records, u64), String>;
-
-/// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne.
+/// Nastaví voľby ako jeden nový beh. Bez záznamu sa nič nezmení a po behu, ktorý nič nezmenil,
+/// záznam neostane.
 pub(crate) fn set(
     system: &mut dyn System,
     scope: Scope,
     settings: &[&Setting],
-    target: &Target<'_>,
-    record: &mut Record,
+    records: &dyn Records,
+    mut record: Record,
     sink: &mut dyn FnMut(Reply) -> io::Result<()>,
 ) -> io::Result<()> {
-    let mut save = |record: &Record| match target {
-        Ok((records, number)) => records.save(*number, record),
-        Err(reason) => Err(reason.clone()),
+    if settings.is_empty() {
+        return Ok(());
+    }
+    let number = begin(records);
+    let told = match number {
+        Ok(number) => sink(Reply::Record(number)),
+        Err(_) => Ok(()),
     };
+    let mut save = |record: &Record| records.save(number.clone()?, record);
+    let done = told.and_then(|()| set_all(system, scope, settings, &mut record, &mut save, sink));
+    if let (true, Ok(number)) = (record.entries.is_empty(), number) {
+        let _ = records.remove(number);
+    }
+    done
+}
+
+/// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne.
+fn set_all(
+    system: &mut dyn System,
+    scope: Scope,
+    settings: &[&Setting],
+    record: &mut Record,
+    save: &mut dyn FnMut(&Record) -> Result<(), String>,
+    sink: &mut dyn FnMut(Reply) -> io::Result<()>,
+) -> io::Result<()> {
     for setting in settings {
         sink(Reply::Started(setting.id.clone()))?;
-        for result in apply(system, scope, &[*setting], record, &mut save, &mut |_| {}) {
+        for result in apply(system, scope, &[*setting], record, save, &mut |_| {}) {
             let report = match result.outcome {
                 Outcome::Changed => {
                     let entry = record.entries.last();
@@ -81,15 +100,16 @@ fn undo_report(outcome: &RevertOutcome) -> UndoReport {
     }
 }
 
-/// Vráti celý záznam a povie, či je s ním hotovo. Na rozdiel od [`set`] dobehne, aj keď ho už
-/// nikto nepočúva: napoly vrátený beh je horší než vrátený celý.
+/// Vráti celý beh `run` a zmaže jeho záznam, keď je s ním hotovo. Na rozdiel od [`set`] dobehne, aj
+/// keď ho už nikto nepočúva: napoly vrátený beh je horší než vrátený celý.
 pub(crate) fn undo(
     system: &mut dyn System,
     scope: Scope,
     catalog: &[Setting],
-    record: &Record,
+    records: &dyn Records,
+    (number, record): &(u64, Record),
     sink: &mut dyn FnMut(Reply),
-) -> bool {
+) -> Result<(), String> {
     let entries = record.entries.iter().rev();
     let changes: Vec<&Change> = entries.flat_map(|e| e.changes.iter().rev()).collect();
     let mut settled = true;
@@ -105,5 +125,8 @@ pub(crate) fn undo(
             report,
         }));
     });
-    settled
+    if settled {
+        records.remove(*number)?;
+    }
+    Ok(())
 }

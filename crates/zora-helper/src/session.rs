@@ -1,18 +1,18 @@
 //! Rozdelenie volieb medzi okno a skrytú časť a spojenie výsledkov. Beží bez práv správcu.
 
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
 use zora_core::plan::{Status, plan};
-use zora_core::record::Record;
+use zora_core::record::{ComputerRun, Record};
 use zora_core::system::System;
 
-use crate::part::{self, Target};
+use crate::part;
 use crate::protocol::{MAX_REPLY, Reply, Request, SetReport, SetResult, UndoResult, receive, send};
-use crate::store::newest;
-use crate::{Folder, Link, Records, begin};
+use crate::store::{last_number, newest};
+use crate::{Folder, Link, Records};
 
 /// Najdlhšie čakanie na ďalšiu správu. Jedna voľba môže zastavovať viac služieb a pri neúspechu
 /// ich aj spúšťať späť, na každú sa čaká najviac pol minúty.
@@ -55,7 +55,7 @@ impl Last {
 
     /// Kedy sa beh začal, v milisekundách od roku 1970. `None`, keď niet čo vrátiť.
     pub fn time(&self) -> Option<u64> {
-        let runs = self.account.iter().chain(&self.computer);
+        let runs = self.computer.iter().chain(&self.account);
         runs.map(|(number, _)| *number).next()
     }
 
@@ -134,58 +134,32 @@ impl Session<'_> {
             }
         }
         let own = distinct(settings, Scope::Account);
-        let target: Target<'_> = match &self.account {
-            // Beh konta sa začne vždy, aj keď sa mení iba počítač: podľa neho sa pri vrátení pozná,
-            // že novší záznam počítača patrí k tomuto behu.
-            Ok(records) => {
-                let after = newest(&*self.computer).unwrap_or_default();
-                begin(records, after).map(|number| (records as &dyn Records, number))
-            }
-            Err(reason) => Err(reason.clone()),
+        let same = if remote.is_empty() {
+            None
+        } else {
+            set_computer(&mut self.helper, &remote, &mut results)
         };
-        let mut record = Record::default();
-        if !remote.is_empty() {
-            set_computer(&mut self.helper, &remote, &mut results);
-        }
-        let computer_changed = remote.iter().any(|setting| {
-            results.done.get(&setting.id).is_some_and(|result| {
-                matches!(
-                    result.report,
-                    SetReport::Changed(_)
-                        | SetReport::Failed {
-                            restored: false,
-                            ..
-                        }
-                )
-            })
-        });
         match &self.account {
-            Ok(_) => {
+            Ok(records) => {
                 let mut sink = |reply| {
                     results.note(reply);
                     Ok(())
                 };
+                let mut record = Record::default();
+                let last = last_number(&*self.computer).ok().flatten();
+                record.computer = last.map(|last| match same {
+                    Some(number) if number == last => ComputerRun::Same(last),
+                    _ => ComputerRun::Earlier(last),
+                });
+                let (system, scope) = (&mut *self.system, Scope::Account);
                 // Vlastné výsledky sa doručia vždy, takže chyba tu nastať nemôže.
-                let _ = part::set(
-                    &mut *self.system,
-                    Scope::Account,
-                    &own,
-                    &target,
-                    &mut record,
-                    &mut sink,
-                );
+                let _ = part::set(system, scope, &own, records, record, &mut sink);
             }
             Err(reason) => {
                 for setting in own {
                     results.add(setting, SetReport::Skipped(reason.clone()), Vec::new());
                 }
             }
-        }
-        if let (true, false, Ok((records, number))) =
-            (record.entries.is_empty(), computer_changed, &target)
-        {
-            // Nič sa nezmenilo, prázdny beh by pri vrátení iba zavadzal.
-            let _ = records.remove(*number);
         }
         settings
             .iter()
@@ -195,7 +169,27 @@ impl Session<'_> {
 
     /// Nájde posledný beh, ktorý sa dá vrátiť. Iba číta.
     pub fn last(&self) -> Last {
-        self.find_last().0
+        let mut last = Last::default();
+        let mut find = |records: Result<&dyn Records, String>| {
+            records.and_then(newest).unwrap_or_else(|reason| {
+                last.problems.push(reason);
+                None
+            })
+        };
+        let account = self.account.as_ref().map(|records| records as &dyn Records);
+        let account = find(account.map_err(Clone::clone));
+        let computer = find(Ok(&*self.computer));
+        // Ako je na tom posledný záznam počítača voči poslednému behu konta. Skorší príde na rad
+        // nabudúce.
+        let both = account.as_ref().zip(computer.as_ref());
+        let order = both.map(|((_, record), (number, _))| match record.computer {
+            Some(ComputerRun::Same(same)) => number.cmp(&same),
+            Some(ComputerRun::Earlier(earlier)) if *number <= earlier => Ordering::Less,
+            _ => Ordering::Greater,
+        });
+        last.account = account.filter(|_| order != Some(Ordering::Greater));
+        last.computer = computer.filter(|_| order != Some(Ordering::Less));
+        last
     }
 
     /// Čo by vrátenie tohto behu urobilo, v poradí katalógu od konca. Iba číta.
@@ -218,36 +212,9 @@ impl Session<'_> {
         results.sort_by_key(|result| Reverse(position(&result.setting)));
     }
 
-    /// Ako [`Session::last`], a k tomu, či záznamy počítača vôbec možno čítať.
-    fn find_last(&self) -> (Last, bool) {
-        let load = |records: &dyn Records| match newest(records)? {
-            Some(number) => Ok(Some((number, records.load(number)?))),
-            None => Ok(None),
-        };
-        let mut last = Last::default();
-        let computer = load(&*self.computer);
-        let account = self.account.as_ref().map_err(Clone::clone);
-        match account.and_then(|records| last_account(records, &computer)) {
-            Ok(found) => last.account = found,
-            Err(reason) => last.problems.push(reason),
-        }
-        match computer {
-            Ok(found) => {
-                // Starší záznam počítača patrí k skoršiemu behu, príde naň rad nabudúce.
-                let start = last.account.as_ref().map_or(0, |(number, _)| *number);
-                last.computer = found.filter(|(number, _)| *number >= start);
-                (last, true)
-            }
-            Err(reason) => {
-                last.problems.push(reason);
-                (last, false)
-            }
-        }
-    }
-
     /// Vráti zmeny posledného behu, od poslednej po prvú.
     pub fn undo(&mut self, progress: &mut dyn FnMut(&Reply)) -> Undone {
-        let (last, mut settled) = self.find_last();
+        let last = self.last();
         let mut undone = Undone {
             results: Vec::new(),
             problems: last.problems,
@@ -258,52 +225,19 @@ impl Session<'_> {
                 undone.results.push(result);
             }
         };
-        if last.computer.is_some() {
-            let done = remote(&mut self.helper, &Request::Undo, &mut |reply| {
-                if let Reply::Undone(result) = &reply {
-                    settled &= result.report.is_settled();
-                }
-                note(reply);
-            });
-            if let Err(reason) = done {
-                settled = false;
-                undone.problems.push(reason);
-            }
+        if let Some((record, _)) = last.computer {
+            let request = Request::Undo { record };
+            let done = remote(&mut self.helper, &request, &mut note);
+            undone.problems.extend(done.err());
         }
-        if let (Some((number, record)), Ok(records)) = (&last.account, &self.account) {
-            let (scope, catalog) = (Scope::Account, self.catalog);
-            settled &= part::undo(&mut *self.system, scope, catalog, record, &mut note);
-            // Kým nie je hotová aj časť pre počítač, ostáva záznam oboch: nabudúce sa podľa neho
-            // nájde ten istý beh a čo už je vrátené, to sa iba potvrdí.
-            if settled && let Err(reason) = records.remove(*number) {
-                undone.problems.push(reason);
-            }
+        if let (Some(run), Ok(records)) = (&last.account, &self.account) {
+            let (system, catalog) = (&mut *self.system, self.catalog);
+            let done = part::undo(system, Scope::Account, catalog, records, run, &mut note);
+            undone.problems.extend(done.err());
         }
         self.sort_undone(&mut undone.results);
         undone
     }
-}
-
-/// Posledný beh konta. Prázdny záznam, ktorý ostal po násilne ukončenom programe, sa preskočí, aby
-/// nezakryl skoršie zmeny; neprázdny záznam počítača z toho istého behu však znamená, že beh platí.
-fn last_account(
-    records: &Folder,
-    computer: &Result<Option<(u64, Record)>, String>,
-) -> Result<Option<(u64, Record)>, String> {
-    let belongs = |number| match computer {
-        Ok(Some((other, record))) => *other >= number && !record.entries.is_empty(),
-        Ok(None) => false,
-        Err(_) => true,
-    };
-    let mut numbers = records.numbers()?;
-    numbers.sort_unstable_by(|a, b| b.cmp(a));
-    for number in numbers {
-        let record = records.load(number)?;
-        if !record.entries.is_empty() || belongs(number) {
-            return Ok(Some((number, record)));
-        }
-    }
-    Ok(None)
 }
 
 /// Voľby jednej časti programu, každá iba raz.
@@ -317,13 +251,23 @@ fn distinct<'a>(settings: &[&'a Setting], scope: Scope) -> Vec<&'a Setting> {
     chosen
 }
 
-/// Nastaví voľby počítača cez skrytú časť. Výsledok dostane každá, aj keď skrytá časť zlyhá.
-fn set_computer(helper: &mut Start<'_>, settings: &[&Setting], results: &mut Results<'_>) {
+/// Nastaví voľby počítača cez skrytú časť. Výsledok dostane každá, aj keď skrytá časť zlyhá. Vráti
+/// číslo, pod ktorým skrytá časť beh zapísala.
+fn set_computer(
+    helper: &mut Start<'_>,
+    settings: &[&Setting],
+    results: &mut Results<'_>,
+) -> Option<u64> {
+    let mut record = None;
     let choices = settings.iter().map(|setting| setting.choice()).collect();
     let done = remote(helper, &Request::Set(choices), &mut |reply| {
         let id = match &reply {
             Reply::Started(id) => id,
             Reply::Set(result) => &result.setting,
+            Reply::Record(number) => {
+                record = Some(*number);
+                return;
+            }
             _ => return,
         };
         if settings.iter().any(|setting| setting.id == *id) {
@@ -348,6 +292,7 @@ fn set_computer(helper: &mut Start<'_>, settings: &[&Setting], results: &mut Res
         };
         results.add(setting, report, Vec::new());
     }
+    record
 }
 
 /// Spustí skrytú časť, pošle jej žiadosť a odovzdáva jej správy, kým neskončí.

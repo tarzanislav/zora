@@ -52,3 +52,7 @@
 - V Dlaždiciach sa popis ukáže, keď na dlaždici zastane myš alebo keď na ňu prejde klávesnica. Výber sa tým nemení, prepne ho iba kliknutie alebo medzerník.
 - Priebeh práce má v každom vzhľade vlastnú podobu: vychádza slnko, rozsvecujú sa okná domu alebo sa zapĺňajú dlaždice. V Dlaždiciach vidno všetky skupiny naraz.
 - Medzi voľbami sa dá chodiť aj šípkami vľavo a vpravo. Vo vysokom kontraste Windows vidno, koľko práce je hotovej.
+- Vrátenie nerozdelí ani nepreskočí beh, keď sa medzi behmi posunuli hodiny: skrytá časť oznámi oknu číslo svojho záznamu a okno si ho zapíše k svojmu. Reč medzi časťami má verziu 3.
+- Keď počas otázky Windows pribudnú iné zmeny počítača, skrytá časť nevráti nič a okno to povie.
+- Prázdny záznam po násilne ukončenej skrytej časti nezakryje skoršie zmeny počítača.
+- Keď pri vrátení chýba povolenie, konto sa vráti hneď a nabudúce ostane na vrátenie iba počítač.
