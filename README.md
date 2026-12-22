@@ -42,10 +42,10 @@ cargo xtask all           súkromie a katalóg
 |---|---|
 | `catalog/` | katalóg nastavení |
 | `crates/zora-core` | jadro nezávislé od systému: katalóg, plán zmien, vykonanie, záznam a vrátenie |
-| `crates/zora-win` | jediné miesto s volaniami Windows (zatiaľ prázdne) |
+| `crates/zora-win` | jediné miesto s volaniami Windows |
 | `crates/zora-helper` | skrytá časť s právami správcu (zatiaľ prázdne) |
 | `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
-| `crates/zora-cli` | textový režim (zatiaľ prázdne) |
+| `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
 | `app/` | okno (Tauri, čisté HTML, CSS a JavaScript) |
 | `xtask/` | vlastné kontroly |
 

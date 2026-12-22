@@ -2,7 +2,7 @@ name: Kontroly
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'skuska/**']
   pull_request:
   workflow_dispatch:
 
@@ -99,6 +99,13 @@ jobs:
             | sed -E -f .github/anotacie.sed
       - name: Skúšky
         run: cargo test --workspace --locked 2>&1 | sed -E -f .github/anotacie.sed
+      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa tieto skúšky odmietnu spustiť.
+      - name: Skúšky, ktoré menia Windows
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: |
+          cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
+            | sed -E -f .github/anotacie.sed
       - name: Zostavenie
         run: cargo build --release --locked 2>&1 | sed -E -f .github/anotacie.sed
       - name: Ochrany hotového programu
@@ -151,3 +158,51 @@ jobs:
         run: |
           cargo test --workspace --exclude zora-app --locked 2>&1 \
             | sed -E -f .github/anotacie.sed
+      # Poistka pre počítač vývojára: bez povolenia sa musí každá z týchto skúšok odmietnuť.
+      - name: Bez povolenia sa nič nezmení
+        run: |
+          vypis="$RUNNER_TEMP/odmietnute.txt"
+          cargo test -p zora-win --locked -- --ignored > "$vypis" 2>&1 || true
+          if ! grep -q "test result: FAILED. 0 passed" "$vypis"; then
+            echo "::error::skúšky, ktoré menia Windows, sa bez povolenia neodmietli"
+            exit 1
+          fi
+      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa tieto skúšky odmietnu spustiť.
+      - name: Skúšky, ktoré menia Windows
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: |
+          cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      # Celá cesta tak, ako ju spustí človek; výsledok kontrolujú nástroje Windows.
+      - name: Vývojový program zora-cli
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build -p zora-cli --locked
+          $cli = "$PWD/target/debug/zora-cli.exe"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP/zora" | Set-Location
+          $volby = 'pocitac.casove-pasmo', 'pocitac.pomoc-na-dialku', 'konto.pripony-suborov'
+          function Stav {
+            $pomoc = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
+            $pripony = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+            "$(tzutil /g), pomoc $((Get-ItemProperty $pomoc).fAllowToGetHelp), skryté $((Get-ItemProperty $pripony).HideFileExt)"
+          }
+          function Over($ma, $kedy) {
+            $je = Stav
+            if ($je -ne $ma) { Write-Output "::error::${kedy}: je „$je“, má byť „$ma“"; exit 1 }
+          }
+          tzutil /s 'Pacific Standard Time'
+          $povodne = Stav
+          & $cli ukaz
+          & $cli nastav @volby
+          Over $povodne 'bez --naozaj'
+          & $cli nastav @volby --naozaj
+          Over 'Central Europe Standard Time, pomoc 0, skryté 0' 'po nastavení'
+          $zaznam = (Get-ChildItem 'zora-zaznam-*.json').FullName
+          & $cli vrat $zaznam
+          Over 'Central Europe Standard Time, pomoc 0, skryté 0' 'vrátenie bez --naozaj'
+          & $cli vrat $zaznam --naozaj
+          Over $povodne 'po vrátení'
+          Write-Output "::notice title=zora-cli::nastavené a vrátené, stav je znova: $povodne"
