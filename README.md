@@ -7,7 +7,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 ## Ako sa používa
 
 1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
-2. Vyber voľby. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
+2. Vyber voľby. Pracovnú skupinu a názov počítača napíš do poľa pri nich; prázdne pole nič nemení. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
 4. V súhrne je, ako každá voľba dopadla a kde je záznam. „Vrátiť zmeny“ vráti posledný beh.
 
@@ -15,7 +15,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 
 - Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
 - Každé nastavenie prejde štyrmi krokmi: **zisti → ukáž → nastav → over**. Pôvodný stav sa uloží, aby sa dal vrátiť.
-- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
+- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu a k dvom z nich overený názov. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
 - Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
 
 ## Súkromie

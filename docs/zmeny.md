@@ -31,3 +31,8 @@
 - Upozornenie, keď sa voľby konta nezmenia. Pri voľbe, ktorá už je nastavená, vidno jej dnešnú hodnotu.
 - Súbory WebView2 sú v priečinku ZORY v profile konta.
 - Prázdny záznam po násilne ukončenom programe už nezakryje skoršie zmeny.
+- Prvé voľby, do ktorých človek píše: pracovná skupina a názov počítača. Pole je priamo pri voľbe, vedľa je dnešný názov a zlý text hneď povie, čo je zle. Prázdne pole nemení nič. Nový názov počítača platí až po reštarte a ZORA povie, keď naň čaká.
+- V doméne a v organizácii ZORA názvy nemení a vysvetlí prečo.
+- Skrytá časť prijme názov iba pri týchto dvoch voľbách a overí ho znova sama. Reč medzi časťami má verziu 2.
+- V zázname pre človeka nie je názov počítača ani pracovnej skupiny, pôvodný ani nový.
+- `zora-cli` pozná text za rovnítkom, napríklad `nastav pocitac.skupina=SKUPINA`.
