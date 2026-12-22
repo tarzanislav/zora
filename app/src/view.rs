@@ -412,8 +412,18 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
                 }));
                 (Kind::Kept, "Ostáva tak")
             }
-            UndoReport::Rejected(reason) | UndoReport::Failed(reason) => {
+            UndoReport::Absent(reason) => {
                 notes.push(format!("{names}: {reason}"));
+                (Kind::NotApplicable, "Nevracia sa")
+            }
+            UndoReport::Rejected(reason) | UndoReport::Failed(reason) => {
+                notes.extend(back.iter().map(|part| {
+                    let (name, original) = (&part.name, &part.to);
+                    format!("{name}: {reason}; pôvodný stav bol „{original}“")
+                }));
+                if back.is_empty() {
+                    notes.push(reason.clone());
+                }
                 (
                     Kind::Failed,
                     if planned { "Neisté" } else { "Nepodarilo sa" },

@@ -65,6 +65,8 @@ pub struct Summary {
     pub restart: bool,
     /// Označenia volieb, ktoré má zmysel skúsiť znova.
     pub retry: Vec<String>,
+    /// Čo povedať človeku, než uzavrie beh, z ktorého sa niečo vrátiť nepodarilo. Inak prázdne.
+    pub close: Vec<&'static str>,
     /// Čo sa stalo so záznamom, pre človeka.
     pub log: Vec<String>,
     /// Záznam, ktorý vie okno ukázať v Prieskumníkovi.
@@ -86,6 +88,8 @@ struct Run<'a> {
     words: Words<'a>,
     hidden: Hidden,
     undo: bool,
+    /// Či sa beh uzavrie, aj keď sa niečo vrátiť nepodarí.
+    close: bool,
     log: Log,
     send: &'a dyn Fn(Progress),
     rows: Vec<Finding>,
@@ -135,15 +139,21 @@ pub fn set(
     Ok(run.finish(problems, host.beside.as_deref()))
 }
 
-/// Vráti posledný beh. Chybu vráti iba vtedy, keď sa vracanie vôbec nezačalo.
+/// Vráti posledný beh a s `close` ho uzavrie, aj keď sa niečo vrátiť nepodarí. Chybu vráti iba vtedy,
+/// keď sa vracanie vôbec nezačalo.
 pub fn undo(
     session: Session<'_>,
+    close: bool,
     host: &Host<'_>,
     send: &dyn Fn(Progress),
 ) -> Result<Summary, String> {
     let _lock = lock(&host.data)?;
     let planned = session.preview_undo(&session.last());
-    let what = "vrátenie posledného behu";
+    let what = if close {
+        "uzavretie posledného behu"
+    } else {
+        "vrátenie posledného behu"
+    };
     let recorded = planned.iter().map(|result| &result.change);
     let hidden = hidden(
         host,
@@ -151,11 +161,14 @@ pub fn undo(
             [&change.original, &change.applied].map(|state| (change.place.clone(), state.clone()))
         }),
     );
-    let run = RefCell::new(Run::start(host, hidden, send, what, planned.len(), true));
+    let mut run = Run::start(host, hidden, send, what, planned.len(), true);
+    run.close = close;
+    let run = RefCell::new(run);
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
-        session.undo(&mut |reply| run.borrow_mut().note(reply))
+        session.undo(close, &mut |reply| run.borrow_mut().note(reply))
     }));
+    let needs_rights = session.last().needs_rights();
     drop(session);
     let mut run = run.into_inner();
     let problems = match result {
@@ -174,7 +187,20 @@ pub fn undo(
             run.rows.push(row);
         }
     }
-    Ok(run.finish(problems, host.beside.as_deref()))
+    let settled = run.undone.iter().all(|result| result.report.is_settled());
+    let mut summary = run.finish(problems, host.beside.as_deref());
+    if !settled && !close {
+        let line = "Vrátenie môžeš skúsiť znova. Skoršie behy ZORA ponúkne, až keď tento uzavrieš.";
+        summary.lines.push(line.to_owned());
+        summary.close = vec![
+            "Toto sa vrátiť nepodarilo. ZORA to ešte raz skúsi a čo nepôjde, ostane tak, ako to je.",
+            "Na beh potom zabudne: vrátiť ho už nebude vedieť a nabudúce ponúkne skorší.",
+        ];
+        if needs_rights {
+            summary.close.push(ASKS);
+        }
+    }
+    Ok(summary)
 }
 
 /// Ukáže, čo by [`undo`] urobil. Iba číta. `local` prevedie čas behu na miestny.
@@ -195,7 +221,7 @@ pub fn undo_plan(
                 "Vracia sa posledný beh z {day}. {month}. {year} o {hour}:{minute:02}."
             ));
         }
-        let returned = |row: &&Finding| !matches!(row.kind, Kind::Kept | Kind::AlreadySet);
+        let returned = |row: &&Finding| matches!(row.kind, Kind::Change | Kind::Failed);
         let returned: Vec<&str> = rows
             .iter()
             .filter(returned)
@@ -204,7 +230,7 @@ pub fn undo_plan(
         if returned.is_empty() {
             confirm = Some("Uzavrieť beh");
             lines.push(
-                "Vrátiť už netreba nič. Po uzavretí tohto behu ZORA nabudúce ponúkne skorší."
+                "Z tohto behu už niet čo vrátiť. Keď ho uzavrieš, ZORA nabudúce ponúkne skorší."
                     .to_owned(),
             );
         } else {
@@ -223,7 +249,7 @@ pub fn undo_plan(
             ));
         }
         if last.needs_rights() {
-            lines.push("Windows sa pri tom opýta na povolenie.".to_owned());
+            lines.push(ASKS.to_owned());
         }
     }
     let problems = last.problems.iter();
@@ -318,6 +344,7 @@ impl<'a> Run<'a> {
             words: host.words,
             hidden,
             undo,
+            close: false,
             log: Log::start(&host.data, file_name(&host.computer, host.now)),
             send,
             rows: Vec::new(),
@@ -420,6 +447,12 @@ impl<'a> Run<'a> {
 
     fn finish(mut self, problems: Vec<String>, beside: Option<&Path>) -> Summary {
         let mut summary = summarize(self.rows, self.undo, self.words);
+        if self.close && problems.is_empty() && matches!(summary.title, FAILED | PARTLY) {
+            summary.title = CLOSED;
+            let line =
+                "Čo sa vrátiť nepodarilo, ostáva tak, ako to je. Nabudúce príde na rad skorší beh.";
+            summary.lines.push(line.to_owned());
+        }
         let own = summary.lines.len();
         for problem in problems {
             summary.title = match summary.title {
@@ -461,6 +494,8 @@ const PARTLY: &str = "Hotovo iba čiastočne";
 const FAILED: &str = "Nepodarilo sa";
 const NOTHING_SET: &str = "Netrebalo zmeniť nič";
 const NOTHING_UNDONE: &str = "Nevrátilo sa nič";
+const CLOSED: &str = "Beh je uzavretý";
+const ASKS: &str = "Windows sa pri tom opýta na povolenie.";
 
 /// Zoradí výsledky tak, aby to, čo si žiada pozornosť, bolo prvé, a povie ich spolu slovami.
 fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {

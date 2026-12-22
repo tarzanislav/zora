@@ -21,6 +21,7 @@ Použitie: zora-cli <príkaz>
   ukaz [id…]                  ukáže dnešný stav a čo by sa zmenilo; nič nemení (predvolené)
   nastav <id…> [--naozaj]     nastaví vybrané voľby a uloží záznam na vrátenie
   vrat [--naozaj]             vráti zmeny posledného behu
+  uzavri --naozaj             to isté, ale beh uzavrie, aj keď sa niečo vrátiť nedá
 
 Voľba, ktorá potrebuje text, sa píše spolu s ním, napríklad pocitac.skupina=SKUPINA.
 Bez --naozaj sa iba ukáže, čo by sa stalo.";
@@ -59,7 +60,8 @@ pub fn run(
                     .and_then(|ok| writeln!(out, "{ONLY_SHOWN}").map(|()| ok))
             }
         }
-        ["vrat"] if really => undo(session, out),
+        ["vrat"] if really => undo(session, false, out),
+        ["uzavri"] if really => undo(session, true, out),
         ["vrat"] => show_undo(session, out),
         _ => return Err(HELP.to_owned()),
     };
@@ -203,8 +205,8 @@ fn show_undo(session: &Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
     Ok(last.problems.is_empty())
 }
 
-fn undo(session: &mut Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
-    let undone = session.undo(&mut |_| {});
+fn undo(session: &mut Session<'_>, close: bool, out: &mut dyn Write) -> io::Result<bool> {
+    let undone = session.undo(close, &mut |_| {});
     let mut ok = undone.problems.is_empty();
     for result in &undone.results {
         let change = &result.change;
@@ -226,6 +228,7 @@ fn undo(session: &mut Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
                 writeln!(out, "  medzitým to zmenil niekto iný, nechávam tak")?;
                 write_change(&words(session), change, &change.applied, now, out)?;
             }
+            UndoReport::Absent(reason) => writeln!(out, "  nevracia sa: {reason}")?,
             UndoReport::Rejected(reason) => {
                 ok = false;
                 writeln!(out, "  odmietnuté: {reason}")?;
@@ -238,6 +241,12 @@ fn undo(session: &mut Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
     }
     if undone.results.is_empty() {
         writeln!(out, "Nič sa nevrátilo.")?;
+    }
+    if !close && undone.results.iter().any(|r| !r.report.is_settled()) {
+        writeln!(
+            out,
+            "Skoršie behy vráti ZORA až po ňom; uzavrie ho príkaz „uzavri“."
+        )?;
     }
     write_problems(&undone.problems, out)?;
     Ok(ok)

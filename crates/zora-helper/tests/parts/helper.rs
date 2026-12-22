@@ -28,7 +28,16 @@ fn set(ids: &[&str]) -> Request {
 fn undo(folder: &TestFolder) -> Request {
     let numbers = folder.records().numbers().unwrap();
     let record = numbers.into_iter().max().unwrap();
-    Request::Undo { record }
+    Request::Undo {
+        record,
+        close: false,
+    }
+}
+
+/// Žiadosť, po ktorej sa má záznam zmazať, aj keď sa niečo vrátiť nepodarí.
+fn closing(record: u64) -> Request {
+    let close = true;
+    Request::Undo { record, close }
 }
 
 /// Pošle žiadosť a prečíta všetko až do konca spojenia.
@@ -190,7 +199,7 @@ fn unusable_records_change_nothing() {
             result.report, SetReport::Failed { restored: true, .. })),
         "{replies:?}"
     );
-    let (replies, _) = exchange(&computer, &file, &Request::Undo { record: 5 });
+    let (replies, _) = exchange(&computer, &file, &closing(5));
     assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
 
     // Poškodený záznam sa nepoužije ani nezmaže. Prázdny ho nezakryje.
@@ -198,7 +207,7 @@ fn unusable_records_change_nothing() {
     std::fs::write(folder.0.join("5.json"), "{}").unwrap();
     std::fs::write(folder.0.join("6.json"), "").unwrap();
     for record in [5, 6] {
-        let (replies, _) = exchange(&computer, &folder, &Request::Undo { record });
+        let (replies, _) = exchange(&computer, &folder, &closing(record));
         assert!(matches!(&replies[..], [Reply::Refused(_)]), "{replies:?}");
     }
     assert_eq!((folder.count(), computer.write_count()), (2, 0));
@@ -217,7 +226,7 @@ fn only_the_last_run_can_be_returned() {
     // Skrytá časť, ktorú niekto ukončil hneď po začatí behu, nechá prázdny záznam.
     let empty = zora_helper::begin(&folder.records()).unwrap();
     let set = computer.values();
-    let foreign = [0, 1, empty, u64::MAX].map(|record| Request::Undo { record });
+    let foreign = [0, 1, empty, u64::MAX].map(closing);
     for request in foreign.iter().chain(&runs[..1]) {
         let (replies, _) = exchange(&computer, &folder, request);
         assert!(matches!(&replies[..], [Reply::Refused(_)]), "{request:?}");

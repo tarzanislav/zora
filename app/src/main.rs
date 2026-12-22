@@ -127,13 +127,15 @@ fn last(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Undo
     })
 }
 
-/// Vráti posledný beh. Ktorý to je, určuje záznam na počítači, nie stránka.
+/// Vráti posledný beh. Ktorý to je, určuje záznam na počítači, nie stránka. S `close` ho po pokuse
+/// uzavrie, aj keď sa niečo vrátiť nepodarilo.
 #[tauri::command(async)]
 fn undo(
     window: WebviewWindow,
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
     work: State<'_, Work>,
+    close: bool,
     progress: Channel<Progress>,
 ) -> Result<Summary, String> {
     let _busy = work.begin(&progress)?;
@@ -141,7 +143,7 @@ fn undo(
         let _ = progress.send(message);
     };
     let done = program.with(&catalog, owner(&window), |session, host| {
-        run::undo(session, host, &send)
+        run::undo(session, close, host, &send)
     });
     work.finish(done?)
 }

@@ -531,3 +531,20 @@ fn one_part_never_touches_settings_of_the_other() {
         }
     }
 }
+
+/// Čo z počítača medzitým zmizlo, vracať netreba, a to platí nabudúce rovnako.
+#[test]
+fn vanished_place_needs_no_return() {
+    let setting = invented_service(true);
+    let place = &places(&setting)[0];
+    let mut system = Memory::new(vec![(place.clone(), service(ServiceStart::Manual, true))]);
+    let (_, record) = outcome(&mut system, &setting);
+    system.remove(place);
+    let writes = system.writes();
+    let undone = undo(&mut system, &[setting], &record);
+    assert!(
+        matches!(&undone[..], [RevertOutcome::Absent(reason)] if reason.contains("nie je")),
+        "{undone:?}"
+    );
+    assert_eq!(system.writes(), writes);
+}

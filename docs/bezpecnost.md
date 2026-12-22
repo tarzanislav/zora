@@ -29,7 +29,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri troch z nich 
 | Vymení `Zora.exe`, kým človek číta otázku UAC | Okno drží súbor od svojho štartu až do konca otvorený, takže sa nedá prepísať, zmazať ani premenovať. |
 | Vydáva sa za skrytú časť | Kanál má náhodný názov (256 bitov), jedinú inštanciu, prístup iba pre konto okna, Administrators a SYSTEM a nepripustí nikoho z iného počítača. Okno prijme iba proces, ktorý samo spustilo; iného odpojí. |
 | Vydáva sa za okno | Skrytá časť hovorí iba s procesom, ktorý ju spustil, a pripája sa tak, že druhá strana nemôže konať v jej mene. Z akého súboru okno beží, sa neoveruje: program pod tým istým kontom môže ovládnuť aj pravé okno, takže by to nič nedokázalo. Bráni sa riadok nižšie. |
-| Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“ a „vráť posledné zmeny počítača“, a to raz za jedno potvrdenie UAC. S druhou žiadosťou príde aj číslo záznamu, ktorý chce okno vrátiť. Skrytá časť mu neverí: ktorý záznam je posledný, zistí sama a pri inom čísle nevráti nič. Označenia hľadá vo vlastnom katalógu medzi voľbami počítača. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača, pracovnej skupiny a disku, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
+| Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“ a „vráť posledné zmeny počítača“, a to raz za jedno potvrdenie UAC. S druhou žiadosťou príde aj číslo záznamu, ktorý chce okno vrátiť. Skrytá časť mu neverí: ktorý záznam je posledný, zistí sama a pri inom čísle nevráti nič. Záznam zmaže, až keď je vrátený, alebo na žiadosť človeka, pozri [Keď sa beh vrátiť nedá](#keď-sa-beh-vrátiť-nedá). Označenia hľadá vo vlastnom katalógu medzi voľbami počítača. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača, pracovnej skupiny a disku, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
 | Podvrhne, zmení alebo vopred zablokuje záznam počítača | Do `HKLM\SOFTWARE` bežné konto nezapíše a nič v ňom nevytvorí. Záznam iného druhu, poškodený alebo pridlhý sa odmietne s dôvodom. Bez uloženého záznamu sa nič nezmení. Dve ZORY naraz nikdy nedostanú ten istý záznam. |
 | Zmení premenné prostredia konta | Skrytá časť ich nepoužíva: register, systémový priečinok ani knižnice od nich nezávisia. |
 | Dostane do záznamu cudziu hodnotu | Miesto zápisu sa berie z katalógu, zo záznamu iba pôvodná hodnota prípustného typu a tvaru. |
@@ -62,6 +62,15 @@ Voľba „Bez zvukov Windows“ je jediná, pri ktorej názvy kľúčov registra
 - **Miniaplikácie:** politiku `AllowNewsAndInterests` a hodnotu `TaskbarDa` chráni Windows (ovládač UCPD) aj pred programom s právami správcu. ZORA túto ochranu neobchádza, preto takú voľbu nemá.
 - **Lepkavé klávesy:** ich skratku ZORA nemení, keď je funkcia zapnutá, ani pri vracaní. Kto ju potrebuje, nesmie prísť o ovládanie klávesnice.
 
+## Keď sa beh vrátiť nedá
+
+Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skoršie.
+
+- **Čo na počítači už nie je**, napríklad služba, ktorú Windows odstránil, alebo čo teraz určuje niekto iný, napríklad správca domény, sa počíta ako vybavené. ZORA to povie aj s dôvodom.
+- **Neúspech a odmietnutá položka**, napríklad voľba, ktorú novšia ZORA nepozná, v zázname ostávajú a vrátenie sa dá skúsiť znova.
+- **Uzavrieť beh** smie iba človek, a to až po neúspechu. Okno predtým ukáže, čo ostane zmenené a aký bol pôvodný stav. Aj uzavretie sa začne pokusom o vrátenie, takže zahodiť záznam bez neho nevie ani ten, kto ovládne okno. Záznam počítača zmaže iba skrytá časť, teda po potvrdení UAC.
+- **Poškodený záznam** sa uzavrieť nedá, lebo sa nedá povedať, čo by ostalo zmenené.
+
 ## Čo smie stránka okna
 
 Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto šesť príkazov, iné povolenie nemá:
@@ -72,7 +81,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `inspect` | označenia volieb, prípadne napísané názvy | zistí ich stav a názvy posúdi, iba číta |
 | `apply` | označenia volieb, prípadne napísané názvy | nastaví ich |
 | `last` | nič | ukáže, čo by sa vrátilo, iba číta |
-| `undo` | nič | vráti posledný beh; ktorý to je, určuje záznam na počítači |
+| `undo` | či beh po pokuse uzavrieť | vráti posledný beh; ktorý to je, určuje záznam na počítači |
 | `show_log` | nič | požiada Prieskumníka, aby ukázal posledný záznam; súbor sa neotvorí |
 
 - Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta. Cestu, adresu, príkaz ani inú hodnotu stránka poslať nevie.

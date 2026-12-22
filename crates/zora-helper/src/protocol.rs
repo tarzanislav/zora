@@ -34,6 +34,8 @@ pub enum Request {
         /// Číslo záznamu, ktorý chce okno vrátiť. Je to iba poistka: ktorý záznam je posledný, zistí
         /// skrytá časť sama a pri inom čísle nevráti nič.
         record: u64,
+        /// Po pokuse o vrátenie záznam zmaž, aj keď sa niečo vrátiť nepodarilo.
+        close: bool,
     },
 }
 
@@ -114,6 +116,8 @@ pub enum UndoReport {
     AlreadyOriginal,
     /// Medzitým to zmenil niekto iný na tento stav; ZORA to nechala tak.
     ChangedByOther(State),
+    /// Na počítači to už nie je alebo to teraz určuje niekto iný; text je dôvod.
+    Absent(String),
     /// Položka nezodpovedá katalógu.
     Rejected(String),
     /// Nepodarilo sa.

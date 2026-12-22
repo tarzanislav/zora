@@ -8,7 +8,7 @@ use crate::apply::OTHER_PART;
 use crate::catalog::{Scope, Setting};
 use crate::record::{Change, Entry, Record};
 use crate::state::{Place, State};
-use crate::system::{System, change, observe};
+use crate::system::{Reading, System, change};
 
 /// Ako dopadlo vrátenie jedného miesta.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +33,9 @@ pub enum RevertOutcome {
         /// Dnešný stav.
         now: State,
     },
+    /// Na počítači to už nie je alebo to teraz určuje niekto iný, napríklad správca domény. Text je
+    /// dôvod.
+    Absent(String),
     /// Položka nezodpovedá katalógu, preto sa nevykonala.
     Rejected(&'static str),
     /// Nepodarilo sa.
@@ -159,8 +162,11 @@ fn compare(
     place: &Place,
     step: &Change,
 ) -> Result<(State, State), RevertOutcome> {
-    let now = observe(system, place, &step.applied)
-        .map_err(|error| RevertOutcome::Failed(error.to_string()))?;
+    let now = match system.read(place) {
+        Ok(Reading::Found(state)) => state.limited_to(&step.applied),
+        Ok(Reading::Absent(reason)) => return Err(RevertOutcome::Absent(reason)),
+        Err(error) => return Err(RevertOutcome::Failed(error.to_string())),
+    };
     // Plán napájania mohol medzitým zaniknúť; vracia sa iba to, čo na počítači ešte je.
     let original = step.original.clone().limited_to(&now);
     let applied = step.applied.clone().limited_to(&now);

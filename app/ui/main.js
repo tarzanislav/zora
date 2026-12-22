@@ -11,12 +11,14 @@ const byId = (id) => document.getElementById(id);
 const settings = new Map();
 const groups = [];
 let picked;
-/** Čo okno ukazuje: choice, preview, confirm, confirm-undo, work alebo summary. */
+/** Čo okno ukazuje: choice, preview, confirm, confirm-undo, confirm-close, work alebo summary. */
 let mode = "choice";
 /** Voľby v náhľade alebo v potvrdení tak, ako sa pošlú programu. */
 let previewed = [];
 /** Voľby, ktoré má zmysel skúsiť po skončení znova. */
 let retry = [];
+/** Čo povedať pred uzavretím behu a čo sa z neho vrátiť nepodarilo. */
+let unreturned = { lines: [], rows: [] };
 /** Kedy sa potvrdenie ukázalo. */
 let asked = 0;
 let accountProblem;
@@ -260,10 +262,11 @@ const buttons = {
   undo: ["choice", "summary"],
   "show-log": ["summary"],
   show: ["choice"],
-  back: ["preview", "confirm", "confirm-undo", "summary"],
+  close: ["summary"],
+  back: ["preview", "confirm", "confirm-undo", "confirm-close", "summary"],
   retry: ["summary"],
   run: ["choice", "preview"],
-  confirm: ["confirm", "confirm-undo"],
+  confirm: ["confirm", "confirm-undo", "confirm-close"],
 };
 
 function setMode(next) {
@@ -405,11 +408,22 @@ async function askUndo() {
   asked = performance.now();
 }
 
+/** Beh, z ktorého sa niečo vrátiť nedá, by navždy zakrýval skoršie. Zabudnúť naň smie iba človek. */
+function askClose() {
+  const { lines, rows } = unreturned;
+  drawSheet("Naozaj uzavrieť beh?", lines, BEFORE, rows);
+  previewed = rows.map(({ id }) => ({ id }));
+  byId("confirm").textContent = "Uzavrieť beh";
+  setMode("confirm-close");
+  asked = performance.now();
+}
+
 // ---- práca ----
 
 /** Vykoná potvrdenú prácu. Kým beží, program okno nezavrie a druhú nezačne. */
 async function work() {
-  const undoing = mode === "confirm-undo";
+  const undoing = mode !== "confirm";
+  const close = mode === "confirm-close";
   busy = true;
   problem = "";
   const rows = previewed.map(({ id }) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
@@ -426,20 +440,22 @@ async function work() {
   let summary;
   try {
     summary = undoing
-      ? await invoke("undo", { progress: channel })
+      ? await invoke("undo", { close, progress: channel })
       : await invoke("apply", { choices: previewed, progress: channel });
   } catch (error) {
-    summary = { title: "Práca sa nezačala", lines: [`${error}`], rows: [], log: [], retry: [] };
+    summary = { title: "Práca sa nezačala", lines: [`${error}`], rows: [], log: [], retry: [], close: [] };
   }
   busy = false;
   byId("step").textContent = "";
   retry = summary.retry;
+  unreturned = { lines: summary.close, rows: summary.rows.filter(({ kind }) => kind === "failed") };
   drawSheet(summary.title, [...summary.lines, ...summary.log], BEFORE, summary.rows);
   problem = summary.restart ? "Časť zmien sa prejaví až po ňom." : "";
   raiseSun(1);
   for (const row of summary.rows) markDone(row);
   setMode("summary");
   byId("retry").hidden = !retry.length;
+  byId("close").hidden = !summary.close.length;
   byId("show-log").hidden = !summary.log.length;
   byId("count").textContent = summary.restart ? "Treba reštart" : summary.title;
 }
@@ -640,6 +656,7 @@ byId("show").addEventListener("click", () => preview(selection(), false));
 byId("run").addEventListener("click", () => preview(selection(), true));
 byId("retry").addEventListener("click", () => preview(retry, true));
 byId("undo").addEventListener("click", askUndo);
+byId("close").addEventListener("click", askClose);
 
 // Druhé kliknutie dvojkliku na predošlé tlačidlo potvrdením nie je. Kto číta, klikne neskôr.
 byId("confirm").addEventListener("click", (event) => {
@@ -657,7 +674,7 @@ byId("show-log").addEventListener("click", async () => {
 
 function goBack() {
   if (mode === "choice" || busy) return;
-  const worked = mode === "summary";
+  const worked = ["summary", "confirm-close"].includes(mode);
   problem = "";
   raiseSun(0);
   setMode("choice");

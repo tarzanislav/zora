@@ -101,7 +101,7 @@ fn settings_are_split_and_results_come_back_in_order() {
         .map(|record| record.entries.len())
         .collect();
     assert_eq!(records, [3, 1]);
-    let undone = session.undo(&mut |_| {});
+    let undone = session.undo(false, &mut |_| {});
     assert!(undone.problems.is_empty());
     assert!(
         undone
@@ -114,7 +114,7 @@ fn settings_are_split_and_results_come_back_in_order() {
     assert!(bench.computer.values().is_empty());
     assert_eq!((bench.account.count(), bench.shared.count()), (0, 0));
 
-    assert!(session.undo(&mut |_| {}).results.is_empty());
+    assert!(session.undo(false, &mut |_| {}).results.is_empty());
     assert_eq!(bench.starts.get(), 2);
 }
 
@@ -143,7 +143,7 @@ fn undo_takes_only_the_last_run() {
     assert_eq!(bench.starts.get(), 2);
 
     let undone = |session: &mut Session<'_>| {
-        let undone = session.undo(&mut |_| {});
+        let undone = session.undo(false, &mut |_| {});
         assert!(undone.problems.is_empty());
         undone
             .results
@@ -175,7 +175,7 @@ fn refused_rights_leave_the_computer_alone_but_not_the_account() {
     assert_eq!(bench.computer.write_count(), 1);
 
     // Iba voľba počítača a odmietnutie: po behu neostane nič.
-    session.undo(&mut |_| {});
+    session.undo(false, &mut |_| {});
     bench.set(&mut session, &[EDGE]);
     assert_eq!((bench.account.count(), bench.shared.count()), (0, 0));
 
@@ -183,11 +183,11 @@ fn refused_rights_leave_the_computer_alone_but_not_the_account() {
     let mut session = bench.session();
     bench.set(&mut session, &[EDGE, EXTENSIONS]);
     session.helper = Box::new(|| Err(REFUSED.to_owned()));
-    let undone = session.undo(&mut |_| {});
+    let undone = session.undo(false, &mut |_| {});
     assert_eq!(undone.problems, [REFUSED]);
     assert_eq!(undone.results.len(), 1);
     assert_eq!((bench.account.count(), bench.shared.count()), (0, 1));
-    let undone = bench.session().undo(&mut |_| {});
+    let undone = bench.session().undo(false, &mut |_| {});
     assert!(undone.problems.is_empty());
     assert_eq!(undone.results.len(), 2);
     assert!(bench.computer.values().is_empty());
@@ -274,7 +274,7 @@ fn elevated_window_skips_the_account_and_writes_nothing_there() {
     );
     assert!(changed(&results[1]));
     assert_eq!((bench.account.count(), bench.shared.count()), (0, 1));
-    let undone = session.undo(&mut |_| {});
+    let undone = session.undo(false, &mut |_| {});
     assert_eq!(undone.results.len(), 2);
     assert_eq!(undone.problems.len(), 1);
     assert!(bench.computer.values().is_empty());
@@ -286,7 +286,7 @@ fn unusable_computer_records_are_reported_and_left_alone() {
     let mut session = bench.session();
     bench.set(&mut session, &[EDGE, EXTENSIONS]);
     std::fs::write(bench.shared.0.join("9999999999999999.json"), "x").unwrap();
-    let undone = session.undo(&mut |_| {});
+    let undone = session.undo(false, &mut |_| {});
     assert_eq!(undone.problems.len(), 1);
     assert_eq!(undone.results.len(), 1);
     assert_eq!(bench.starts.get(), 1);
@@ -316,7 +316,7 @@ fn moved_clock_neither_splits_nor_reorders_runs() {
             assert!(bench.set(&mut session, run).iter().all(changed));
         }
         for run in runs.iter().rev() {
-            let undone = bench.session().undo(&mut |_| {});
+            let undone = bench.session().undo(false, &mut |_| {});
             assert!(undone.problems.is_empty(), "{:?}", undone.problems);
             let mut returned: Vec<_> = undone.results.iter().map(|r| &*r.setting).collect();
             returned.dedup();
@@ -340,9 +340,49 @@ fn empty_record_after_a_crash_hides_nothing() {
     let last = session.last();
     assert!(last.needs_rights() && last.time().is_some());
     assert_eq!(session.preview_undo(&last).len(), 2);
-    assert!(session.undo(&mut |_| {}).problems.is_empty());
+    assert!(session.undo(false, &mut |_| {}).problems.is_empty());
     assert!(bench.computer.values().is_empty());
     assert_eq!(session.last().time(), None);
+}
+
+/// Čo sa vrátiť nedá, smie zakrývať skoršie behy iba dovtedy, kým človek beh neuzavrie.
+#[test]
+fn run_that_cannot_be_returned_is_closed_only_on_request() {
+    let bench = Bench::new("uzavretie");
+    let mut session = bench.session();
+    bench.set(&mut session, &[EDGE, EXTENSIONS]);
+    bench.set(&mut session, &[HELP, ADS]);
+    // Voľba, ktorú novšia ZORA už nepozná, v oboch záznamoch posledného behu.
+    for folder in [&bench.shared, &bench.account] {
+        let records = folder.records();
+        let number = records.numbers().unwrap().into_iter().max().unwrap();
+        let mut record = records.load(number).unwrap();
+        let mut unknown = record.entries[0].clone();
+        unknown.setting = "pocitac.zrusena".to_owned();
+        record.entries.push(unknown);
+        records.save(number, &record).unwrap();
+    }
+    let files = || (bench.account.count(), bench.shared.count());
+    for _ in 0..2 {
+        let undone = session.undo(false, &mut |_| {});
+        let left = undone.results.iter().filter(|r| !r.report.is_settled());
+        assert_eq!(left.count(), 1 + 10);
+        assert_eq!(files(), (2, 2));
+    }
+    // Bez potvrdených práv sa uzavrie iba časť konta.
+    session.helper = Box::new(|| Err(REFUSED.to_owned()));
+    let undone = session.undo(true, &mut |_| {});
+    assert_eq!(
+        (undone.problems, files()),
+        (vec![REFUSED.to_owned()], (1, 2))
+    );
+    let mut session = bench.session();
+    assert!(session.undo(true, &mut |_| {}).problems.is_empty());
+    assert_eq!(files(), (1, 1));
+    let undone = session.undo(false, &mut |_| {});
+    assert_eq!(undone.results.len(), 3);
+    assert!(bench.computer.values().is_empty());
+    assert_eq!(files(), (0, 0));
 }
 
 #[test]
