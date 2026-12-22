@@ -2,6 +2,7 @@
 
 use zora_core::apply::Outcome;
 use zora_core::catalog::{Operation, RegistryData, ServiceStart, Setting};
+use zora_core::names::Name;
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::RevertOutcome;
@@ -51,6 +52,12 @@ fn starts(operation: &Operation) -> Vec<State> {
         ],
         Operation::SystemParameter(p) => vec![State::Switch(p.enabled), State::Switch(!p.enabled)],
         Operation::Explorer(e) => vec![State::Switch(e.enabled), State::Switch(!e.enabled)],
+        Operation::Text(field) => {
+            let names = [field.example.as_str(), "WORKGROUP", "STARY", "Pôvodný_1"];
+            names
+                .map(|name| State::Name(Name(name.to_owned())))
+                .to_vec()
+        }
         Operation::Special(_) => panic!("zvláštny úkon ešte nemá kód, v katalógu nemá čo robiť"),
     }
 }

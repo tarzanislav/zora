@@ -8,6 +8,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use zora_core::catalog::{Edition, Setting, embedded};
+use zora_core::choice::Choice;
+use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 use zora_helper::{Folder, Link};
@@ -16,6 +18,9 @@ use zora_helper::{Folder, Link};
 pub const EDGE: &str = "pocitac.edge-na-pozadi";
 pub const HELP: &str = "pocitac.pomoc-na-dialku";
 pub const PLAY: &str = "pocitac.automaticke-prehravanie";
+/// Voľby, ktoré si pýtajú text.
+pub const GROUP: &str = "pocitac.skupina";
+pub const NAME: &str = "pocitac.nazov";
 /// Voľba konta.
 pub const EXTENSIONS: &str = "konto.pripony-suborov";
 
@@ -23,15 +28,53 @@ pub fn catalog() -> Vec<Setting> {
     embedded().unwrap().settings
 }
 
-/// Počítač, ktorý pozná register a voľby Prieskumníka. Kópie zdieľajú ten istý stav, rovnako ako
+/// Voľba bez textu alebo s ním.
+pub fn choice(id: &str, text: Option<&str>) -> Choice {
+    Choice {
+        id: id.to_owned(),
+        text: text.map(ToOwned::to_owned),
+    }
+}
+
+pub fn named(name: &str) -> State {
+    State::Name(Name(name.to_owned()))
+}
+
+/// Počítač, ktorý pozná register a voľby Prieskumníka. Názvy má, iba keď sa mu dajú. Kópie zdieľajú ten istý stav, rovnako ako
 /// okno a skrytá časť zdieľajú skutočný počítač.
 #[derive(Clone, Default)]
 pub struct Computer {
     values: Arc<Mutex<Vec<(Place, State)>>>,
     pub writes: Arc<Mutex<Vec<Place>>>,
+    /// Názov, ktorý platí do reštartu.
+    active: Option<Name>,
 }
 
 impl Computer {
+    /// Počítač s názvom a skupinou, na ktorom sa ešte nič nezmenilo.
+    pub fn with_names(name: &str, group: &str) -> Self {
+        let computer = Self {
+            active: Some(Name(name.to_owned())),
+            ..Self::default()
+        };
+        computer.put(Place::ComputerName, named(name));
+        computer.put(Place::Workgroup, named(group));
+        computer
+    }
+
+    /// Zmena, ktorú neurobila ZORA.
+    pub fn put(&self, place: Place, state: State) {
+        let mut values = self.values.lock().unwrap();
+        values.retain(|(p, _)| *p != place);
+        values.push((place, state));
+    }
+
+    pub fn get(&self, place: &Place) -> Option<State> {
+        let values = self.values.lock().unwrap();
+        let found = values.iter().find(|(p, _)| p == place);
+        found.map(|(_, state)| state.clone())
+    }
+
     pub fn values(&self) -> Vec<(Place, State)> {
         self.values.lock().unwrap().clone()
     }
@@ -58,6 +101,10 @@ impl System for Computer {
             (None, Place::Explorer(_)) => Reading::Found(State::Switch(false)),
             _ => Reading::Absent("nie je to tu".to_owned()),
         })
+    }
+
+    fn active_name(&self) -> Option<Name> {
+        self.active.clone()
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {

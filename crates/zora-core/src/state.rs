@@ -8,6 +8,7 @@ use crate::catalog::{
     ExplorerOption, Hive, Operation, RegistryData, ServiceStart, VisualEffect, is_guid,
     is_time_zone_id,
 };
+use crate::names::Name;
 
 /// Najdlhší text z registra, ktorý ZORA uloží do záznamu (v bajtoch).
 const MAX_REGISTRY_TEXT: usize = 32 * 1024;
@@ -40,6 +41,10 @@ pub enum Place {
     SystemParameter(VisualEffect),
     /// Voľba Prieskumníka.
     Explorer(ExplorerOption),
+    /// Pracovná skupina.
+    Workgroup,
+    /// Názov počítača, ktorý platí po najbližšom reštarte.
+    ComputerName,
 }
 
 impl Place {
@@ -78,6 +83,8 @@ pub enum State {
     TimeZone(TimeZoneState),
     /// Zapnuté alebo vypnuté (vizuálny efekt, voľba Prieskumníka).
     Switch(bool),
+    /// Názov počítača alebo pracovnej skupiny.
+    Name(Name),
 }
 
 /// Stav služby.
@@ -114,7 +121,7 @@ pub struct TimeZoneState {
 }
 
 /// `serde` by chýbajúce pole typu `Option` potichu doplnil ako `None`; v zázname je to chyba.
-fn required<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn required<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de>,
@@ -179,7 +186,7 @@ impl State {
             }
             Self::Power(plans) => plans.keys().all(|plan| is_guid(plan)),
             Self::TimeZone(zone) => is_time_zone_id(&zone.id),
-            Self::Registry(_) | Self::Service(_) | Self::Switch(_) => true,
+            Self::Registry(_) | Self::Service(_) | Self::Switch(_) | Self::Name(_) => true,
         }
     }
 }
@@ -201,6 +208,7 @@ impl Operation {
             Self::TimeZone(_) => Place::TimeZone,
             Self::SystemParameter(parameter) => Place::SystemParameter(parameter.effect),
             Self::Explorer(explorer) => Place::Explorer(explorer.option),
+            Self::Text(field) => field.name.place(),
             Self::Special(_) => return None,
         })
     }
@@ -236,8 +244,22 @@ impl Operation {
                 State::Switch(parameter.enabled)
             }
             (Self::Explorer(explorer), State::Switch(_)) => State::Switch(explorer.enabled),
+            // Bez textu ostáva dnešný názov.
+            (Self::Text(field), State::Name(now)) if field.name.may_exist(now) => {
+                State::Name(field.text.clone().map_or_else(|| now.clone(), Name))
+            }
             _ => return None,
         })
+    }
+
+    /// Či mohla ZORA nastaviť práve tento stav, nech je už katalóg iný. Názov musí spĺňať pravidlá
+    /// pre nový text a zmazať hodnotu registra ZORA nevie.
+    pub(crate) fn may_have_set(&self, applied: &State) -> bool {
+        self.goal(applied).is_some()
+            && match (self, applied) {
+                (Self::Text(field), State::Name(name)) => field.name.check(&name.0).is_ok(),
+                _ => *applied != State::Registry(None),
+            }
     }
 }
 

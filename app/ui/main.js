@@ -2,7 +2,7 @@
 
 // Okno iba kreslí a pýta sa človeka. Voľby, ich stav, výsledky aj texty pripraví program
 // (app/src/view.rs a run.rs). Volať vie iba príkazy z app/capabilities/main.json a programu posiela
-// jedine označenia volieb z katalógu.
+// jedine označenia volieb z katalógu a názvy, ktoré človek napísal. Či sú dobré, posúdi program.
 
 const { invoke, Channel } = window.__TAURI__.core;
 const byId = (id) => document.getElementById(id);
@@ -14,7 +14,7 @@ let group;
 let picked;
 /** Čo okno ukazuje: choice, preview, confirm, confirm-undo, work alebo summary. */
 let mode = "choice";
-/** Označenia volieb v náhľade alebo v potvrdení. */
+/** Voľby v náhľade alebo v potvrdení tak, ako sa pošlú programu. */
 let previewed = [];
 /** Voľby, ktoré má zmysel skúsiť po skončení znova. */
 let retry = [];
@@ -23,6 +23,10 @@ let asked = 0;
 let accountProblem;
 let busy = false;
 let problem = "";
+/** Poradie zisťovania; staršia odpoveď neprepíše posudok novšieho textu. */
+let looks = 0;
+/** Koľko posudkov ešte neprišlo. */
+let judging = 0;
 
 /** Údaje sa do stránky vkladajú iba ako text, nikdy ako kód. */
 function element(tag, className, ...content) {
@@ -42,7 +46,14 @@ const plural = new Intl.PluralRules("sk");
 const count = (n, one, few, many) => `${n} ${{ one, few }[plural.select(n)] ?? many}`;
 
 const applies = (setting) => setting.finding?.kind !== "not-applicable";
-const isChosen = (setting) => setting.chosen && applies(setting);
+/** Pole je vyplnené, ale text v ňom zlý alebo ešte neposúdený. */
+const isWrong = ({ field, finding }) =>
+  !!field?.value && (!finding || finding.kind === "invalid");
+const wrongNames = () => [...settings.values()].filter(isWrong).map(({ view }) => view.name);
+const canChoose = (setting) =>
+  applies(setting) && (!setting.field || (!!setting.field.value && !isWrong(setting)));
+const isChosen = (setting) => setting.chosen && canChoose(setting);
+const choiceOf = ({ view, field }) => ({ id: view.id, text: field?.value || null });
 const chosen = () => [...settings.values()].filter(isChosen);
 
 // ---- zoznam volieb ----
@@ -66,11 +77,14 @@ function addSetting(view) {
   box.setAttribute("aria-describedby", state.id);
   const row = element("li", "", box, element("span", "name", view.name), state);
   const setting = { view, row, box, state, chosen: view.recommended };
+  if (view.field) addField(setting);
 
   // Popis sleduje aj klávesnicu, preto sa netýkajúca voľba nevypne úplne, iba sa nedá zaškrtnúť.
   box.addEventListener("focus", () => pick(setting));
   box.addEventListener("click", (event) => {
-    if (!applies(setting)) event.preventDefault();
+    if (canChoose(setting)) return;
+    event.preventDefault();
+    if (applies(setting)) setting.field.focus();
   });
   box.addEventListener("change", () => {
     setting.chosen = box.checked;
@@ -79,6 +93,48 @@ function addSetting(view) {
   row.addEventListener("click", () => pick(setting));
   settings.set(view.id, setting);
   return setting;
+}
+
+/** Pole pod voľbou. Dobrý text voľbu sám zaškrtne, pri zlom je hneď vidno prečo. */
+function addField(setting) {
+  const { id, field: about } = setting.view;
+  const field = element("input");
+  field.type = "text";
+  field.autocomplete = "off";
+  field.spellcheck = false;
+  field.placeholder = `napríklad ${about.example}`;
+  field.setAttribute("aria-label", about.label);
+  const today = element("span", "today");
+  today.id = `today-${id}`;
+  const help = element("p", "help", about.hint);
+  help.id = `help-${id}`;
+  help.setAttribute("aria-live", "polite");
+  field.setAttribute("aria-describedby", `${today.id} ${help.id}`);
+  setting.row.append(element("div", "entry", field, today, help));
+  Object.assign(setting, { field, today, help });
+
+  field.addEventListener("focus", () => pick(setting));
+  field.addEventListener("input", () => {
+    setting.finding = undefined;
+    setting.chosen = true;
+    judge();
+  });
+}
+
+/** Dá programu posúdiť všetky napísané texty naraz, lebo závisia aj od seba. */
+async function judge() {
+  const typed = [...settings.values()].filter(({ field }) => field);
+  problem = "";
+  judging++;
+  refresh();
+  try {
+    await look(typed.map(choiceOf));
+  } catch (error) {
+    problem = `Názov sa nepodarilo posúdiť. ${error}`;
+  }
+  judging--;
+  refresh();
+  drawAbout();
 }
 
 function openGroup(opened) {
@@ -128,7 +184,8 @@ function drawAbout() {
     });
     now.append(element("table", "", element("thead", "", head), element("tbody", "", ...rows)));
   }
-  now.append(...leftOut(finding).map((text) => element("p", "", text)));
+  const notes = [...leftOut(finding), ...(finding?.notes ?? []).map(ended)];
+  now.append(...notes.map((text) => element("p", "", text)));
 
   const lines = view.technical.map((line) => element("p", "", line));
   const technical = lines.length
@@ -250,11 +307,12 @@ const BEFORE = ["Predtým", "Teraz"];
 
 /** Čerstvo zistí stav a ukáže, čo by sa zmenilo. S `confirm` ponúkne aj tlačidlo, ktoré to urobí. */
 async function preview(ids, confirm) {
-  if (busy || !ids.length) return;
+  if (busy || !ids.length || wrongNames().length) return;
+  const choices = ids.map((id) => choiceOf(settings.get(id)));
   await inspect(ids);
-  if (problem) return;
-  previewed = ids;
   const shown = ids.map((id) => settings.get(id));
+  if (problem || shown.some((setting) => !setting.finding || isWrong(setting))) return;
+  previewed = choices;
   const kind = (setting) => setting.finding.kind;
   const order = { change: 0, unknown: 1 };
   const rank = (setting) => order[kind(setting)] ?? 2;
@@ -313,7 +371,7 @@ async function askUndo() {
   refresh();
   if (!plan?.confirm) return;
   drawSheet("Naozaj vrátiť posledné zmeny?", plan.lines, ["Teraz", "Po vrátení"], plan.rows);
-  previewed = plan.rows.map(({ id }) => id);
+  previewed = plan.rows.map(({ id }) => ({ id }));
   byId("confirm").textContent = plan.confirm;
   setMode("confirm-undo");
   asked = performance.now();
@@ -326,7 +384,7 @@ async function work() {
   const undoing = mode === "confirm-undo";
   busy = true;
   problem = "";
-  const rows = previewed.map((id) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
+  const rows = previewed.map(({ id }) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
   drawSheet(undoing ? "Vraciam zmeny" : "Nastavujem", [], BEFORE, rows);
   const bar = byId("progress");
   bar.value = 0;
@@ -339,7 +397,7 @@ async function work() {
   try {
     summary = undoing
       ? await invoke("undo", { progress: channel })
-      : await invoke("apply", { ids: previewed, progress: channel });
+      : await invoke("apply", { choices: previewed, progress: channel });
   } catch (error) {
     summary = { title: "Práca sa nezačala", lines: [`${error}`], rows: [], log: [], retry: [] };
   }
@@ -391,9 +449,7 @@ async function inspect(ids) {
   problem = "";
   refresh();
   try {
-    for (const finding of await invoke("inspect", { ids })) {
-      settings.get(finding.id).finding = finding;
-    }
+    await look(ids.map((id) => choiceOf(settings.get(id))));
   } catch (error) {
     problem = `Stav sa nepodarilo zistiť. ${error}`;
   }
@@ -402,20 +458,31 @@ async function inspect(ids) {
   drawAbout();
 }
 
+async function look(choices) {
+  const turn = ++looks;
+  for (const finding of await invoke("inspect", { choices })) {
+    const setting = settings.get(finding.id);
+    if (!setting.field || turn === looks) setting.finding = finding;
+  }
+}
+
 /** Prekreslí iba to, čo závisí od výberu a zisteného stavu. */
 function refresh() {
   for (const setting of settings.values()) {
     const { box, state, finding } = setting;
     box.checked = isChosen(setting);
-    disable(box, !applies(setting));
+    disable(box, !canChoose(setting));
+    // Kým sa text posudzuje, ostáva predošlý posudok, aby riadok pri písaní neblikal.
+    if (!finding && setting.field && judging) continue;
     state.textContent = finding?.label ?? waiting();
     state.className = `state ${finding?.kind ?? ""}`;
+    if (setting.field && finding) refreshField(setting);
   }
   for (const { amount, settings: members } of groups) {
     const spoken = element("span", "spoken", "vybrané ");
     amount.replaceChildren(spoken, `${members.filter(isChosen).length} z ${members.length}`);
   }
-  const free = group.settings.filter(applies);
+  const free = group.settings.filter(canChoose);
   byId("whole-group").textContent = free.every(isChosen)
     ? "Zrušiť celú skupinu"
     : "Označiť celú skupinu";
@@ -449,9 +516,25 @@ function refresh() {
     ["nedá sa zistiť", amount("unknown")],
   ];
   const known = parts.filter(([, n]) => n).map(([text, n]) => `${text} ${n}`);
-  byId("note").textContent = busy ? "Zisťuje sa stav počítača…" : problem || known.join(", ");
+  const wrong = wrongNames();
+  const repair = wrong.length && !judging ? `Oprav alebo vymaž pole: ${wrong.join(", ")}.` : "";
+  byId("note").textContent = busy
+    ? "Zisťuje sa stav počítača…"
+    : problem || repair || known.join(", ");
   disable(byId("again"), busy);
-  for (const id of ["show", "run"]) disable(byId(id), busy || !selected.length);
+  for (const id of ["show", "run"]) disable(byId(id), busy || wrong.length || !selected.length);
+}
+
+function refreshField({ view, field, today, help, finding }) {
+  const wrong = finding.kind === "invalid";
+  const text = wrong ? finding.reason : view.field.hint;
+  // Čítačka číta zmenu, rovnaký text preto nesmie vyzerať ako nový.
+  if (help.textContent !== text) help.textContent = text;
+  help.classList.toggle("wrong", wrong);
+  field.setAttribute("aria-invalid", wrong);
+  today.textContent = finding.today ? `Dnes: ${finding.today}` : "";
+  field.readOnly = !applies({ finding });
+  disable(field, field.readOnly);
 }
 
 // ---- ovládanie ----
@@ -474,7 +557,7 @@ byId("warning-close").addEventListener("click", () => {
 });
 
 byId("whole-group").addEventListener("click", () => {
-  const free = group.settings.filter(applies);
+  const free = group.settings.filter(canChoose);
   const choose = !free.every(isChosen);
   for (const setting of free) setting.chosen = choose;
   refresh();
@@ -482,7 +565,8 @@ byId("whole-group").addEventListener("click", () => {
 
 byId("settings").addEventListener("keydown", (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (!step) return;
+  // V poli patria šípky textu.
+  if (!step || event.target === picked.field) return;
   event.preventDefault();
   group.settings[group.settings.indexOf(picked) + step]?.box.focus();
 });

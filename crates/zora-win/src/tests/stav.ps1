@@ -1,5 +1,6 @@
 # Odčíta stav, ktorý menia voľby katalógu, nástrojmi Windows a bez ZORY. Iba číta.
 # Každý riadok má tvar „názov = hodnota“; výstup je bez diakritiky, aby nezávisel od kódovania.
+param([switch] $Nazvy) # iba názvy počítača a skupinu
 $ErrorActionPreference = 'Stop'
 
 function Hodnota($nazov, $kluc, $hodnota) {
@@ -10,6 +11,17 @@ function Hodnota($nazov, $kluc, $hodnota) {
         "$nazov = nie je"
     }
 }
+
+# Názov počítača má Windows v registri štyrikrát: ako NetBIOS a DNS, ten po reštarte a dnešný.
+# NetBIOS zapisuje Windows vždy veľkými písmenami; tieto stroje ho pred prvou zmenou majú malými.
+$pocitac = 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName'
+$tcpip = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
+"nazov novy netbios = String $((Get-ItemPropertyValue "$pocitac\ComputerName" ComputerName).ToUpperInvariant())"
+Hodnota 'nazov novy dns' $tcpip 'NV Hostname'
+"nazov teraz netbios = String $((Get-ItemPropertyValue "$pocitac\ActiveComputerName" ComputerName).ToUpperInvariant())"
+Hodnota 'nazov teraz dns' $tcpip 'Hostname'
+"skupina = $((Get-CimInstance Win32_ComputerSystem).Workgroup)"
+if ($Nazvy) { exit 0 }
 
 "pasmo = $((Get-TimeZone).Id)"
 $pasmo = Get-Item 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation'

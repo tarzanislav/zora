@@ -319,8 +319,8 @@ fn distinct<'a>(settings: &[&'a Setting], scope: Scope) -> Vec<&'a Setting> {
 
 /// Nastaví voľby počítača cez skrytú časť. Výsledok dostane každá, aj keď skrytá časť zlyhá.
 fn set_computer(helper: &mut Start<'_>, settings: &[&Setting], results: &mut Results<'_>) {
-    let ids = settings.iter().map(|setting| setting.id.clone()).collect();
-    let done = remote(helper, &Request::Set(ids), &mut |reply| {
+    let choices = settings.iter().map(|setting| setting.choice()).collect();
+    let done = remote(helper, &Request::Set(choices), &mut |reply| {
         let id = match &reply {
             Reply::Started(id) => id,
             Reply::Set(result) => &result.setting,

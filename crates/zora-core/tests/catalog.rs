@@ -13,13 +13,17 @@ const ACCOUNT_REGISTRY: &str = r#"{ "registry": { "label": "vzor", "unset": "ni�
 const EFFECT: &str = r#"{ "system-parameter": { "effect": "menu-fade", "enabled": false } }"#;
 const EXTENSIONS: &str = r#"{ "explorer": { "option": "show-file-extensions", "enabled": true } }"#;
 
+const TEXT: &str =
+    r#"{ "text": { "name": "computer", "label": "Vzor", "hint": "Vzor", "example": "PC-01" } }"#;
+
 const GROUPS: &str = r#"[{ "id": "vymyslena", "name": "Vymyslená" }]"#;
 
 /// Správne vymyslené nastavenie; skúšky v ňom menia vždy iba jednu vec.
 fn setting(id: &str, scope: &str, operation: &str) -> String {
+    let recommended = !operation.contains(TEXT);
     format!(
         r#"{{
-        "id": "{id}", "group": "vymyslena", "recommended": true, "name": "Vymyslené", "description": "Iba na skúšku.",
+        "id": "{id}", "group": "vymyslena", "recommended": {recommended}, "name": "Vymyslené", "description": "Iba na skúšku.",
         "side_effect": "Žiadny.", "restart": "none", "scope": "{scope}",
         "editions": ["pro", "education"], "min_build": 22631,
         "sources": ["https://learn.microsoft.com/en-us/windows/priklad"],
@@ -73,6 +77,8 @@ fn embedded_catalog_is_valid() {
         ids,
         [
             "pocitac.casove-pasmo",
+            "pocitac.skupina",
+            "pocitac.nazov",
             "pocitac.obrazovka-spanok",
             "pocitac.veko-tlacidlo",
             "pocitac.edge-na-pozadi",
@@ -85,7 +91,6 @@ fn embedded_catalog_is_valid() {
     );
 }
 
-/// Podľa zadania sú všetky dnešné voľby po spustení zaškrtnuté.
 #[test]
 fn embedded_settings_are_grouped_and_recommended() {
     let catalog = embedded().unwrap();
@@ -93,11 +98,19 @@ fn embedded_settings_are_grouped_and_recommended() {
     let groups: Vec<_> = catalog.groups.iter().map(|g| &*g.name).collect();
     assert_eq!(
         groups,
-        ["Počítač", "Napájanie", "Plocha a Prieskumník", "Edge"]
+        [
+            "Počítač",
+            "Sieť",
+            "Napájanie",
+            "Plocha a Prieskumník",
+            "Edge"
+        ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [4, 2, 2, 1]);
-    assert!(catalog.settings.iter().all(|s| s.recommended));
+    assert_eq!(counts, [4, 2, 2, 2, 1]);
+    // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať.
+    let mut settings = catalog.settings.iter();
+    assert!(settings.all(|s| s.recommended == s.field().is_none()));
 }
 
 #[test]
@@ -209,7 +222,7 @@ fn every_operation_kind_is_accepted() {
         r#"{ "power": { "subgroup": "00000000-0000-0000-0000-000000000001",
             "setting": "00000000-0000-0000-0000-00000000000a", "ac": 0, "dc": null } }"#
             .to_owned(),
-        r#"{ "special": "workgroup" }"#.to_owned(),
+        r#"{ "special": "volume-label" }"#.to_owned(),
     ];
     let mut settings: Vec<String> = computer
         .iter()
@@ -272,6 +285,33 @@ fn unknown_operation_is_an_error() {
     }
     let option = EXTENSIONS.replace("show-file-extensions", "hide-icons");
     rejected(&one("account", &option), "unknown variant");
+}
+
+#[test]
+fn text_field_never_carries_a_value() {
+    let good = one("computer", TEXT);
+    assert!(load([("skuska.json", good.as_str())]).is_ok());
+    for (from, to, message) in [
+        // hodnotu píše iba človek
+        (r#""hint""#, r#""text": "PC-02", "hint""#, "unknown field"),
+        ("PC-01", "PC 01", "príklad"),
+        (
+            r#""name": "computer""#,
+            r#""name": "registry""#,
+            "unknown variant",
+        ),
+        (r#""label": "Vzor""#, r#""label": """#, "názov poľa"),
+        (
+            r#""recommended": false"#,
+            r#""recommended": true"#,
+            "vopred zaškrtnutá",
+        ),
+    ] {
+        assert!(good.contains(from), "{from}");
+        rejected(&good.replace(from, to), message);
+    }
+    let two = format!("{TEXT}, {TIME_ZONE}");
+    rejected(&one("computer", &two), "jedinú operáciu");
 }
 
 #[test]
@@ -398,7 +438,8 @@ fn operations_keep_to_their_scope() {
     for operation in [
         TIME_ZONE,
         r#"{ "service": { "label": "vzor", "name": "Vymyslena", "start": "manual", "stop": false } }"#,
-        r#"{ "special": "computer-name" }"#,
+        r#"{ "special": "volume-label" }"#,
+        TEXT,
     ] {
         rejected(&one("account", operation), "iba pre počítač");
     }

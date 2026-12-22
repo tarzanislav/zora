@@ -1,11 +1,12 @@
 //! Miestny čas a meno počítača.
 
 use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
-use windows_sys::Win32::System::SystemInformation::{ComputerNameNetBIOS, GetComputerNameExW};
+use windows_sys::Win32::System::SystemInformation::ComputerNameNetBIOS;
 use windows_sys::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use zora_core::system::SystemError;
 
 use crate::error::check_bool;
+use crate::network;
 
 /// Rok 1970 počítaný od roku 1601, v stovkách nanosekúnd.
 const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
@@ -38,13 +39,7 @@ pub fn local_time(time: u64) -> Result<[u16; 6], SystemError> {
     ])
 }
 
-/// Meno počítača, najviac 15 znakov.
+/// Meno, pod ktorým počítač práve beží, najviac 15 znakov.
 pub fn computer_name() -> Result<String, SystemError> {
-    let mut name = [0; 64];
-    let mut size = name.len() as u32;
-    // SAFETY: `name` je miesto na výsledok a `size` jeho skutočná dĺžka.
-    check_bool(unsafe { GetComputerNameExW(ComputerNameNetBIOS, name.as_mut_ptr(), &mut size) })?;
-    // po úspechu `size` ukončovaciu nulu nepočíta
-    let name = name.get(..size as usize).unwrap_or_default();
-    Ok(String::from_utf16_lossy(name))
+    network::computer_name(ComputerNameNetBIOS)
 }

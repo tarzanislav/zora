@@ -5,6 +5,7 @@ mod every_setting;
 mod failures;
 mod files;
 mod memory;
+mod names;
 mod records;
 
 use std::collections::BTreeMap;
@@ -111,6 +112,12 @@ fn undo(system: &mut Memory, catalog: &[Setting], record: &Record) -> Vec<Revert
     outcomes
 }
 
+/// Zabudovaný katalóg s vyplnenými textami, aby každá voľba niečo menila.
 fn real_catalog() -> Vec<Setting> {
-    embedded().expect("zabudovaný katalóg").settings
+    let settings = embedded().expect("zabudovaný katalóg").settings;
+    let example = |setting: Setting| {
+        let text = setting.field().map(|field| field.example.clone());
+        setting.filled(text.as_deref()).expect("príklad")
+    };
+    settings.into_iter().map(example).collect()
 }

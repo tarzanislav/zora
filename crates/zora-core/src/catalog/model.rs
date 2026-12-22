@@ -5,6 +5,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::names::Named;
+
 /// Jeden súbor katalógu.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -143,6 +145,8 @@ pub enum Operation {
     SystemParameter(SystemParameterOperation),
     /// Správanie Prieskumníka pre prihlásené konto.
     Explorer(ExplorerOperation),
+    /// Názov, ktorý napíše človek.
+    Text(TextOperation),
     /// Úkon, ktorý má v programe vlastný kód.
     Special(SpecialOperation),
 }
@@ -309,15 +313,28 @@ pub enum ExplorerOption {
     ShowFileExtensions,
 }
 
+/// Pole, do ktorého človek napíše nový názov. Katalóg pole iba opisuje, hodnotu určiť nemôže.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextOperation {
+    /// Čo sa pomenúva; podľa toho sa text overí.
+    pub name: Named,
+    /// Názov poľa.
+    pub label: String,
+    /// Čo sa doň smie napísať.
+    pub hint: String,
+    /// Príklad.
+    pub example: String,
+    /// Overený text, pozri [`crate::choice`]. Kým chýba, voľba nemení nič.
+    #[serde(skip)]
+    pub text: Option<String>,
+}
+
 /// Úkony s vlastným kódom, ktoré sa nedajú vyjadriť inou operáciou. Tu je iba ich pevný zoznam;
 /// kým pre úkon nie je kód, v katalógu ho nemá čo použiť.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SpecialOperation {
-    /// Názov počítača.
-    ComputerName,
-    /// Pracovná skupina.
-    Workgroup,
     /// Názov systémového disku.
     VolumeLabel,
     /// Odobratie starého protokolu SMB1.

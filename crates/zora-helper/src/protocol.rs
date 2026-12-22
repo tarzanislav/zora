@@ -8,15 +8,16 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use zora_core::choice::Choice;
 use zora_core::record::Change;
 use zora_core::state::State;
 
 use crate::Link;
 
 /// Verzia reči. Obe časti sú ten istý súbor, takže iná znamená, že na druhej strane nie je ZORA.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
-/// Najdlhšia správa pre skrytú časť: stačí na tisícku označení.
+/// Najdlhšia správa pre skrytú časť: stačí na stovky volieb.
 pub const MAX_REQUEST: u32 = 64 * 1024;
 
 /// Najdlhšia správa pre okno. Zmeny jednej voľby sú časťou záznamu, ktorý má najviac 4 MB.
@@ -26,8 +27,8 @@ pub const MAX_REPLY: u32 = 5 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Request {
-    /// Nastav voľby s týmito označeniami.
-    Set(Vec<String>),
+    /// Nastav tieto voľby.
+    Set(Vec<Choice>),
     /// Vráť posledné zmeny počítača.
     Undo,
 }

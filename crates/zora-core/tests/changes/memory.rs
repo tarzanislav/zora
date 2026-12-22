@@ -3,6 +3,7 @@
 use std::cell::Cell;
 
 use zora_core::catalog::Edition;
+use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 
@@ -21,6 +22,8 @@ pub enum Fault {
 
 pub struct Memory {
     pub windows: Result<Windows, SystemError>,
+    /// Názov, ktorý platí do reštartu.
+    pub active: Option<Name>,
     places: Vec<(Place, State)>,
     faults: Vec<(Place, Fault)>,
     /// Miesta všetkých pokusov o zápis v poradí.
@@ -35,6 +38,7 @@ impl Memory {
                 edition: Some(Edition::Education),
                 build: 26100,
             }),
+            active: None,
             places,
             faults: Vec::new(),
             log: Vec::new(),
@@ -96,6 +100,10 @@ impl System for Memory {
             (None, Place::Registry { .. }) => Reading::Found(State::Registry(None)),
             (None, _) => Reading::Absent("na tomto počítači to nie je".to_owned()),
         })
+    }
+
+    fn active_name(&self) -> Option<Name> {
+        self.active.clone()
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {

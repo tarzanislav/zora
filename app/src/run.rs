@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use zora_core::catalog::{Restart, Scope, Setting};
 use zora_core::describe::{Words, takes_effect};
+use zora_core::names::{Name, Named, current};
+use zora_core::state::{Place, State};
 use zora_core::system::System;
 use zora_helper::Session;
 use zora_helper::protocol::{Reply, SetReport, SetResult, UndoResult};
@@ -29,7 +31,7 @@ pub struct Host<'a> {
     pub beside: Option<PathBuf>,
     /// Meno počítača; patrí iba do názvu súboru.
     pub computer: String,
-    /// Čo sa do záznamu nesmie dostať.
+    /// Čo sa do záznamu nesmie dostať; názvy z voľby pridá beh sám.
     pub hidden: Hidden,
     /// Dnešný miestny čas.
     pub now: [u16; 6],
@@ -82,7 +84,8 @@ pub struct UndoPlan {
 /// Rozpracovaný beh.
 struct Run<'a> {
     words: Words<'a>,
-    hidden: &'a Hidden,
+    hidden: Hidden,
+    undo: bool,
     log: Log,
     send: &'a dyn Fn(Progress),
     rows: Vec<Finding>,
@@ -103,7 +106,10 @@ pub fn set(
 ) -> Result<Summary, String> {
     let _lock = lock(&host.data)?;
     let what = format!("nastavenie vybraných volieb ({})", settings.len());
-    let run = RefCell::new(Run::start(host, send, &what, settings.len()));
+    let typed = settings.iter().filter_map(|setting| setting.text());
+    let typed = typed.map(|(field, text)| (field.name.place(), State::Name(Name(text.to_owned()))));
+    let hidden = hidden(host, typed);
+    let run = RefCell::new(Run::start(host, hidden, send, &what, settings.len(), false));
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
         session.set(settings, &mut |reply| run.borrow_mut().note(reply));
@@ -126,7 +132,7 @@ pub fn set(
             }
         }
     }
-    Ok(run.finish(false, problems, host.beside.as_deref()))
+    Ok(run.finish(problems, host.beside.as_deref()))
 }
 
 /// Vráti posledný beh. Chybu vráti iba vtedy, keď sa vracanie vôbec nezačalo.
@@ -138,7 +144,14 @@ pub fn undo(
     let _lock = lock(&host.data)?;
     let planned = session.preview_undo(&session.last());
     let what = "vrátenie posledného behu";
-    let run = RefCell::new(Run::start(host, send, what, planned.len()));
+    let recorded = planned.iter().map(|result| &result.change);
+    let hidden = hidden(
+        host,
+        recorded.flat_map(|change| {
+            [&change.original, &change.applied].map(|state| (change.place.clone(), state.clone()))
+        }),
+    );
+    let run = RefCell::new(Run::start(host, hidden, send, what, planned.len(), true));
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
         session.undo(&mut |reply| run.borrow_mut().note(reply))
@@ -161,7 +174,7 @@ pub fn undo(
             run.rows.push(row);
         }
     }
-    Ok(run.finish(true, problems, host.beside.as_deref()))
+    Ok(run.finish(problems, host.beside.as_deref()))
 }
 
 /// Ukáže, čo by [`undo`] urobil. Iba číta. `local` prevedie čas behu na miestny.
@@ -239,6 +252,25 @@ fn lock(data: &Path) -> Result<File, String> {
     }
 }
 
+/// Doplní názvy počítača a skupiny, dnešné aj tie z voľby alebo zo záznamu. Mohli by prísť v texte
+/// chyby.
+fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
+    let mut hidden = host.hidden.clone();
+    let system = host.words.system;
+    let now = [Named::Computer, Named::Workgroup].into_iter();
+    let now = now.filter_map(|named| Some((named.place(), State::Name(current(system, named)?))));
+    let active = system.active_name().map(State::Name);
+    let active = active.map(|name| (Place::ComputerName, name));
+    for (place, state) in names.chain(now).chain(active) {
+        match (place, state) {
+            (Place::ComputerName, State::Name(Name(name))) => hidden.add(name, "<počítač>"),
+            (Place::Workgroup, State::Name(Name(name))) => hidden.add(name, "<skupina>"),
+            _ => {}
+        }
+    }
+    hidden
+}
+
 /// Povie oknu, že sa Windows pýta na povolenie, a do záznamu, ako dlho sa naň čakalo.
 fn ask_aloud<'a>(mut session: Session<'a>, run: &'a RefCell<Run<'_>>) -> Session<'a> {
     let mut start = std::mem::replace(&mut session.helper, Box::new(|| Err(String::new())));
@@ -265,11 +297,19 @@ fn interrupted(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 impl<'a> Run<'a> {
-    fn start(host: &'a Host<'_>, send: &'a dyn Fn(Progress), what: &str, total: usize) -> Self {
+    fn start(
+        host: &'a Host<'_>,
+        hidden: Hidden,
+        send: &'a dyn Fn(Progress),
+        what: &str,
+        total: usize,
+        undo: bool,
+    ) -> Self {
         let [year, month, day, hour, minute, second] = host.now;
         let mut run = Run {
             words: host.words,
-            hidden: &host.hidden,
+            hidden,
+            undo,
             log: Log::start(&host.data, file_name(&host.computer, host.now)),
             send,
             rows: Vec::new(),
@@ -340,6 +380,17 @@ impl<'a> Run<'a> {
         let reason = reason.map_or_else(String::new, |reason| format!(": {reason}"));
         self.write(&format!("    {}{took}{reason}", row.label));
         for change in &row.changes {
+            if change.private {
+                let (from, to) = if self.undo {
+                    ("nový", "pôvodný")
+                } else {
+                    ("pôvodný", "nový")
+                };
+                // Názov časti je z programu, nie z počítača.
+                self.log
+                    .line(&format!("    {}: <{from}> → <{to}>", change.name));
+                continue;
+            }
             self.write(&format!(
                 "    {}: {} → {}",
                 change.name, change.from, change.to
@@ -359,8 +410,9 @@ impl<'a> Run<'a> {
         setting.map_or_else(|| "neznáma voľba".to_owned(), |s| s.name.clone())
     }
 
-    fn finish(mut self, undo: bool, problems: Vec<String>, beside: Option<&Path>) -> Summary {
-        let mut summary = summarize(self.rows, undo, self.words.catalog);
+    fn finish(mut self, problems: Vec<String>, beside: Option<&Path>) -> Summary {
+        let mut summary = summarize(self.rows, self.undo, self.words.catalog);
+        let own = summary.lines.len();
         for problem in problems {
             summary.title = match summary.title {
                 NOTHING_UNDONE | FAILED => FAILED,
@@ -372,8 +424,14 @@ impl<'a> Run<'a> {
         }
         self.log.line("");
         self.log.line(summary.title);
-        for line in &summary.lines {
-            self.log.line(&self.hidden.clean(line));
+        for (index, line) in summary.lines.iter().enumerate() {
+            // Prvé riadky sú slová programu; keby sa čistili, skupina „volieb“ by v nich svojou
+            // značkou prezradila samu seba.
+            if index < own {
+                self.log.line(line);
+            } else {
+                self.log.line(&self.hidden.clean(line));
+            }
         }
         let took = seconds(self.start.elapsed());
         self.log.line(&format!("Trvalo to {took}. Koniec záznamu."));
@@ -460,7 +518,7 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, catalog: &[Setting]) -> Summary
         Kind::Kept => 2,
         Kind::Changed | Kind::Change => 3,
         Kind::AlreadySet => 4,
-        Kind::NotApplicable => 5,
+        Kind::NotApplicable | Kind::Empty | Kind::Invalid => 5,
     });
     Summary {
         title,

@@ -9,6 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use zora_core::catalog::{Edition, embedded};
+use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 use zora_helper::{Folder, Link, Session, serve};
@@ -23,6 +24,8 @@ struct Registry(Arc<Mutex<Content>>);
 struct Content {
     values: Vec<(Place, State)>,
     writes: usize,
+    /// Názov, ktorý platí do reštartu.
+    active: Option<Name>,
 }
 
 impl Registry {
@@ -44,14 +47,18 @@ impl System for Registry {
     }
 
     fn read(&self, place: &Place) -> Result<Reading, SystemError> {
-        if !matches!(place, Place::Registry { .. }) {
-            return Ok(Reading::Absent("nie je to tu".to_owned()));
-        }
         let content = self.0.lock().unwrap();
         let found = content.values.iter().find(|(p, _)| p == place);
+        if found.is_none() && !matches!(place, Place::Registry { .. }) {
+            return Ok(Reading::Absent("nie je to tu".to_owned()));
+        }
         Ok(Reading::Found(
             found.map_or(State::Registry(None), |(_, state)| state.clone()),
         ))
+    }
+
+    fn active_name(&self) -> Option<Name> {
+        self.0.lock().unwrap().active.clone()
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
@@ -168,6 +175,57 @@ fn change_is_recorded_and_can_be_undone() {
     assert!(text.contains("vrátené a overené"), "{text}");
     assert_eq!(system.values(), 0);
     assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn text_follows_the_setting_after_an_equals_sign() {
+    let folder = folder("texty");
+    let mut system = Registry::default();
+    let named = |name: &str| State::Name(Name(name.to_owned()));
+    system
+        .write(&Place::Workgroup, &named("WORKGROUP"))
+        .unwrap();
+    system.write(&Place::ComputerName, &named("STARY")).unwrap();
+    system.0.lock().unwrap().active = Some(Name("STARY".to_owned()));
+
+    let (group, name) = ("pocitac.skupina=SKUPINA", "pocitac.nazov=PC-01");
+    let (_, text) = run(&system, &folder, &["ukaz", "pocitac.skupina"]).unwrap();
+    assert!(text.contains("pracovná skupina: WORKGROUP"), "{text}");
+    let (_, text) = run(&system, &folder, &["ukaz", group]).unwrap();
+    assert!(
+        text.contains("pracovná skupina: WORKGROUP → SKUPINA"),
+        "{text}"
+    );
+    for wrong in [
+        "pocitac.skupina",
+        "pocitac.skupina=",
+        "pocitac.skupina=A=B",
+        "pocitac.skupina=stary",
+        "pocitac.nazov=PC 01",
+        "pocitac.edge-na-pozadi=1",
+    ] {
+        assert!(
+            run(&system, &folder, &["nastav", wrong, "--naozaj"]).is_err(),
+            "{wrong}"
+        );
+    }
+    assert_eq!(system.writes(), 2);
+
+    let (ok, text) = run(&system, &folder, &["nastav", group, name, "--naozaj"]).unwrap();
+    assert!(
+        ok && text.contains("názov počítača: STARY → PC-01"),
+        "{text}"
+    );
+    assert!(
+        text.contains("čaká na reštart, zatiaľ platí STARY"),
+        "{text}"
+    );
+    let (_, text) = run(&system, &folder, &["nastav", group, name, "--naozaj"]).unwrap();
+    assert!(text.contains("vracať netreba nič"), "{text}");
+    let (_, text) = run(&system, &folder, &["vrat", "--naozaj"]).unwrap();
+    assert!(text.contains("SKUPINA → WORKGROUP"), "{text}");
+    assert!(text.contains("PC-01 → STARY"), "{text}");
     fs::remove_dir_all(folder).unwrap();
 }
 

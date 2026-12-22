@@ -7,7 +7,9 @@
 
 pub mod apply;
 pub mod catalog;
+pub mod choice;
 pub mod describe;
+pub mod names;
 pub mod plan;
 pub mod record;
 pub mod revert;

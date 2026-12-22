@@ -1,13 +1,14 @@
 //! Skrytá časť s právami správcu.
 //!
 //! Druhou stranou môže byť aj zlomyseľný program bežiaci pod kontom používateľa. Najhoršie, čo
-//! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu a vrátiť poslednú zmenu,
-//! ktorú zapísala sama skrytá časť.
+//! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, pomenovať počítač a jeho
+//! pracovnú skupinu podľa pravidiel a vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť.
 
 use std::io::{self, ErrorKind};
 use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
+use zora_core::choice::{Choice, choose};
 use zora_core::record::Record;
 use zora_core::system::System;
 
@@ -28,8 +29,9 @@ pub fn serve(
 ) -> io::Result<()> {
     send(link, PATIENCE, &Reply::Ready)?;
     match receive(link, PATIENCE, MAX_REQUEST)? {
-        Request::Set(ids) => {
-            let settings = choose(catalog, &ids)?;
+        Request::Set(choices) => {
+            let settings = permitted(system, catalog, &choices)?;
+            let settings: Vec<&Setting> = settings.iter().collect();
             let target: Target<'_> = begin(records, None).map(|number| (records, number));
             let mut record = Record::default();
             let mut sink = |reply| send(link, PATIENCE, &reply);
@@ -50,21 +52,19 @@ pub fn serve(
     send(link, PATIENCE, &Reply::Finished)
 }
 
-/// Nájde voľby vo vlastnom katalógu. Stačí jedno zlé označenie a nevykoná sa nič.
-fn choose<'a>(catalog: &'a [Setting], ids: &[String]) -> io::Result<Vec<&'a Setting>> {
-    let mut chosen: Vec<&Setting> = Vec::new();
-    for id in ids {
-        let setting = catalog
-            .iter()
-            .find(|setting| setting.id == *id && setting.scope == Scope::Computer)
-            .filter(|setting| chosen.iter().all(|other| other.id != setting.id))
-            .ok_or(ErrorKind::InvalidData)?;
-        chosen.push(setting);
-    }
-    if chosen.is_empty() {
+/// Nájde voľby vo vlastnom katalógu a texty overí sama, nech okno tvrdí čokoľvek. Stačí jedna
+/// chyba a nevykoná sa nič.
+fn permitted(
+    system: &dyn System,
+    catalog: &[Setting],
+    choices: &[Choice],
+) -> io::Result<Vec<Setting>> {
+    let settings = choose(system, catalog, choices).map_err(|_| ErrorKind::InvalidData)?;
+    let own = |setting: &Setting| setting.scope == Scope::Computer;
+    if settings.is_empty() || !settings.iter().all(own) {
         return Err(ErrorKind::InvalidData.into());
     }
-    Ok(chosen)
+    Ok(settings)
 }
 
 fn undo(

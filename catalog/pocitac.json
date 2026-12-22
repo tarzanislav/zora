@@ -2,6 +2,7 @@
   "format": 1,
   "groups": [
     { "id": "pocitac", "name": "Počítač" },
+    { "id": "siet", "name": "Sieť" },
     { "id": "napajanie", "name": "Napájanie" },
     { "id": "plocha", "name": "Plocha a Prieskumník" },
     { "id": "edge", "name": "Edge" }
@@ -27,6 +28,60 @@
       "weakens_security": false,
       "operations": [
         { "time-zone": { "id": "Central Europe Standard Time" } }
+      ]
+    },
+    {
+      "id": "pocitac.skupina",
+      "group": "siet",
+      "recommended": false,
+      "name": "Pracovná skupina",
+      "description": "Zaradí počítač do pracovnej skupiny s názvom, ktorý napíšeš. Počítače v rovnakej skupine sa v domácej alebo malej sieti ukazujú spolu. Ak je pole prázdne, skupina ostane, aká je.",
+      "side_effect": "Počítače v pôvodnej skupine ho medzi svojimi už neuvidia. Prístup k priečinkom a tlačiarňam sa tým nemení.",
+      "restart": "computer",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/lmjoin/nf-lmjoin-netjoindomain",
+        "https://learn.microsoft.com/en-us/windows/win32/api/lmjoin/nf-lmjoin-netgetjoininformation"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "text": {
+          "name": "workgroup",
+          "label": "Nový názov skupiny",
+          "hint": "Najviac 15 znakov: písmená bez diakritiky, číslice, pomlčka a podčiarkovník.",
+          "example": "SKUPINA"
+        } }
+      ]
+    },
+    {
+      "id": "pocitac.nazov",
+      "group": "siet",
+      "recommended": false,
+      "name": "Názov počítača",
+      "description": "Dá počítaču názov, ktorý napíšeš, aby sa dal v sieti ľahko spoznať. Ak je pole prázdne, názov ostane, aký je.",
+      "side_effect": "Zdieľané priečinky a tlačiarne tohto počítača budú po reštarte dostupné iba pod novým názvom, odkazy na starý prestanú fungovať.",
+      "restart": "computer",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-setcomputernameexw",
+        "https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-getcomputernameexw"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "text": {
+          "name": "computer",
+          "label": "Nový názov počítača",
+          "hint": "Najviac 15 znakov: písmená bez diakritiky, číslice a pomlčka, nie iba číslice.",
+          "example": "PC-01"
+        } }
       ]
     },
     {

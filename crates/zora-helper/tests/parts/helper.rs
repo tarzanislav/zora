@@ -4,11 +4,13 @@ use std::io::{ErrorKind, Write};
 use std::time::Duration;
 
 use zora_core::catalog::Scope;
-use zora_core::state::Place;
+use zora_core::names::Named;
+use zora_core::state::{Place, State};
 use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, receive, send};
 
 use crate::support::{
-    Computer, EDGE, EXTENSIONS, HELP, PLAY, Random, TestFolder, Wire, catalog, start_helper,
+    Computer, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, Random, TestFolder, Wire, catalog, choice,
+    named, start_helper,
 };
 
 const TIME: Duration = Duration::from_secs(5);
@@ -18,7 +20,7 @@ fn next(window: &mut Wire) -> std::io::Result<Reply> {
 }
 
 fn set(ids: &[&str]) -> Request {
-    Request::Set(ids.iter().map(|id| (*id).to_owned()).collect())
+    Request::Set(ids.iter().map(|id| choice(id, None)).collect())
 }
 
 /// Pošle žiadosť a prečíta všetko až do konca spojenia.
@@ -94,6 +96,58 @@ fn one_request_is_done_reported_and_then_it_ends() {
 }
 
 #[test]
+fn text_is_judged_again_and_one_mistake_refuses_everything() {
+    let folder = TestFolder::new("texty");
+    let computer = Computer::with_names("STARY-PC", "WORKGROUP");
+    let long = "A".repeat(16);
+    let huge = "A".repeat(50_000);
+    for (id, text) in [
+        // text pri voľbe, ktorá ho nemá, a chýbajúci pri tej, ktorá ho mať musí
+        (HELP, Some("SKUPINA")),
+        (HELP, Some("")),
+        (GROUP, None),
+        (NAME, None),
+        // neplatný a pridlhý
+        (GROUP, Some("")),
+        (GROUP, Some("MOJA SKUPINA")),
+        (GROUP, Some(r"..\x")),
+        (GROUP, Some("A & calc")),
+        (GROUP, Some("SKUPINA\0")),
+        (GROUP, Some(&long)),
+        (GROUP, Some(&huge)),
+        (NAME, Some("PC_01")),
+        (NAME, Some("12345")),
+        (NAME, Some("PČ-01")),
+        (NAME, Some(&long)),
+        // rovnako ako dnešný počítač a dnešná skupina
+        (GROUP, Some("stary-pc")),
+        (NAME, Some("Workgroup")),
+    ] {
+        let request = Request::Set(vec![choice(EDGE, None), choice(id, text)]);
+        let answer = exchange(&computer, &folder, &request);
+        assert_eq!(answer, (vec![], false), "{id} {text:?}");
+    }
+    let same = vec![choice(GROUP, Some("PC-01")), choice(NAME, Some("pc-01"))];
+    let twice = vec![choice(NAME, Some("PC-01")), choice(NAME, Some("PC-02"))];
+    for choices in [same, twice] {
+        let answer = exchange(&computer, &folder, &Request::Set(choices));
+        assert_eq!(answer, (vec![], false));
+    }
+    assert_eq!((computer.write_count(), folder.count()), (0, 0));
+
+    let good = vec![choice(GROUP, Some("SKUPINA")), choice(NAME, Some("PC-01"))];
+    let (_, ok) = exchange(&computer, &folder, &Request::Set(good));
+    assert!(ok);
+    assert_eq!(computer.get(&Place::Workgroup), Some(named("SKUPINA")));
+    assert_eq!(computer.get(&Place::ComputerName), Some(named("PC-01")));
+    // starý názov ešte platí, a predsa sa vrátenie podarí
+    let (_, ok) = exchange(&computer, &folder, &Request::Undo);
+    assert!(ok);
+    assert_eq!(computer.get(&Place::Workgroup), Some(named("WORKGROUP")));
+    assert_eq!(computer.get(&Place::ComputerName), Some(named("STARY-PC")));
+}
+
+#[test]
 fn lost_window_stops_the_work_before_the_next_setting() {
     let folder = TestFolder::new("strata");
     let computer = Computer::default();
@@ -103,7 +157,9 @@ fn lost_window_stops_the_work_before_the_next_setting() {
     let Wire { reader, mut writer } = window;
     drop(reader);
     let mut request = Vec::new();
-    let text = format!(r#"{{"version":1,"message":{{"set":["{EDGE}","{HELP}","{PLAY}"]}}}}"#);
+    let text = format!(
+        r#"{{"version":2,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
+    );
     request.extend_from_slice(&(text.len() as u32).to_le_bytes());
     request.extend_from_slice(text.as_bytes());
     writer.write_all(&request).unwrap();
@@ -145,14 +201,16 @@ fn unusable_records_change_nothing() {
 #[test]
 fn forged_messages_never_reach_beyond_the_catalog() {
     let folder = TestFolder::new("nahoda");
-    let computer = Computer::default();
+    let computer = Computer::with_names("PC-01", "WORKGROUP");
     let allowed: Vec<Place> = catalog()
         .iter()
         .filter(|setting| setting.scope == Scope::Computer)
         .flat_map(|setting| &setting.operations)
         .filter_map(|operation| operation.place())
         .collect();
-    let original = format!(r#"{{"version":1,"message":{{"set":["{EDGE}","{HELP}"]}}}}"#);
+    let original = format!(
+        r#"{{"version":2,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
+    );
     let mut random = Random(0x0BAD_5EED);
     let mut accepted = 0;
     for _ in 0..3_000 {
@@ -179,6 +237,11 @@ fn forged_messages_never_reach_beyond_the_catalog() {
     }
     // Časť správ ostala nezmenená, takže sa skúšala aj cesta dnu.
     assert!((500..2_500).contains(&accepted), "{accepted}");
+    // Aj pozmenený text musel spĺňať pravidlá.
+    let Some(State::Name(group)) = computer.get(&Place::Workgroup) else {
+        panic!("skupina zmizla");
+    };
+    assert_eq!(Named::Workgroup.check(&group.0), Ok(()));
     let writes = computer.writes.lock().unwrap();
     assert!(!writes.is_empty() && writes.iter().all(|place| allowed.contains(place)));
 }

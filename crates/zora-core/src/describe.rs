@@ -18,6 +18,8 @@ pub struct Difference {
     pub from: String,
     /// Na čo.
     pub to: String,
+    /// Či sú to názvy, ktoré nepatria do záznamu pre človeka.
+    pub private: bool,
 }
 
 impl fmt::Display for Difference {
@@ -57,9 +59,10 @@ pub fn technical(operation: &Operation) -> Option<String> {
         Operation::Service(service) => format!("služba {}", service.name),
         Operation::Power(power) => format!("napájanie {} / {}", power.subgroup, power.setting),
         Operation::TimeZone(zone) => format!("časové pásmo {}", zone.id),
-        Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::Special(_) => {
-            return None;
-        }
+        Operation::SystemParameter(_)
+        | Operation::Explorer(_)
+        | Operation::Text(_)
+        | Operation::Special(_) => return None,
     })
 }
 
@@ -111,7 +114,9 @@ impl Words<'_> {
                 None,
             ],
         };
-        lines.into_iter().flatten().collect()
+        let private = matches!(place, Place::Workgroup | Place::ComputerName);
+        let lines = lines.into_iter().flatten();
+        lines.map(|line| Difference { private, ..line }).collect()
     }
 
     /// Dnešný stav miesta slovami: názov časti a jej hodnota. Čo počítač nemá, to chýba.
@@ -149,7 +154,9 @@ impl Words<'_> {
                     switch(zone.automatic_daylight_saving).to_owned(),
                 ),
             ],
-            State::Registry(_) | State::Switch(_) => vec![(name, simple(state, operation))],
+            State::Registry(_) | State::Switch(_) | State::Name(_) => {
+                vec![(name, simple(state, operation))]
+            }
         }
     }
 
@@ -175,6 +182,7 @@ fn line<T: PartialEq + Copy, S: Into<String>>(
         name: name.to_owned(),
         from: show(from).into(),
         to: show(to).into(),
+        private: false,
     })
 }
 
@@ -211,6 +219,8 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
             VisualEffect::DragFullWindows => "obsah okna pri ťahaní",
         },
         Place::Explorer(ExplorerOption::ShowFileExtensions) => "prípony súborov",
+        Place::Workgroup => "pracovná skupina",
+        Place::ComputerName => "názov počítača",
     };
     known.to_owned()
 }
@@ -288,6 +298,7 @@ fn power_line(
         name: name.to_owned(),
         from: unit.show_all(changed.iter().map(|(from, _)| *from).collect()),
         to: unit.show_all(changed.iter().map(|(_, to)| *to).collect()),
+        private: false,
     })
 }
 
@@ -295,6 +306,7 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
     match state {
         State::Registry(data) => registry(data.as_ref(), operation),
         State::Switch(enabled) => switch(*enabled).to_owned(),
+        State::Name(name) => short(&name.0),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
     }

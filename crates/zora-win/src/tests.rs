@@ -10,6 +10,10 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use windows_sys::Win32::System::Registry::{REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ};
+use windows_sys::Win32::System::SystemInformation::{
+    ComputerNameDnsHostname, ComputerNameNetBIOS, ComputerNamePhysicalDnsHostname,
+    ComputerNamePhysicalNetBIOS,
+};
 use zora_core::Progress;
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{
@@ -17,6 +21,7 @@ use zora_core::catalog::{
     embedded,
 };
 use zora_core::describe::Words;
+use zora_core::names::{Name, Named};
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::{RevertOutcome, revert};
@@ -24,6 +29,7 @@ use zora_core::state::{Place, PowerValues, ServiceState, State, TimeZoneState};
 use zora_core::system::{Reading, System, SystemError, Windows};
 
 use crate::ThisComputer;
+use crate::network;
 use crate::records::ComputerRecords;
 use crate::registry::Key;
 
@@ -129,6 +135,18 @@ fn missing_things_are_told_apart() {
     assert!(matches!(ThisComputer.read(&power), Ok(Reading::Absent(_))));
     let key = value(Hive::LocalMachine, "Nic");
     assert_eq!(found(&key), State::Registry(None));
+}
+
+#[test]
+fn ordinary_computer_has_a_name_and_a_group() {
+    let State::Name(name) = found(&Place::ComputerName) else {
+        panic!("názov počítača je iného druhu");
+    };
+    assert!(Named::Computer.may_exist(&name) && ThisComputer.active_name() == Some(name));
+    let State::Name(group) = found(&Place::Workgroup) else {
+        panic!("skupina je iného druhu");
+    };
+    assert!(Named::Workgroup.may_exist(&group));
 }
 
 #[test]
@@ -402,6 +420,8 @@ const EXPECTED: &[(&str, &str)] = &[
     ("sluzba", "Disabled Stopped False"),
     ("pripony skryte", "DWord 0"),
     ("obsah pri tahani", "String 0"),
+    ("skupina", "SKUPINA"),
+    ("nazov novy", "String PC-01"),
     ("minimalizacia", "String 0"),
     ("efekty", "0 0 0"),
 ];
@@ -427,11 +447,113 @@ impl System for WithEdition {
     }
 }
 
+/// Vráti pôvodné stavy, aj keď skúška spadne.
+struct PutBack([(Place, State); 2]);
+
+impl Drop for PutBack {
+    fn drop(&mut self) {
+        for (place, state) in &self.0 {
+            let _ = ThisComputer.write(place, state);
+        }
+    }
+}
+
+/// Ako Windows názvy naozaj ukazuje pred reštartom a či znesú každé poradie zmien.
+#[test]
+#[ignore = "mení názov počítača a skupinu"]
+fn names_change_before_a_restart_and_go_back() {
+    let _one = permitted();
+    let named = |name: &str| State::Name(Name(name.to_owned()));
+    let kinds = [
+        ("NetBIOS", ComputerNameNetBIOS),
+        ("DNS", ComputerNameDnsHostname),
+        ("PhysicalNetBIOS", ComputerNamePhysicalNetBIOS),
+        ("PhysicalDNS", ComputerNamePhysicalDnsHostname),
+    ];
+    let names = || kinds.map(|(_, kind)| network::computer_name(kind).unwrap());
+    let independent = || {
+        let state = independent_state().into_iter();
+        let names = state.filter(|line| line.starts_with("nazov") || line.starts_with("skupina"));
+        names.collect::<Vec<_>>()
+    };
+    let (computer, group) = (found(&Place::ComputerName), found(&Place::Workgroup));
+    let (before, before_windows) = (names(), independent());
+    let active = ThisComputer.active_name();
+    // Aj po neúspechu musí stroj ostať so svojimi názvami.
+    let _back = PutBack([
+        (Place::ComputerName, computer.clone()),
+        (Place::Workgroup, group.clone()),
+    ]);
+
+    put(&Place::Workgroup, &named("SKUPINA"));
+    put(&Place::ComputerName, &named("PC-01"));
+    // skupina aj vtedy, keď už nový názov počítača čaká na reštart
+    put(&Place::Workgroup, &named("SKUPINA-2"));
+    put(&Place::ComputerName, &named("pc-02"));
+    let after = names();
+    let line = |((kind, _), (from, to)): (&(&str, i32), (&String, &String))| {
+        let state = match (from == to, to.eq_ignore_ascii_case("pc-02")) {
+            (true, _) => "ostáva starý",
+            (_, true) => "hneď nový",
+            _ => "INÝ",
+        };
+        format!("GetComputerNameExW {kind}: {state}")
+    };
+    let lines: Vec<_> = kinds
+        .iter()
+        .zip(before.iter().zip(&after))
+        .map(line)
+        .collect();
+    message("notice", "Názov počítača pred reštartom", &lines);
+    let active_after = ThisComputer.active_name();
+    let middle = independent();
+
+    put(&Place::ComputerName, &computer);
+    put(&Place::Workgroup, &group);
+    assert_eq!(names(), before);
+    assert_eq!(independent(), before_windows);
+    assert_eq!(
+        active_after, active,
+        "platný názov sa zmenil ešte pred reštartom"
+    );
+    let has = |line: &str| middle.iter().any(|other| other.eq_ignore_ascii_case(line));
+    assert!(has("skupina = SKUPINA-2") && has("nazov novy netbios = String PC-02"));
+    assert!(has("nazov novy dns = String pc-02"));
+}
+
+/// Názov, ktorý Windows neprijme, nesmie nič zmeniť.
+#[test]
+#[ignore = "skúša zmeniť názov počítača a skupinu"]
+fn windows_refuses_a_bad_name_without_a_change() {
+    let _one = permitted();
+    for place in [Place::ComputerName, Place::Workgroup] {
+        let before = found(&place);
+        let mut lines = Vec::new();
+        for bad in ["", "A/B", "A\0B"] {
+            let result = ThisComputer.write(&place, &State::Name(Name(bad.to_owned())));
+            let now = ThisComputer.read(&place);
+            let _ = ThisComputer.write(&place, &before);
+            lines.push(format!("{bad:?}: {result:?}"));
+            assert_eq!(
+                now,
+                Ok(Reading::Found(before.clone())),
+                "{bad:?} {result:?}"
+            );
+            assert!(result.is_err(), "{place:?} {bad:?}");
+        }
+        message("notice", &format!("Windows odmietol {place:?}"), &lines);
+    }
+}
+
 #[test]
 #[ignore = "mení všetko, čo pozná katalóg"]
 fn whole_catalog_is_set_and_reverted_exactly() {
     let _one = permitted();
-    let catalog = embedded().unwrap().settings;
+    let mut catalog = embedded().unwrap().settings;
+    for setting in &mut catalog {
+        let example = setting.field().map(|field| field.example.clone());
+        *setting = setting.filled(example.as_deref()).unwrap();
+    }
     let words = Words {
         catalog: &catalog,
         system: &ThisComputer,

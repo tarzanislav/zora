@@ -6,7 +6,9 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use zora_core::catalog::{Catalog, Scope, Setting};
+use zora_core::choice::Choice;
 use zora_core::describe::{Difference, Words, takes_effect, technical};
+use zora_core::names::{Named, before_restart, clash};
 use zora_core::plan::{PlanItem, Status, current, plan};
 use zora_core::record::Change;
 use zora_core::system::System;
@@ -48,6 +50,15 @@ struct SettingView {
     computer: bool,
     /// Kedy sa zmena prejaví, ak nie hneď.
     takes_effect: Option<&'static str>,
+    /// Pole, do ktorého treba niečo napísať.
+    field: Option<FieldView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct FieldView {
+    label: String,
+    hint: String,
+    example: String,
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -67,6 +78,8 @@ pub struct Finding {
     pub left_out: Vec<String>,
     /// Čo ešte treba o výsledku vedieť.
     pub notes: Vec<String>,
+    /// Dnešná hodnota, ktorú voľba s textom ukazuje vždy.
+    pub today: Option<String>,
 }
 
 /// Druh stavu. Podľa neho okno vyberie farbu a či sa voľba dá zaškrtnúť.
@@ -77,6 +90,10 @@ pub enum Kind {
     AlreadySet,
     NotApplicable,
     Unknown,
+    /// Pole na text je prázdne.
+    Empty,
+    /// Text v poli nespĺňa pravidlá.
+    Invalid,
     /// Zmenené alebo vrátené.
     Changed,
     /// Vrátiť sa nemá, lebo to medzitým zmenil niekto iný.
@@ -90,11 +107,19 @@ pub struct ChangeView {
     pub name: String,
     pub from: String,
     pub to: String,
+    /// Či hodnoty nepatria do záznamu pre človeka.
+    #[serde(skip)]
+    pub private: bool,
 }
 
 impl From<Difference> for ChangeView {
-    fn from(Difference { name, from, to }: Difference) -> Self {
-        Self { name, from, to }
+    fn from(part: Difference) -> Self {
+        Self {
+            name: part.name,
+            from: part.from,
+            to: part.to,
+            private: part.private,
+        }
     }
 }
 
@@ -152,6 +177,11 @@ fn setting_view(setting: &Setting) -> SettingView {
         technical: setting.operations.iter().filter_map(technical).collect(),
         computer,
         takes_effect,
+        field: setting.field().map(|field| FieldView {
+            label: field.label.clone(),
+            hint: field.hint.clone(),
+            example: field.example.clone(),
+        }),
     }
 }
 
@@ -169,64 +199,136 @@ fn warning(access: &FolderAccess) -> Option<String> {
     }
 }
 
-/// Zistí skutočný stav volieb s týmito označeniami, v ich poradí.
+/// Zistí skutočný stav volieb v poradí, v akom si ich okno vypýtalo, a posúdi texty v nich.
 ///
-/// Označenia prišli z okna, preto musia byť z katalógu a každé iba raz. Inak sa nečíta nič.
+/// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. Inak sa
+/// nečíta nič.
 pub fn inspect(
     catalog: &Catalog,
     system: &dyn System,
-    ids: &[String],
+    choices: &[Choice],
 ) -> Result<Vec<Finding>, String> {
-    let settings = chosen(catalog, ids).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
+    let settings = known(catalog, choices).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
     let words = Words {
         catalog: &catalog.settings,
         system,
     };
-    let items = plan(system, settings).into_iter();
-    Ok(items.map(|item| finding(item, words)).collect())
+    let texts = choices.iter().map(|choice| choice.text.as_deref());
+    let filled = settings
+        .iter()
+        .zip(texts)
+        .map(|(setting, text)| match text {
+            Some(_) => setting.filled(text),
+            None => Ok((*setting).clone()),
+        });
+    let filled: Vec<Result<Setting, String>> = filled.collect();
+    let valid: Vec<Setting> = filled.iter().flatten().cloned().collect();
+    let findings = settings.iter().zip(filled).map(|(setting, filled)| {
+        let problem = match filled {
+            Ok(filled) => match clash(system, &filled, &valid) {
+                None => return finding(plan(system, [&filled]).remove(0), words),
+                Some(problem) => problem.to_owned(),
+            },
+            Err(problem) => problem,
+        };
+        Finding {
+            id: setting.id.clone(),
+            kind: Kind::Invalid,
+            label: "Oprav názov",
+            reason: Some(problem),
+            changes: Vec::new(),
+            values: Vec::new(),
+            left_out: Vec::new(),
+            notes: Vec::new(),
+            today: today(setting, words),
+        }
+    });
+    Ok(findings.collect())
 }
 
-/// Nájde voľby podľa označení z okna. Neznáme alebo opakované označenie znamená `None`.
-pub fn chosen<'a>(catalog: &'a Catalog, ids: &[String]) -> Option<Vec<&'a Setting>> {
+/// Nájde voľby, ktoré si okno vypýtalo.
+fn known<'a>(catalog: &'a Catalog, choices: &[Choice]) -> Option<Vec<&'a Setting>> {
     // Každá voľba raz, viac ich teda byť nemôže. Dlhší zoznam sa ani neprezerá.
-    if ids.len() > catalog.settings.len() {
+    if choices.len() > catalog.settings.len() {
         return None;
     }
     let mut seen = HashSet::new();
-    ids.iter()
-        .map(|id| {
-            let setting = catalog.settings.iter().find(|setting| setting.id == *id)?;
-            seen.insert(id).then_some(setting)
-        })
-        .collect()
+    let find = |Choice { id, text }: &Choice| {
+        let setting = catalog.settings.iter().find(|setting| setting.id == *id)?;
+        let fits = text.is_none() || setting.field().is_some();
+        (seen.insert(id.clone()) && fits).then_some(setting)
+    };
+    choices.iter().map(find).collect()
+}
+
+/// Dnešný názov pri voľbe s textom, aj s tým, ktorý ho po reštarte nahradí.
+fn today(setting: &Setting, words: Words<'_>) -> Option<String> {
+    setting.field()?;
+    let (place, now) = current(words.system, setting).pop()?;
+    let (_, set) = words.values(&place, &now).pop()?;
+    Some(match before_restart(words.system, setting) {
+        Some(active) => format!("{active}, po reštarte {set}"),
+        None => set,
+    })
+}
+
+/// Čo treba vedieť o názve počítača: komu sa zmení, alebo že ešte platí starý.
+fn name_note(setting: &Setting, kind: Kind, words: Words<'_>) -> Option<String> {
+    setting
+        .field()
+        .filter(|field| field.name == Named::Computer)?;
+    match kind {
+        Kind::Change | Kind::Changed => Some(
+            "Po reštarte uvidia počítač pod novým názvom aj ostatné počítače v sieti".to_owned(),
+        ),
+        Kind::Empty | Kind::AlreadySet => before_restart(words.system, setting).map(|active| {
+            format!("Nový názov je už nastavený, počítač však do reštartu beží ako {active}")
+        }),
+        _ => None,
+    }
 }
 
 fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
+    let setting = item.setting;
+    let empty = setting.field().is_some_and(|field| field.text.is_none());
     let (kind, label, reason, changes) = match item.status {
         Status::Change(changes) => (Kind::Change, "Treba zmeniť", None, changes),
-        Status::AlreadySet => (Kind::AlreadySet, "Už nastavené", None, Vec::new()),
+        Status::AlreadySet if empty => {
+            let reason = Some("kým je pole prázdne, nič sa nemení".to_owned());
+            (Kind::Empty, "Nezadané", reason, Vec::new())
+        }
+        Status::AlreadySet => {
+            let waits = before_restart(words.system, setting).is_some();
+            let label = if waits {
+                "Čaká na reštart"
+            } else {
+                "Už nastavené"
+            };
+            (Kind::AlreadySet, label, None, Vec::new())
+        }
         Status::NotApplicable(reason) => {
             let reason = Some(reason.to_string());
             (Kind::NotApplicable, "Netýka sa", reason, Vec::new())
         }
         Status::Unknown(reason) => (Kind::Unknown, "Nedá sa zistiť", Some(reason), Vec::new()),
     };
-    let values = if kind == Kind::AlreadySet {
-        let now = current(words.system, item.setting);
+    let values = if matches!(kind, Kind::AlreadySet | Kind::Empty) {
+        let now = current(words.system, setting);
         let values = now.iter().flat_map(|(place, now)| words.values(place, now));
         values.collect()
     } else {
         Vec::new()
     };
     Finding {
-        id: item.setting.id.clone(),
+        id: setting.id.clone(),
         kind,
         label,
         reason,
         changes: views(&changes, words),
         values,
         left_out: item.left_out,
-        notes: Vec::new(),
+        notes: name_note(setting, kind, words).into_iter().collect(),
+        today: today(setting, words),
     }
 }
 
@@ -263,6 +365,9 @@ pub fn set_finding(result: &SetResult, words: Words<'_>) -> Finding {
         }
         SetReport::Skipped(why) => (Kind::Skipped, "Vynechané", Some(why.clone())),
     };
+    let mut catalog = words.catalog.iter();
+    let setting = catalog.find(|setting| setting.id == result.setting);
+    let note = setting.and_then(|setting| name_note(setting, kind, words));
     Finding {
         id: result.setting.clone(),
         kind,
@@ -271,7 +376,8 @@ pub fn set_finding(result: &SetResult, words: Words<'_>) -> Finding {
         changes,
         values: Vec::new(),
         left_out: result.left_out.clone(),
-        notes: Vec::new(),
+        notes: note.into_iter().collect(),
+        today: None,
     }
 }
 
@@ -337,6 +443,7 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
                 values: Vec::new(),
                 left_out: Vec::new(),
                 notes,
+                today: None,
             });
         }
     }
@@ -356,12 +463,15 @@ pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use zora_core::catalog::{Edition, ServiceStart, embedded};
+    use zora_core::names::Name;
     use zora_core::state::{Place, ServiceState, State, TimeZoneState};
     use zora_core::system::{Reading, SystemError, Windows};
 
     use super::*;
 
     const ZONE: &str = "pocitac.casove-pasmo";
+    const GROUP: &str = "pocitac.skupina";
+    const NAME: &str = "pocitac.nazov";
     const POWER: &str = "pocitac.obrazovka-spanok";
     const AUTOPLAY: &str = "pocitac.automaticke-prehravanie";
     const REMOTE_REGISTRY: &str = "pocitac.vzdialeny-register";
@@ -380,6 +490,7 @@ mod tests {
         }
 
         fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+            let name = |name: &str| Reading::Found(State::Name(Name(name.to_owned())));
             Ok(match place {
                 Place::Registry { .. } => Reading::Found(State::Registry(None)),
                 Place::Service(_) => Reading::Found(State::Service(ServiceState {
@@ -393,11 +504,18 @@ mod tests {
                 Place::Power { .. } => Reading::Absent("nie sú tu plány napájania".to_owned()),
                 Place::SystemParameter(_) => Reading::Found(State::Switch(true)),
                 Place::Explorer(_) => return Err(SystemError::Denied),
+                Place::Workgroup => name("WORKGROUP"),
+                Place::ComputerName => name("PC-01"),
             })
         }
 
         fn time_zone_name(&self, id: &str) -> Option<String> {
             (id == "UTC").then(|| "(UTC) Koordinovaný svetový čas".to_owned())
+        }
+
+        /// Nový názov PC-01 čaká na reštart.
+        fn active_name(&self) -> Option<Name> {
+            Some(Name("STARY".to_owned()))
         }
 
         fn write(&mut self, _: &Place, _: &State) -> Result<(), SystemError> {
@@ -406,8 +524,17 @@ mod tests {
     }
 
     fn look(edition: Edition, ids: &[&str]) -> Result<Vec<Finding>, String> {
-        let ids: Vec<String> = ids.iter().map(|&id| id.to_owned()).collect();
-        inspect(&embedded().unwrap(), &Example(edition), &ids)
+        let choices: Vec<_> = ids.iter().map(|id| (*id, None)).collect();
+        judge(edition, &choices)
+    }
+
+    fn judge(edition: Edition, choices: &[(&str, Option<&str>)]) -> Result<Vec<Finding>, String> {
+        let choices = choices.iter().map(|(id, text)| Choice {
+            id: (*id).to_owned(),
+            text: text.map(ToOwned::to_owned),
+        });
+        let choices: Vec<_> = choices.collect();
+        inspect(&embedded().unwrap(), &Example(edition), &choices)
     }
 
     #[test]
@@ -428,7 +555,7 @@ mod tests {
         let view = overview(&catalog, &FolderAccess::ThisAccount, None);
         let settings = view.groups.iter().flat_map(|group| &group.settings);
         let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
-        assert_eq!(left, [&catalog.settings[0].id]);
+        assert_eq!(left, [ZONE, GROUP, NAME]);
     }
 
     #[test]
@@ -525,7 +652,51 @@ mod tests {
     }
 
     #[test]
+    fn typed_names_are_judged_with_a_reason() {
+        let one = |edition, choice| judge(edition, &[choice]).unwrap().remove(0);
+        let empty = one(Edition::Pro, (GROUP, None));
+        assert_eq!((empty.kind, empty.label), (Kind::Empty, "Nezadané"));
+        assert!(empty.reason.unwrap().contains("nič sa nemení"));
+        assert_eq!(empty.today.as_deref(), Some("WORKGROUP"));
+
+        for (choice, part) in [
+            ((GROUP, Some("")), "prázdny"),
+            ((GROUP, Some("MOJA SKUPINA")), "Medzera"),
+            ((GROUP, Some("stary")), "rovnako"),
+            ((NAME, Some("PC_01")), "„_“"),
+        ] {
+            let found = one(Edition::Pro, choice);
+            assert_eq!(found.kind, Kind::Invalid);
+            assert!(found.reason.unwrap().contains(part), "{part}");
+            assert!(found.today.is_some() && found.changes.is_empty());
+        }
+        let both = [(GROUP, Some("PC-02")), (NAME, Some("PC-02")), (ZONE, None)];
+        let kinds = judge(Edition::Pro, &both).unwrap().into_iter();
+        let kinds: Vec<_> = kinds.map(|found| found.kind).collect();
+        assert_eq!(kinds, [Kind::Invalid, Kind::Invalid, Kind::Change]);
+
+        let good = one(Edition::Pro, (GROUP, Some("SKUPINA")));
+        let change = &good.changes[0];
+        assert_eq!((good.kind, good.notes.len()), (Kind::Change, 0));
+        assert_eq!((&*change.from, &*change.to), ("WORKGROUP", "SKUPINA"));
+        let renamed = one(Edition::Pro, (NAME, Some("PC-02")));
+        assert!(renamed.notes[0].contains("ostatné počítače v sieti"));
+
+        // nastavené, ale ešte neplatí
+        let waits = one(Edition::Pro, (NAME, Some("pc-01")));
+        assert_eq!(
+            (waits.kind, waits.label),
+            (Kind::AlreadySet, "Čaká na reštart")
+        );
+        assert!(waits.notes[0].contains("beží ako STARY"));
+        assert_eq!(waits.today.as_deref(), Some("STARY, po reštarte PC-01"));
+        let empty = one(Edition::Pro, (NAME, None));
+        assert_eq!((empty.kind, empty.notes.len()), (Kind::Empty, 1));
+    }
+
+    #[test]
     fn choice_from_the_window_is_checked() {
+        assert!(judge(Edition::Pro, &[(ZONE, Some("UTC"))]).is_err());
         assert!(look(Edition::Pro, &[]).unwrap().is_empty());
         for wrong in [
             &["neznama.volba"][..],

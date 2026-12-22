@@ -11,7 +11,7 @@ pub use model::{
     Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group, Hive, Operation,
     PowerOperation, RegistryData, RegistryOperation, RegistryWord, Restart, Scope,
     ServiceOperation, ServiceStart, Setting, SpecialOperation, SystemParameterOperation,
-    TimeZoneOperation, VisualEffect,
+    TextOperation, TimeZoneOperation, VisualEffect,
 };
 pub use validate::{Problem, validate};
 pub(crate) use validate::{is_guid, is_time_zone_id};

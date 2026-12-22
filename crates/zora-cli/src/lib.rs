@@ -5,10 +5,13 @@
 use std::io::{self, Write};
 
 use zora_core::catalog::Setting;
+use zora_core::choice::{Choice, choose};
 use zora_core::describe::{Words, takes_effect};
-use zora_core::plan::{Status, plan};
+use zora_core::names::before_restart;
+use zora_core::plan::{Status, current, plan};
 use zora_core::record::Change;
 use zora_core::state::State;
+use zora_core::system::System;
 use zora_helper::Session;
 use zora_helper::protocol::{SetReport, UndoReport};
 
@@ -19,6 +22,7 @@ Použitie: zora-cli <príkaz>
   nastav <id…> [--naozaj]     nastaví vybrané voľby a uloží záznam na vrátenie
   vrat [--naozaj]             vráti zmeny posledného behu
 
+Voľba, ktorá potrebuje text, sa píše spolu s ním, napríklad pocitac.skupina=SKUPINA.
 Bez --naozaj sa iba ukáže, čo by sa stalo.";
 
 const REALLY: &str = "--naozaj";
@@ -42,13 +46,16 @@ pub fn run(
     let catalog = session.catalog;
     let done = match args[..] {
         [] | ["ukaz"] if !really => show(&words(session), catalog, out),
-        ["ukaz", ref ids @ ..] if !really => show(&words(session), select(catalog, ids)?, out),
+        ["ukaz", ref ids @ ..] if !really => {
+            let settings = select(session, ids, true)?;
+            show(&words(session), &settings, out)
+        }
         ["nastav", ref ids @ ..] if !ids.is_empty() => {
-            let settings = select(catalog, ids)?;
+            let settings = select(session, ids, false)?;
             if really {
-                set(session, &settings, out)
+                set(session, &settings.iter().collect::<Vec<_>>(), out)
             } else {
-                show(&words(session), settings, out)
+                show(&words(session), &settings, out)
                     .and_then(|ok| writeln!(out, "{ONLY_SHOWN}").map(|()| ok))
             }
         }
@@ -59,16 +66,24 @@ pub fn run(
     done.map_err(|error| format!("Výpis sa nepodaril: {error}"))
 }
 
-/// Nájde voľby podľa označení. Pri neznámom označení sa nevykoná nič.
-fn select<'a>(catalog: &'a [Setting], ids: &[&str]) -> Result<Vec<&'a Setting>, String> {
-    ids.iter()
-        .map(|id| {
-            catalog
-                .iter()
-                .find(|setting| setting.id == *id)
-                .ok_or_else(|| format!("Voľba {id} v katalógu nie je"))
-        })
-        .collect()
+/// Nájde voľby podľa označení, prípadne aj s textom za rovnítkom. Pri chybe sa nevykoná nič.
+/// `look` dovolí text vynechať: ukázať sa dá aj dnešný stav.
+fn select(session: &Session<'_>, args: &[&str], look: bool) -> Result<Vec<Setting>, String> {
+    let find = |arg: &&str| session.catalog.iter().find(|s| s.id == *arg).cloned();
+    if let (true, Some(settings)) = (look, args.iter().map(find).collect()) {
+        return Ok(settings);
+    }
+    let choices = args.iter().map(|arg| {
+        let (id, text) = arg
+            .split_once('=')
+            .map_or((*arg, None), |(id, text)| (id, Some(text)));
+        Choice {
+            id: id.to_owned(),
+            text: text.map(ToOwned::to_owned),
+        }
+    });
+    let choices: Vec<Choice> = choices.collect();
+    choose(&*session.system, session.catalog, &choices)
 }
 
 fn words<'a>(session: &'a Session<'_>) -> Words<'a> {
@@ -93,6 +108,14 @@ fn show<'a>(
                     write_change(words, change, &change.original, &change.applied, out)?;
                 }
             }
+            Status::AlreadySet if item.setting.field().is_some_and(|f| f.text.is_none()) => {
+                writeln!(out, "  nemení sa, názov nie je zadaný")?;
+                for (place, state) in current(words.system, item.setting) {
+                    for (name, value) in words.values(&place, &state) {
+                        writeln!(out, "    {name}: {value}")?;
+                    }
+                }
+            }
             Status::AlreadySet => writeln!(out, "  už je nastavené")?,
             Status::NotApplicable(reason) => writeln!(out, "  netýka sa: {reason}")?,
             Status::Unknown(reason) => {
@@ -100,6 +123,7 @@ fn show<'a>(
                 writeln!(out, "  stav sa nedá zistiť: {reason}")?;
             }
         }
+        write_waiting(words.system, item.setting, out)?;
         write_left_out(&item.left_out, out)?;
     }
     Ok(ok)
@@ -146,6 +170,7 @@ fn set(session: &mut Session<'_>, settings: &[&Setting], out: &mut dyn Write) ->
                 writeln!(out, "  vynechané: {reason}")?;
             }
         }
+        write_waiting(&*session.system, setting, out)?;
         write_left_out(&result.left_out, out)?;
     }
     if changed {
@@ -238,6 +263,14 @@ fn write_change(
 ) -> io::Result<()> {
     for line in words.describe(&change.place, from, to) {
         writeln!(out, "    {line}")?;
+    }
+    Ok(())
+}
+
+/// Povie, že počítač ešte beží pod starým názvom.
+fn write_waiting(system: &dyn System, setting: &Setting, out: &mut dyn Write) -> io::Result<()> {
+    if let Some(name) = before_restart(system, setting) {
+        writeln!(out, "  čaká na reštart, zatiaľ platí {name}")?;
     }
     Ok(())
 }

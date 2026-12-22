@@ -6,7 +6,7 @@ use std::time::Duration;
 use zora_helper::Link;
 use zora_helper::protocol::{MAX_REQUEST, Reply, Request, SetReport, SetResult, receive, send};
 
-use crate::support::{EDGE, Random};
+use crate::support::{EDGE, Random, choice};
 
 const TIME: Duration = Duration::from_secs(1);
 
@@ -66,7 +66,10 @@ fn request(tape: &mut Tape) -> Result<Request, ErrorKind> {
 #[test]
 fn messages_survive_the_way_there_and_back() {
     for message in [
-        Request::Set(vec![EDGE.to_owned(), "žltý \"kôň\"".to_owned()]),
+        Request::Set(vec![
+            choice(EDGE, None),
+            choice("žltý \"kôň\"", Some("PC-01")),
+        ]),
         Request::Undo,
     ] {
         let mut tape = Tape::default();
@@ -92,7 +95,7 @@ fn messages_survive_the_way_there_and_back() {
 
 #[test]
 fn length_has_a_hard_limit_and_is_not_trusted() {
-    let undo = br#"{"version":1,"message":"undo"}"#;
+    let undo = br#"{"version":2,"message":"undo"}"#;
     // Presne po strop áno, o bajt viac nie.
     let mut text = undo.to_vec();
     text.resize(MAX_REQUEST as usize, b' ');
@@ -132,24 +135,28 @@ fn truncated_message_is_an_error_at_every_byte() {
 #[test]
 fn only_exact_messages_are_understood() {
     let nested = format!(
-        r#"{{"version":1,"message":{}1{}}}"#,
+        r#"{{"version":2,"message":{}1{}}}"#,
         "[".repeat(20_000),
         "]".repeat(20_000)
     );
     for text in [
-        r#"{"version":1,"message":"spusti"}"#,
-        r#"{"version":1,"message":"quit"}"#,
-        r#"{"version":1,"message":{"run":"cmd.exe"}}"#,
-        r#"{"version":1,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
-        r#"{"version":1,"message":{"set":[1]}}"#,
-        r#"{"version":1,"message":{"set":["a"],"undo":null}}"#,
-        r#"{"version":1,"message":{"undo":{"entries":[]}}}"#,
-        r#"{"version":1,"message":"undo","record":"C:\\x"}"#,
-        r#"{"version":1,"version":1,"message":"undo"}"#,
-        r#"{"version":1,"message":"undo"}{"version":1,"message":"undo"}"#,
-        r#"{"version":1}"#,
+        r#"{"version":2,"message":"spusti"}"#,
+        r#"{"version":2,"message":"quit"}"#,
+        r#"{"version":2,"message":{"run":"cmd.exe"}}"#,
+        r#"{"version":2,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
+        r#"{"version":2,"message":{"set":[1]}}"#,
+        r#"{"version":2,"message":{"set":["a"]}}"#,
+        r#"{"version":2,"message":{"set":[{"id":"a"}]}}"#,
+        r#"{"version":2,"message":{"set":[{"id":"a","text":1}]}}"#,
+        r#"{"version":2,"message":{"set":[{"id":"a","text":null,"value":"x"}]}}"#,
+        r#"{"version":2,"message":{"set":[],"undo":null}}"#,
+        r#"{"version":2,"message":{"undo":{"entries":[]}}}"#,
+        r#"{"version":2,"message":"undo","record":"C:\\x"}"#,
+        r#"{"version":2,"version":2,"message":"undo"}"#,
+        r#"{"version":2,"message":"undo"}{"version":2,"message":"undo"}"#,
+        r#"{"version":2}"#,
         r#"{"message":"undo"}"#,
-        r#"{"version":2,"message":"undo"}"#,
+        r#"{"version":1,"message":"undo"}"#,
         r#"{"version":0,"message":"undo"}"#,
         r#"{"version":"1","message":"undo"}"#,
         r#"{"version":-1,"message":"undo"}"#,

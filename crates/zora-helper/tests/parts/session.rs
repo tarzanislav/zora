@@ -10,7 +10,7 @@ use zora_helper::protocol::{
 use zora_helper::{Folder, Link, Records, Session, begin};
 
 use crate::support::{
-    Computer, EDGE, EXTENSIONS, HELP, PLAY, TestFolder, Wire, catalog, start_helper,
+    Computer, EDGE, EXTENSIONS, HELP, PLAY, TestFolder, Wire, catalog, choice, start_helper,
 };
 
 const ANIMATIONS: &str = "konto.bez-animacii";
@@ -201,7 +201,7 @@ fn crash_of_the_helper_is_told_truthfully() {
             let request: Request = receive(link, TIME, MAX_REQUEST).unwrap();
             assert_eq!(
                 request,
-                Request::Set([EDGE, HELP, PLAY].map(str::to_owned).to_vec())
+                Request::Set([EDGE, HELP, PLAY].map(|id| choice(id, None)).to_vec())
             );
             let done = SetResult {
                 setting: EDGE.to_owned(),

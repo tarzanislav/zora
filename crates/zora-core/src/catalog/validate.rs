@@ -183,6 +183,9 @@ fn check_setting(setting: &Setting, out: &mut Vec<String>) {
     if setting.operations.is_empty() {
         out.push("chýba operácia".to_owned());
     }
+    if setting.field().is_some() && (setting.recommended || setting.operations.len() > 1) {
+        out.push("voľba s textom má mať jedinú operáciu a nesmie byť vopred zaškrtnutá".to_owned());
+    }
     for (index, operation) in setting.operations.iter().enumerate() {
         // Dve operácie s tým istým miestom by sa navzájom prepisovali a druhý beh by stále niečo
         // menil.
@@ -206,6 +209,7 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
             Operation::Service(_)
             | Operation::Power(_)
             | Operation::TimeZone(_)
+            | Operation::Text(_)
             | Operation::Special(_),
             Scope::Computer,
         ) => {}
@@ -229,6 +233,13 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
         Operation::TimeZone(zone) => {
             if !is_time_zone_id(&zone.id) {
                 out.push("označenie časového pásma má nesprávny tvar".to_owned());
+            }
+        }
+        Operation::Text(field) => {
+            check_text("názov poľa", &field.label, MAX_NAME, out);
+            check_text("nápoveda k poľu", &field.hint, MAX_TEXT, out);
+            if let Err(problem) = field.name.check(&field.example) {
+                out.push(format!("príklad neprejde vlastným pravidlom: {problem}"));
             }
         }
         // Všetko, čo sa v nich dá uviesť, je pevný zoznam.

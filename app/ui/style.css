@@ -259,8 +259,9 @@ main {
   min-height: 46px;
   padding: 6px 10px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 4px 12px;
   border-radius: 10px;
   cursor: default;
 }
@@ -269,7 +270,7 @@ main {
   background: var(--picked);
 }
 
-#settings input {
+#settings [type="checkbox"] {
   flex: none;
   width: 20px;
   height: 20px;
@@ -279,6 +280,51 @@ main {
 
 #settings input[aria-disabled] {
   opacity: 0.45;
+}
+
+/* Pole pod voľbou je zarovnané s jej názvom. */
+.entry {
+  flex: 0 0 100%;
+  padding: 0 0 4px 32px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.entry input {
+  flex: 1 1 170px;
+  min-width: 0;
+  max-width: 260px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1.5px solid var(--muted);
+  border-radius: 8px;
+  background: var(--page);
+  cursor: text;
+}
+
+.entry input::placeholder {
+  color: var(--muted);
+}
+
+.entry input[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+
+.today,
+.help {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.help {
+  flex-basis: 100%;
+}
+
+.help.wrong {
+  color: var(--bad);
+  font-weight: 600;
 }
 
 #settings .name {
@@ -306,6 +352,7 @@ main {
 }
 
 .state.unknown,
+.state.invalid,
 .state.failed,
 .state.skipped {
   color: var(--bad);

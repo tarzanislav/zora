@@ -22,7 +22,7 @@ use crate::view::{Kind, set_finding};
 mod support;
 
 pub use support::TestFolder;
-use support::{Computer, EDGE, EXTENSIONS, HELP, PLAY, catalog, start_helper};
+use support::{Computer, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, catalog, named, start_helper};
 
 const CONFIG: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/main.json");
@@ -147,9 +147,20 @@ impl Bench {
     }
 
     fn set(&self, session: Session<'_>, ids: &[&str]) -> Result<Summary, String> {
+        let choices: Vec<_> = ids.iter().map(|id| (*id, None)).collect();
+        self.set_texts(session, &choices)
+    }
+
+    fn set_texts(
+        &self,
+        session: Session<'_>,
+        choices: &[(&str, Option<&str>)],
+    ) -> Result<Summary, String> {
         self.progress.borrow_mut().clear();
-        let find = |id: &&str| self.catalog.iter().find(|s| s.id == *id).unwrap();
-        let settings: Vec<&Setting> = ids.iter().map(find).collect();
+        let find = |id: &str| self.catalog.iter().find(|s| s.id == id).unwrap();
+        let settings = choices.iter().map(|(id, text)| find(id).filled(*text));
+        let settings: Vec<Setting> = settings.collect::<Result<_, _>>().unwrap();
+        let settings: Vec<&Setting> = settings.iter().collect();
         set(session, &settings, &self.host(), &|message| {
             self.progress.borrow_mut().push(message);
         })
@@ -354,6 +365,82 @@ fn failed_part_is_told_and_the_rest_continues() {
     let text = bench.log(&summary);
     let expected = "s): <cesta v sieti>: odmietol <počítač>; všetko je ako predtým";
     assert!(text.contains(expected), "{text}");
+}
+
+/// Žiadny z názvov v zázname nesmie byť, ani inou veľkosťou písmen.
+#[track_caller]
+fn without_names(text: &str, names: &[&str]) {
+    for name in names {
+        let found = text.to_lowercase().contains(&name.to_lowercase());
+        assert!(!found, "v zázname je {name}:\n{text}");
+    }
+}
+
+#[test]
+fn names_are_changed_and_undone_without_reaching_the_log() {
+    let names = ["Dielna-7", "Povodna Sk", "ZOR-22", "PC-01"];
+    let [old_name, old_group, group, name] = names;
+    let mut bench = Bench::new("nazvy");
+    bench.computer = Computer::with_names(old_name, old_group);
+    let typed = [(GROUP, Some(group)), (NAME, Some(name))];
+    let summary = bench.set_texts(bench.session(), &typed).unwrap();
+    assert_eq!(summary.title, "Hotovo");
+    assert!(summary.restart);
+    // v okne vidno z čoho na čo
+    let change = &summary.rows[1].changes[0];
+    assert_eq!((&*change.from, &*change.to), (old_name, name));
+    assert!(summary.rows[1].notes[0].contains("ostatné počítače"));
+    let text = bench.log(&summary);
+    without_names(&text, &names);
+    for part in [
+        "    pracovná skupina: <pôvodný> → <nový>\r\n",
+        "    názov počítača: <pôvodný> → <nový>\r\n",
+        "Až po reštarte počítača sa prejaví: Pracovná skupina, Názov počítača.",
+    ] {
+        assert!(text.contains(part), "chýba „{part}“:\n{text}");
+    }
+    // na vrátenie však v počítači byť musia
+    let record = bench.shared.records();
+    let record = record.load(record.numbers().unwrap()[0]).unwrap();
+    assert_eq!(record.entries[1].changes[0].original, named(old_name));
+
+    let writes = bench.computer.write_count();
+    let summary = bench.set_texts(bench.session(), &typed).unwrap();
+    assert_eq!(summary.title, "Netrebalo zmeniť nič");
+    assert_eq!(bench.computer.write_count(), writes);
+    let text = bench.log(&summary);
+    without_names(&text, &names);
+    assert!(text.contains("beží ako <počítač>"), "{text}");
+
+    // skupinu medzitým zmenil niekto iný
+    bench.computer.put(Place::Workgroup, named("INA-9"));
+    let plan = bench.plan();
+    assert!(plan.rows[1].notes[0].contains("„INA-9“"));
+    let summary = bench.undo(bench.session());
+    let text = bench.log(&summary);
+    without_names(&text, &names);
+    without_names(&text, &["INA-9"]);
+    assert!(text.contains("    názov počítača: <nový> → <pôvodný>\r\n"));
+    assert!(text.contains("zmenil na „<skupina>“"), "{text}");
+    assert_eq!(
+        bench.computer.get(&Place::ComputerName),
+        Some(named(old_name))
+    );
+}
+
+#[test]
+fn name_in_an_error_is_hidden_too() {
+    let mut bench = Bench::new("nazvy-chyba");
+    bench.computer = Computer::with_names("Dielna-7", "POVODNA");
+    let mut session = bench.session();
+    session.helper = Box::new(|| Err("Dielna-7 a pc-01 odmietli zor-22 v POVODNA".to_owned()));
+    let typed = [(GROUP, Some("ZOR-22")), (NAME, Some("PC-01"))];
+    let summary = bench.set_texts(session, &typed).unwrap();
+    assert_eq!(summary.title, "Nepodarilo sa");
+    let text = bench.log(&summary);
+    without_names(&text, &["Dielna-7", "POVODNA", "ZOR-22", "PC-01"]);
+    let hidden = "<počítač> a <počítač> odmietli <skupina> v <skupina>";
+    assert!(text.contains(hidden), "{text}");
 }
 
 #[test]

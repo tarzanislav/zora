@@ -1,8 +1,9 @@
 //! Čitateľný záznam behu pre človeka. Zapisuje sa priebežne, takže ostane aj po páde programu.
 //!
-//! Nie je v ňom meno konta, meno počítača ani cesta v sieti: tie môžu prísť v texte chyby, preto
-//! každý premenlivý text prejde cez [`Hidden`].
+//! Nie je v ňom meno konta, názov počítača a pracovnej skupiny ani cesta v sieti: tie môžu prísť
+//! v texte chyby, preto každý premenlivý text prejde cez [`Hidden`].
 
+use std::cmp::Reverse;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -13,15 +14,26 @@ const FOLDER: &str = "logy";
 const ATTEMPTS: u32 = 100;
 
 /// Čo sa do záznamu nesmie dostať a čím sa to nahradí.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Hidden(Vec<(String, &'static str)>);
 
 impl Hidden {
     /// Dlhšie texty majú prednosť, cesta do profilu sa tak nahradí skôr než meno v nej.
     pub fn new(texts: impl IntoIterator<Item = (String, &'static str)>) -> Self {
-        let mut texts: Vec<_> = texts.into_iter().filter(|(t, _)| !t.is_empty()).collect();
-        texts.sort_by_key(|(text, _)| std::cmp::Reverse(text.len()));
-        Self(texts)
+        let mut hidden = Self::default();
+        for (text, instead) in texts {
+            hidden.add(text, instead);
+        }
+        hidden
+    }
+
+    /// Pridá ďalší text. Známy už druhýkrát nepridá, nahradil by aj svoju značku.
+    pub fn add(&mut self, text: String, instead: &'static str) {
+        let known = |(other, _): &(String, _)| other.to_lowercase() == text.to_lowercase();
+        if !text.is_empty() && !self.0.iter().any(known) {
+            self.0.push((text, instead));
+            self.0.sort_by_key(|(text, _)| Reverse(text.len()));
+        }
     }
 
     /// Text bez mien, bez ciest v sieti a na jednom riadku.

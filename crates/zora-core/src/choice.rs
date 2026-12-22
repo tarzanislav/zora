@@ -1,0 +1,94 @@
+//! Čo si človek vybral: označenie voľby a pri niektorých aj text, ktorý napísal.
+//!
+//! Výber prichádza z okna aj z druhej časti programu, preto sa mu neverí: voľbu treba nájsť
+//! v katalógu a text overiť. Overený text sa vloží do kópie voľby, takže ďalej sa s ňou pracuje ako
+//! s ktoroukoľvek inou.
+
+use serde::{Deserialize, Serialize};
+
+use crate::catalog::{Operation, Setting, TextOperation};
+use crate::names::clash;
+use crate::state::required;
+use crate::system::System;
+
+/// Jedna vybraná voľba.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    /// Označenie voľby v katalógu.
+    pub id: String,
+    /// Text od človeka. Mať ho musí práve tá voľba, ktorá si ho v katalógu pýta.
+    #[serde(deserialize_with = "required")]
+    pub text: Option<String>,
+}
+
+impl Setting {
+    /// Pole na text, ak si ho voľba pýta.
+    pub fn field(&self) -> Option<&TextOperation> {
+        self.operations
+            .iter()
+            .find_map(|operation| match operation {
+                Operation::Text(field) => Some(field),
+                _ => None,
+            })
+    }
+
+    /// Pole a overený text, ak je vyplnený.
+    pub fn text(&self) -> Option<(&TextOperation, &str)> {
+        let field = self.field()?;
+        Some((field, field.text.as_deref()?))
+    }
+
+    /// Voľba s vyplneným textom. Text, ktorý chýba, je navyše alebo nespĺňa pravidlá, je chyba.
+    pub fn filled(&self, text: Option<&str>) -> Result<Self, String> {
+        let mut setting = self.clone();
+        let mut fields = setting.operations.iter_mut();
+        let field = fields.find_map(|operation| match operation {
+            Operation::Text(field) => Some(field),
+            _ => None,
+        });
+        match (field, text) {
+            (None, None) => {}
+            (Some(field), Some(text)) => {
+                field.name.check(text)?;
+                field.text = Some(text.to_owned());
+            }
+            (Some(_), None) => return Err("Najprv napíš názov.".to_owned()),
+            (None, Some(_)) => return Err("K tejto voľbe text nepatrí.".to_owned()),
+        }
+        Ok(setting)
+    }
+
+    /// Výber, z ktorého voľba vznikla.
+    pub fn choice(&self) -> Choice {
+        Choice {
+            id: self.id.clone(),
+            text: self.text().map(|(_, text)| text.to_owned()),
+        }
+    }
+}
+
+/// Nájde vybrané voľby a vyplní ich. Stačí jedna chyba a nevráti sa žiadna: neznáma alebo
+/// opakovaná voľba, zlý text, skupina s názvom počítača.
+pub fn choose(
+    system: &dyn System,
+    catalog: &[Setting],
+    choices: &[Choice],
+) -> Result<Vec<Setting>, String> {
+    let mut chosen: Vec<Setting> = Vec::new();
+    for Choice { id, text } in choices {
+        let setting = catalog.iter().find(|setting| setting.id == *id);
+        let setting = setting.ok_or_else(|| format!("Voľba {id} v katalógu nie je"))?;
+        if chosen.iter().any(|other| other.id == *id) {
+            return Err(format!("Voľba {id} je uvedená dvakrát"));
+        }
+        let filled = setting.filled(text.as_deref());
+        chosen.push(filled.map_err(|problem| format!("{}: {problem}", setting.name))?);
+    }
+    for setting in &chosen {
+        if let Some(problem) = clash(system, setting, &chosen) {
+            return Err(format!("{}: {problem}", setting.name));
+        }
+    }
+    Ok(chosen)
+}

@@ -1,5 +1,6 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
-//! efekty, Prieskumník, zistenie verzie, práva a spojenie s druhou časťou programu.
+//! efekty, Prieskumník, názov počítača a pracovná skupina, zistenie verzie, práva a spojenie
+//! s druhou časťou programu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA iba samu seba; Prieskumníka vie
 //! požiadať, aby ukázal súbor, ten sa však pritom neotvorí.
@@ -16,6 +17,7 @@ mod desktop;
 mod error;
 pub mod files;
 pub mod names;
+mod network;
 pub mod pipe;
 mod power;
 pub mod process;
@@ -29,6 +31,7 @@ mod tests;
 mod time_zone;
 mod version;
 
+use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 
@@ -53,12 +56,18 @@ impl System for ThisComputer {
             Place::TimeZone => State::TimeZone(time_zone::read()?),
             Place::SystemParameter(effect) => State::Switch(desktop::read_effect(*effect)?),
             Place::Explorer(option) => State::Switch(desktop::read_explorer(*option)),
+            Place::Workgroup => return network::read_workgroup(),
+            Place::ComputerName => return network::read_computer(),
         };
         Ok(Reading::Found(state))
     }
 
     fn time_zone_name(&self, id: &str) -> Option<String> {
         time_zone::display_name(id)
+    }
+
+    fn active_name(&self) -> Option<Name> {
+        network::active_name().ok()
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
@@ -78,6 +87,8 @@ impl System for ThisComputer {
                 desktop::write_explorer(*option, *enabled);
                 Ok(())
             }
+            (Place::Workgroup, State::Name(name)) => network::write_workgroup(name),
+            (Place::ComputerName, State::Name(name)) => network::write_computer(name),
             _ => Err(SystemError::UnexpectedType),
         }
     }

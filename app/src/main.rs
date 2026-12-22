@@ -19,7 +19,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::ipc::Channel;
 use tauri::{Manager, State, WebviewWindow, WindowEvent};
-use zora_core::catalog::{Catalog, embedded};
+use zora_core::catalog::{Catalog, Setting, embedded};
+use zora_core::choice::{Choice, choose};
 
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
@@ -83,36 +84,36 @@ fn overview(overview: State<'_, Overview>) -> Overview {
 
 // Ostatné príkazy bežia mimo vlákna okna, takže okno pri nich nezamrzne.
 
-/// Zistí skutočný stav volieb.
+/// Zistí skutočný stav volieb a posúdi texty, ktoré človek napísal.
 #[tauri::command(async)]
 fn inspect(
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
-    ids: Vec<String>,
+    choices: Vec<Choice>,
 ) -> Result<Vec<Finding>, String> {
     let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
-        view::inspect(&catalog, host.words.system, &ids)
+        view::inspect(&catalog, host.words.system, &choices)
     };
     program.with(&catalog, 0, look)?
 }
 
-/// Nastaví voľby s týmito označeniami. Stránka sa predtým opýta človeka.
+/// Nastaví vybrané voľby. Stránka sa predtým opýta človeka.
 #[tauri::command(async)]
 fn apply(
     window: WebviewWindow,
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
     work: State<'_, Work>,
-    ids: Vec<String>,
+    choices: Vec<Choice>,
     progress: Channel<Progress>,
 ) -> Result<Summary, String> {
-    let settings = view::chosen(&catalog, &ids).filter(|settings| !settings.is_empty());
-    let settings = settings.ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
     let _busy = work.begin(&progress)?;
     let send = |message| {
         let _ = progress.send(message);
     };
     let done = program.with(&catalog, owner(&window), |session, host| {
+        let settings = choose(host.words.system, &catalog.settings, &choices)?;
+        let settings: Vec<&Setting> = settings.iter().collect();
         run::set(session, &settings, host, &send)
     });
     work.finish(done?)

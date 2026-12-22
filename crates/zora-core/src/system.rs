@@ -3,6 +3,7 @@
 use std::fmt;
 
 use crate::catalog::Edition;
+use crate::names::Name;
 use crate::state::{Place, State};
 
 /// Windows na tomto počítači.
@@ -56,6 +57,11 @@ pub trait System {
 
     /// Názov časového pásma pre človeka, ak ho Windows pozná.
     fn time_zone_name(&self, _id: &str) -> Option<String> {
+        None
+    }
+
+    /// Názov, pod ktorým počítač práve beží. Od nastaveného sa líši, kým sa po zmene nereštartuje.
+    fn active_name(&self) -> Option<Name> {
         None
     }
 

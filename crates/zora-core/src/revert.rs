@@ -134,8 +134,7 @@ fn permitted_place(
     let same_parts = step.original.clone().limited_to(&step.applied) == step.original
         && step.applied.clone().limited_to(&step.original) == step.applied;
     if operation.goal(&step.original).is_none()
-        || operation.goal(&step.applied).is_none()
-        || step.applied == State::Registry(None)
+        || !operation.may_have_set(&step.applied)
         || !same_parts
     {
         return Err("hodnota v zázname nie je prípustná");
