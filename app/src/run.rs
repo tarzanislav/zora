@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use zora_core::catalog::{Restart, Scope, Setting};
 use zora_core::describe::{Words, takes_effect};
-use zora_core::names::{Name, Named, current};
+use zora_core::names::{Name, Named, current, is_active};
 use zora_core::state::{Place, State};
 use zora_core::system::System;
 use zora_helper::Session;
@@ -411,7 +411,7 @@ impl<'a> Run<'a> {
     }
 
     fn finish(mut self, problems: Vec<String>, beside: Option<&Path>) -> Summary {
-        let mut summary = summarize(self.rows, self.undo, self.words.catalog);
+        let mut summary = summarize(self.rows, self.undo, self.words);
         let own = summary.lines.len();
         for problem in problems {
             summary.title = match summary.title {
@@ -455,7 +455,7 @@ const NOTHING_SET: &str = "Netrebalo zmeniť nič";
 const NOTHING_UNDONE: &str = "Nevrátilo sa nič";
 
 /// Zoradí výsledky tak, aby to, čo si žiada pozornosť, bolo prvé, a povie ich spolu slovami.
-fn summarize(mut rows: Vec<Finding>, undo: bool, catalog: &[Setting]) -> Summary {
+fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
     let amount = |kind| rows.iter().filter(|row| row.kind == kind).count();
     let changed = amount(Kind::Changed);
     let missed = amount(Kind::Failed) + amount(Kind::Skipped) + amount(Kind::Unknown);
@@ -490,10 +490,11 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, catalog: &[Setting]) -> Summary
     let mut later: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut restart = false;
     for row in rows.iter().filter(|row| row.kind == Kind::Changed) {
-        let Some(setting) = catalog.iter().find(|setting| setting.id == row.id) else {
+        let Some(setting) = words.catalog.iter().find(|setting| setting.id == row.id) else {
             continue;
         };
-        if let Some(when) = takes_effect(setting.restart) {
+        let waits = !is_active(words.system, setting);
+        if let Some(when) = takes_effect(setting.restart).filter(|_| waits) {
             later.entry(when).or_default().push(&setting.name);
             restart |= setting.restart == Restart::Computer;
         }

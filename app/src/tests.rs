@@ -428,6 +428,29 @@ fn names_are_changed_and_undone_without_reaching_the_log() {
     );
 }
 
+/// Vrátený názov počítača platí stále, reštart kvôli nemu netreba.
+#[test]
+fn name_returned_before_a_restart_needs_no_restart() {
+    let mut bench = Bench::new("nazvy-restart");
+    bench.computer = Computer::with_names("Dielna-7", "POVODNA");
+    let typed = [(NAME, Some("PC-01"))];
+    assert!(bench.set_texts(bench.session(), &typed).unwrap().restart);
+    let summary = bench.undo(bench.session());
+    assert_eq!((summary.title, summary.restart), ("Hotovo", false));
+    assert_eq!(summary.lines, ["Počet volieb – vrátené: 1."]);
+
+    // Iná vrátená voľba si reštart žiada ďalej, a keď sa medzitým reštartovalo, tak aj názov.
+    let typed = [(NAME, Some("PC-01")), ("pocitac.pomoc-na-dialku", None)];
+    bench.set_texts(bench.session(), &typed).unwrap();
+    let summary = bench.undo(bench.session());
+    let line = "Až po reštarte počítača sa prejaví: Vypnúť Pomoc na diaľku.";
+    assert!(summary.restart && summary.lines.iter().any(|l| l == line));
+    bench.set_texts(bench.session(), &typed[..1]).unwrap();
+    bench.computer = Computer::with_names("PC-01", "POVODNA");
+    let summary = bench.undo(bench.session());
+    assert!(summary.restart && summary.lines[1].ends_with(": Názov počítača."));
+}
+
 #[test]
 fn name_in_an_error_is_hidden_too() {
     let mut bench = Bench::new("nazvy-chyba");

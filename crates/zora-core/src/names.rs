@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::Setting;
+use crate::catalog::{Setting, TextOperation};
 use crate::state::{Place, State};
 use crate::system::{Reading, System};
 
@@ -146,6 +146,15 @@ pub fn before_restart(system: &dyn System, setting: &Setting) -> Option<Name> {
         .filter(|field| field.name == Named::Computer)?;
     let (active, set) = (system.active_name()?, current(system, Named::Computer)?);
     (active != set).then_some(active)
+}
+
+/// Či voľba mení názov počítača a nastavený je ten, pod ktorým počítač práve beží. Reštart potom
+/// netreba, napríklad keď človek nový názov vrátil skôr, než začal platiť.
+pub fn is_active(system: &dyn System, setting: &Setting) -> bool {
+    let computer = |field: &&TextOperation| field.name == Named::Computer;
+    setting.field().filter(computer).is_some()
+        && system.active_name().is_some()
+        && before_restart(system, setting).is_none()
 }
 
 /// Skupina a počítač sa nesmú volať rovnako. Porovná nový názov vo voľbe s ostatnými novými aj
