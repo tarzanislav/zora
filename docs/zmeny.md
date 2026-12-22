@@ -47,3 +47,6 @@
 - Katalóg odmietne politiku konta, bežné konto ju nezapíše. Miniaplikácie ZORA nevypína, Windows ich nastavenie chráni pred zmenou.
 - Skúšky porovnávajú všetky hodnoty registra a služby priamo z katalógu a prepínače v okne Nastavenia.
 - Keď sa názov počítača vráti ešte pred reštartom, súhrn už kvôli nemu reštart nežiada.
+- Okno má tri vzhľady, každý na deň aj na noc: Obzor, Svetlá v oknách a Dlaždice. Prepnutie je okamžité a výber, rozpísaný text ani obrazovka sa ním nestratia. Zatiaľ si ho ZORA nepamätá, vždy začne Obzorom.
+- Priebeh práce má v každom vzhľade vlastnú podobu: vychádza slnko, rozsvecujú sa okná domu alebo sa zapĺňajú dlaždice. V Dlaždiciach vidno všetky skupiny naraz.
+- Medzi voľbami sa dá chodiť aj šípkami vľavo a vpravo. Vo vysokom kontraste Windows vidno, koľko práce je hotovej.

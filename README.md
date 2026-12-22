@@ -18,6 +18,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 - Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu a k trom z nich overený názov. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
 - Voľby na jednom mieste: názvy, časové pásmo, napájanie, nepotrebné služby, súkromie a reklamy, Štart a panel úloh, plocha a Prieskumník, zvuky a klávesnica, Edge. Čo Microsoft sľubuje iba pre niektoré edície, to má napísané v popise alebo sa na ostatných ukáže ako „Netýka sa“.
 - Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
+- Okno má tri vzhľady – Obzor, Svetlá v oknách a Dlaždice – na deň aj na noc. Celé sa dá ovládať klávesnicou.
 
 ## Súkromie
 
@@ -54,7 +55,7 @@ cargo xtask all           súkromie a katalóg
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč a záznamy |
 | `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
-| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript) |
+| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css` a jeden súbor CSS pre každý vzhľad |
 | `xtask/` | vlastné kontroly |
 
 Bezpečnostnú chybu nahlás podľa [SECURITY.md](SECURITY.md). Zmeny sú v [docs/zmeny.md](docs/zmeny.md).
