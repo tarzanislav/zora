@@ -35,6 +35,7 @@ use crate::records::ComputerRecords;
 use crate::registry::Key;
 
 mod connection;
+mod drive;
 
 const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";
 
@@ -120,8 +121,10 @@ fn time_zone_has_a_name_for_people() {
 fn whole_catalog_can_be_read() {
     for setting in embedded().unwrap().settings {
         for operation in &setting.operations {
-            let place = operation.place().unwrap();
-            assert!(ThisComputer.read(&place).is_ok(), "{place:?}");
+            // Písmeno sieťového disku a server určí až človek.
+            if let Some(place) = operation.place() {
+                assert!(ThisComputer.read(&place).is_ok(), "{place:?}");
+            }
         }
     }
 }
@@ -646,6 +649,8 @@ fn windows_refuses_a_bad_name_without_a_change() {
 fn whole_catalog_is_set_and_reverted_exactly() {
     let _one = permitted();
     let mut catalog = embedded().unwrap().settings;
+    // Sieťový disk potrebuje server, má vlastnú skúšku.
+    catalog.retain(|setting| setting.drive_example().is_none());
     for setting in &mut catalog {
         let example = setting.field().map(|field| field.example.clone());
         *setting = setting.filled(example.as_deref()).unwrap();

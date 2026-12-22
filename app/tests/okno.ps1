@@ -86,8 +86,8 @@ try {
     $chyba = $katalog.name | Where-Object { -not $najdene.Contains($_) }
     Over (-not $chyba -and $najdene.Count -eq $katalog.Count) "v okne chýba: $($chyba -join ', '); vidno: $prehlad"
     # Voľby, do ktorých treba niečo napísať, sú prázdne a nezaškrtnuté.
-    $sTextom = $katalog | Where-Object { $_.operations[0].text } | ForEach-Object name
-    Over (@($sTextom).Count -eq 3) "volieb s textom je $(@($sTextom).Count)"
+    $sTextom = $katalog | Where-Object { @($_.operations[0].PSObject.Properties.Name)[0] -in 'text', 'network-login' } | ForEach-Object name
+    Over (@($sTextom).Count -eq 4) "volieb s textom je $(@($sTextom).Count)"
     $nezaskrtnute = $katalog | Where-Object { -not $_.recommended } | ForEach-Object name
     $vybrane = @($katalog | Where-Object recommended).Count
     $zle = $najdene.Keys | Where-Object {

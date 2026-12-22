@@ -205,3 +205,10 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/nastavenie.ps1 -Zora target/release/Zora.exe
+      # Prvý raz sa pracuje s heslom: celá cesta od okna po ďalšie prihlásenie a hľadanie hesla vo
+      # všetkom, čo po ZORE ostalo.
+      - name: Sieťový adresár ako disk
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/disk.ps1 -Zora target/release/Zora.exe -Cli target/debug/zora-cli.exe
