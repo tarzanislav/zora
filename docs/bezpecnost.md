@@ -46,6 +46,15 @@ Názov počítača a pracovnej skupiny sú jediné texty, ktoré prejdú z okna 
 - **Pri vracaní** musí názov, ktorý ZORA nastavila, spĺňať tie isté pravidlá. Pôvodný ich spĺňať nemusí, Windows pustí napríklad skupinu s medzerou. Prijme sa preto všetko okrem toho, čo zakazuje sám Windows: riadiace a zakázané znaky, medzera na kraji a priveľká dĺžka. Názov, ktorý by tým neprešiel, ZORA ani nezmení.
 - **V doméne a v organizácii** (Microsoft Entra) názvy určuje správca, ZORA ich tam nečíta ani nemení. Zisťuje to bez práv správcu cez `NetGetJoinInformation` a `NetGetAadJoinInformation`. Pracovné konto pridané na vlastnom počítači neprekáža. Správu počítača bez takého zaradenia ZORA nezisťuje.
 
+## Zvuky konta
+
+Voľba „Bez zvukov Windows“ je jediná, pri ktorej názvy kľúčov registra neurčuje katalóg: programy a udalosti má každé konto iné. Pravidlá sú v `crates/zora-core/src/sounds.rs` a platia pre prečítaný stav aj pre záznam na vrátenie.
+
+- **Zapisuje sa iba do `HKCU\AppEvents\Schemes`** prihláseného konta: vybraná schéma a `Apps\<program>\<udalosť>\.Current`. Kľúč musí existovať, ZORA tu žiadny nevytvorí.
+- **Názov programu a udalosti** nesmie byť prázdny, dlhší než 255 znakov ani obsahovať opačnú lomku alebo riadiaci znak, takže nemôže ukázať na iný kľúč. Programov aj udalostí v jednom programe je najviac 1024.
+- **Zvuk** je iba text do 1024 bajtov. ZORA ho vráti do registra, súbor neotvára ani nehľadá. Prehrá ho až Windows, rovnako ako ktorýkoľvek zvuk, ktorý si konto nastaví samo.
+- **Skrytá časť** zvuky ani ikony konta nemení, ani keď ich dostane v zázname alebo v žiadosti.
+
 ## Čo smie stránka okna
 
 Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto šesť príkazov, iné povolenie nemá:
@@ -71,7 +80,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať. Nič iné tam ZORA nedáva.
 
-V záznamoch na vrátenie je pôvodný aj nový názov počítača a pracovnej skupiny, inak by sa vrátiť nedali. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
+V záznamoch na vrátenie je pôvodný aj nový názov počítača a pracovnej skupiny, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom; v `logy` je iba druh schémy. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
 
 Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta, počítača a pracovnej skupiny, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Pri zmene názvu je v ňom iba „názov počítača: <pôvodný> → <nový>“. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
 
@@ -86,6 +95,6 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 ## Ako sa to skúša
 
-- Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka.
+- Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov a zvuky v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka.
 - V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
-- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`.
+- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`).

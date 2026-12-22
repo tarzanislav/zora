@@ -36,3 +36,7 @@
 - Skrytá časť prijme názov iba pri týchto dvoch voľbách a overí ho znova sama. Reč medzi časťami má verziu 2.
 - V zázname pre človeka nie je názov počítača ani pracovnej skupiny, pôvodný ani nový.
 - `zora-cli` pozná text za rovnítkom, napríklad `nastav pocitac.skupina=SKUPINA`.
+- Nové voľby: ikony na ploche, bez zvukov Windows a bez zvuku pri spustení. Microsoft tieto zápisy neopisuje, preto sú označené; odčítané sú z vlastných okien Windows 11.
+- Pri zvukoch sa mení schéma aj to, čo hrajú jednotlivé udalosti, v zozname zmien je to však jeden riadok. Vlastné, upravené aj neuložené zvuky sa vrátia presne. Budíky, zvonenie hovorov a prihlásenie ostávajú, rovnako ako pri výbere schémy v okne Windows.
+- Zmena ikon sa ukáže hneď, Prieskumník sa nereštartuje. Po vrátení neostanú v registri konta ani prázdne kľúče.
+- Keď sa názov počítača vráti ešte pred reštartom, súhrn už kvôli nemu reštart nežiada.
