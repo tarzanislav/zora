@@ -123,6 +123,9 @@ fn unsuitable(windows: &Windows, setting: &Setting) -> Option<NotApplicable> {
 /// napoly nastavená voľba je horšia než nenastavená.
 fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -> Status {
     let mut changes = Vec::new();
+    if setting.is_blank() && setting.drive_example().is_some() {
+        return Status::AlreadySet;
+    }
     for operation in &setting.operations {
         let Some(place) = operation.place() else {
             return Status::Unknown("ZORA tento úkon ešte nevie vykonať".to_owned());

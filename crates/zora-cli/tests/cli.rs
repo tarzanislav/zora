@@ -9,7 +9,9 @@ use std::thread;
 use std::time::Duration;
 
 use zora_core::catalog::{Edition, embedded};
+use zora_core::drive::{Drive, Letter};
 use zora_core::names::Name;
+use zora_core::secret::Secret;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 use zora_helper::{Folder, Link, Session, serve};
@@ -49,6 +51,15 @@ impl System for Registry {
     fn read(&self, place: &Place) -> Result<Reading, SystemError> {
         let content = self.0.lock().unwrap();
         let found = content.values.iter().find(|(p, _)| p == place);
+        match place {
+            Place::NetworkLogin(_) if found.is_none() => {
+                return Ok(Reading::Found(State::NetworkLogin(None)));
+            }
+            Place::NetworkDrive(_) if found.is_none() => {
+                return Ok(Reading::Found(State::NetworkDrive(None)));
+            }
+            _ => {}
+        }
         if found.is_none() && !matches!(place, Place::Registry { .. }) {
             return Ok(Reading::Absent("nie je to tu".to_owned()));
         }
@@ -120,17 +131,48 @@ fn start_helper(system: &Registry, folder: &Path) -> Box<dyn Link> {
 }
 
 fn run(system: &Registry, folder: &Path, args: &[&str]) -> Result<(bool, String), String> {
+    run_with(system, folder, args, None)
+}
+
+thread_local! {
+    /// Čo dostal počítač na pripojenie disku: údaje a dĺžku hesla.
+    static CONNECTED: std::cell::RefCell<Option<(Registry, Drive, usize)>> = Default::default();
+}
+
+/// `typed` je heslo, ktoré človek napíše, keď sa ho program opýta.
+fn run_with(
+    system: &Registry,
+    folder: &Path,
+    args: &[&str],
+    typed: Option<&str>,
+) -> Result<(bool, String), String> {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     let catalog = embedded().unwrap().settings;
     let mut session = Session {
         catalog: &catalog,
         system: Box::new(system.clone()),
-        account: Err("záznamy konta táto skúška nemá".to_owned()),
+        account: typed
+            .map(|_| Folder::new(folder.join("konto")))
+            .ok_or("záznamy konta táto skúška nemá".to_owned()),
         computer: Box::new(Folder::new(folder.to_owned())),
         helper: Box::new(|| Ok(start_helper(system, folder))),
     };
     let mut out = Vec::new();
-    let ok = zora_cli::run(&args, &mut session, &mut out)?;
+    CONNECTED.with(|seen| {
+        *seen.borrow_mut() = Some((system.clone(), example(), 0));
+    });
+    let mut network = zora_cli::Network {
+        ask: &mut || Ok(Secret::new(typed.ok_or("na heslo sa nemal opýtať")?)?),
+        connect: |drive, secret| {
+            CONNECTED.with(|seen| {
+                let mut seen = seen.borrow_mut();
+                let (system, seen, length) = seen.as_mut().unwrap();
+                (*seen, *length) = (drive, secret.units().len() - 1);
+                Box::new(system.clone())
+            })
+        },
+    };
+    let ok = zora_cli::run(&args, &mut session, &mut network, &mut out)?;
     Ok((ok, String::from_utf8(out).unwrap()))
 }
 
@@ -226,6 +268,62 @@ fn text_follows_the_setting_after_an_equals_sign() {
     let (_, text) = run(&system, &folder, &["vrat", "--naozaj"]).unwrap();
     assert!(text.contains("SKUPINA → WORKGROUP"), "{text}");
     assert!(text.contains("PC-01 → STARY"), "{text}");
+    fs::remove_dir_all(folder).unwrap();
+}
+
+fn example() -> Drive {
+    Drive {
+        letter: Letter::try_from('Z').unwrap(),
+        path: r"\\server\adresar".to_owned().try_into().unwrap(),
+        user: Some("meno".to_owned().try_into().unwrap()),
+        password: zora_core::drive::Password::Typed,
+    }
+}
+
+#[test]
+fn password_is_asked_for_and_never_an_argument() {
+    let folder = folder("disk");
+    fs::create_dir(folder.join("konto")).unwrap();
+    let system = Registry::default();
+    let share = |letter: &str| format!(r"konto.sietovy-disk={letter}\\server\adresar");
+    let (drive, user) = (share("Z:"), "--meno=meno");
+    let drive = drive.as_str();
+    let connected = || CONNECTED.with(|seen| seen.borrow_mut().take().unwrap());
+
+    // Ukázať sa dá bez hesla.
+    for command in ["ukaz", "nastav"] {
+        let (_, text) = run(&system, &folder, &[command, drive, user]).unwrap();
+        assert!(
+            text.contains(r"disk Z: nepripojený → \\server\adresar"),
+            "{text}"
+        );
+    }
+    for wrong in [
+        &["nastav", "konto.sietovy-disk", "--naozaj"][..],
+        &["nastav", r"konto.sietovy-disk=\\server\adresar", "--naozaj"],
+        &["nastav", &share("C:"), "--naozaj"],
+        &["nastav", drive, user, "--heslo=x", "--naozaj"],
+    ] {
+        assert!(
+            run_with(&system, &folder, wrong, Some("x")).is_err(),
+            "{wrong:?}"
+        );
+    }
+    assert_eq!(system.writes(), 0);
+
+    let args = ["nastav", drive, user, "--naozaj"];
+    let (ok, text) = run_with(&system, &folder, &args, Some("tajne-77")).unwrap();
+    assert!(ok && !text.contains("tajne-77"), "{text}");
+    let (_, seen, length) = connected();
+    assert_eq!((seen, length), (example(), 8));
+    assert_eq!(system.writes(), 2);
+    let (ok, _) = run_with(&system, &folder, &["vrat", "--naozaj"], Some("")).unwrap();
+    assert!(ok);
+
+    // Prázdne heslo je výslovná voľba, bez mena sa naň ani nepýta.
+    run_with(&system, &folder, &args, Some("")).unwrap();
+    let (_, seen, length) = connected();
+    assert!(seen.note().unwrap().contains("Bez hesla") && length == 0);
     fs::remove_dir_all(folder).unwrap();
 }
 

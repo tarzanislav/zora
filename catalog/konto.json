@@ -3,6 +3,29 @@
   "groups": [],
   "settings": [
     {
+      "id": "konto.sietovy-disk",
+      "group": "siet",
+      "recommended": false,
+      "name": "Sieťový adresár ako disk",
+      "description": "Pripojí adresár z iného počítača alebo servera v sieti ako disk s písmenom. Meno a heslo si zapamätá Windows v Správcovi poverení a po každom prihlásení disk pripojí sám, bez pýtania. ZORA heslo neukladá.",
+      "side_effect": "Kto používa toto konto Windows, dostane sa k adresáru aj bez hesla. Čo na počítači už je, sa neprepíše: iný disk pod tým písmenom ani údaje, ktoré už Windows k serveru má. Po vrátení si môžu iné disky z toho istého servera vypýtať heslo.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/winnetwk/nf-winnetwk-wnetaddconnection2w",
+        "https://learn.microsoft.com/en-us/windows/win32/api/wincred/nf-wincred-credwritew"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "network-login": {} },
+        { "network-drive": { "example": "\\\\server\\adresar" } }
+      ]
+    },
+    {
       "id": "konto.pripony-suborov",
       "group": "plocha",
       "recommended": true,

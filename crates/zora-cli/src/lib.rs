@@ -7,9 +7,11 @@ use std::io::{self, Write};
 use zora_core::catalog::Setting;
 use zora_core::choice::{Choice, choose};
 use zora_core::describe::{Words, takes_effect};
+use zora_core::drive::{Drive, Form, Password, fill};
 use zora_core::names::before_restart;
 use zora_core::plan::{Status, current, plan};
 use zora_core::record::Change;
+use zora_core::secret::Secret;
 use zora_core::state::State;
 use zora_core::system::System;
 use zora_helper::Session;
@@ -23,22 +25,36 @@ Použitie: zora-cli <príkaz>
   vrat [--naozaj]             vráti zmeny posledného behu
 
 Voľba, ktorá potrebuje text, sa píše spolu s ním, napríklad pocitac.skupina=SKUPINA.
+Sieťový disk: konto.sietovy-disk=<písmeno>:<cesta> --meno=<konto>, cesta je napríklad \\\\server\\adresar.
+Heslo sa tu nepíše, program si ho vypýta.
 Bez --naozaj sa iba ukáže, čo by sa stalo.";
 
 const REALLY: &str = "--naozaj";
 const ONLY_SHOWN: &str = "Nič sa nezmenilo. Ak to chceš naozaj vykonať, pridaj --naozaj.";
 
+const USER: &str = "--meno=";
+
+/// Čím sa pripojí sieťový disk.
+pub struct Network<'a> {
+    /// Vypýta heslo od človeka. Z príkazového riadka by ho videli aj iné programy.
+    pub ask: &'a mut dyn FnMut() -> Result<Secret, String>,
+    /// Počítač, ktorý disk pripojí týmto heslom.
+    pub connect: fn(Drive, Secret) -> Box<dyn System>,
+}
+
 /// Vykoná príkaz a vráti, či sa všetko podarilo.
 pub fn run(
     args: &[String],
     session: &mut Session<'_>,
+    network: &mut Network<'_>,
     out: &mut dyn Write,
 ) -> Result<bool, String> {
     let really = args.iter().any(|arg| arg == REALLY);
+    let user = args.iter().find_map(|arg| arg.strip_prefix(USER));
     let args: Vec<&str> = args
         .iter()
         .map(String::as_str)
-        .filter(|arg| *arg != REALLY)
+        .filter(|arg| *arg != REALLY && !arg.starts_with(USER))
         .collect();
     if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-')) {
         return Err(format!("Neznámy prepínač {unknown}\n\n{HELP}"));
@@ -47,12 +63,13 @@ pub fn run(
     let done = match args[..] {
         [] | ["ukaz"] if !really => show(&words(session), catalog, out),
         ["ukaz", ref ids @ ..] if !really => {
-            let settings = select(session, ids, true)?;
+            let settings = select(session, ids, user, true)?.0;
             show(&words(session), &settings, out)
         }
         ["nastav", ref ids @ ..] if !ids.is_empty() => {
-            let settings = select(session, ids, false)?;
+            let (mut settings, form) = select(session, ids, user, false)?;
             if really {
+                sign_in(session, network, &mut settings, form)?;
                 set(session, &settings.iter().collect::<Vec<_>>(), out)
             } else {
                 show(&words(session), &settings, out)
@@ -67,23 +84,75 @@ pub fn run(
 }
 
 /// Nájde voľby podľa označení, prípadne aj s textom za rovnítkom. Pri chybe sa nevykoná nič.
-/// `look` dovolí text vynechať: ukázať sa dá aj dnešný stav.
-fn select(session: &Session<'_>, args: &[&str], look: bool) -> Result<Vec<Setting>, String> {
+/// `look` dovolí text vynechať: ukázať sa dá aj dnešný stav. Vráti aj údaje pre sieťový disk; voľba
+/// je nimi vyplnená, akoby heslo už bolo zadané.
+fn select(
+    session: &Session<'_>,
+    args: &[&str],
+    user: Option<&str>,
+    look: bool,
+) -> Result<(Vec<Setting>, Option<Form>), String> {
     let find = |arg: &&str| session.catalog.iter().find(|s| s.id == *arg).cloned();
     if let (true, Some(settings)) = (look, args.iter().map(find).collect()) {
-        return Ok(settings);
+        return Ok((settings, None));
     }
+    let is_drive = |id: &str| {
+        let mut catalog = session.catalog.iter();
+        catalog.any(|setting| setting.id == id && setting.drive_example().is_some())
+    };
+    let mut form = None;
     let choices = args.iter().map(|arg| {
         let (id, text) = arg
             .split_once('=')
             .map_or((*arg, None), |(id, text)| (id, Some(text)));
+        let text = text.filter(|text| {
+            let drive = is_drive(id);
+            if let (true, Some((letter, path))) = (drive, text.split_once(':')) {
+                form = Some(Form {
+                    letter: letter.to_owned(),
+                    path: path.to_owned(),
+                    user: user.unwrap_or_default().to_owned(),
+                    password: user.map_or(Password::Missing, |_| Password::Typed),
+                });
+            }
+            !drive
+        });
         Choice {
             id: id.to_owned(),
             text: text.map(ToOwned::to_owned),
         }
     });
     let choices: Vec<Choice> = choices.collect();
-    choose(&*session.system, session.catalog, &choices)
+    let mut settings = choose(&*session.system, session.catalog, &choices)?;
+    for setting in settings.iter_mut().filter(|s| s.drive_example().is_some()) {
+        let form = form.as_ref().ok_or("Napíš písmeno a cestu.")?;
+        let drive = form.check(&*session.system);
+        *setting = setting.with_drive(&drive.map_err(|problem| problem.text)?);
+    }
+    Ok((settings, form))
+}
+
+/// Vypýta heslo, ak treba, a pripraví pripojenie sieťového disku.
+fn sign_in(
+    session: &mut Session<'_>,
+    network: &mut Network<'_>,
+    settings: &mut [Setting],
+    form: Option<Form>,
+) -> Result<(), String> {
+    let Some(mut form) = form else {
+        return Ok(());
+    };
+    let secret = match form.password {
+        Password::Typed => (network.ask)()?,
+        _ => Secret::new("")?,
+    };
+    if form.password == Password::Typed && secret.is_empty() {
+        form.password = Password::Empty;
+    }
+    if let Some(drive) = fill(&*session.system, settings, Some(&form), &secret)? {
+        session.system = (network.connect)(drive, secret);
+    }
+    Ok(())
 }
 
 fn words<'a>(session: &'a Session<'_>) -> Words<'a> {
@@ -108,8 +177,8 @@ fn show<'a>(
                     write_change(words, change, &change.original, &change.applied, out)?;
                 }
             }
-            Status::AlreadySet if item.setting.field().is_some_and(|f| f.text.is_none()) => {
-                writeln!(out, "  nemení sa, názov nie je zadaný")?;
+            Status::AlreadySet if item.setting.is_blank() => {
+                writeln!(out, "  nemení sa, nie je vyplnená")?;
                 for (place, state) in current(words.system, item.setting) {
                     for (name, value) in words.values(&place, &state) {
                         writeln!(out, "    {name}: {value}")?;
@@ -122,6 +191,9 @@ fn show<'a>(
                 ok = false;
                 writeln!(out, "  stav sa nedá zistiť: {reason}")?;
             }
+        }
+        if let Some(note) = item.setting.drive().and_then(Drive::note) {
+            writeln!(out, "  pozor: {note}")?;
         }
         write_waiting(words.system, item.setting, out)?;
         write_left_out(&item.left_out, out)?;

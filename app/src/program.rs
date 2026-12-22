@@ -1,6 +1,8 @@
 //! Spojenie okna s počítačom. Mimo Windows sa okno dá preložiť, ale nič nevie zistiť ani zmeniť.
 
-use zora_core::catalog::Catalog;
+use zora_core::catalog::{Catalog, Setting};
+use zora_core::drive::{Form, fill};
+use zora_core::secret::Secret;
 use zora_helper::Session;
 use zora_helper::access::FolderAccess;
 
@@ -49,6 +51,24 @@ impl Program {
         };
         Ok(work(self.0.session(&catalog.settings, owner), &host))
     }
+}
+
+/// Vyplní do volieb sieťový disk. Heslo dostane iba časť, ktorá ho odovzdá Windows; keď sa disk
+/// nepripája, hneď sa zahodí.
+pub fn with_drive(
+    session: &mut Session<'_>,
+    settings: &mut [Setting],
+    form: Option<&Form>,
+    secret: Secret,
+) -> Result<(), String> {
+    let drive = fill(&*session.system, settings, form, &secret)?;
+    #[cfg(windows)]
+    if let Some(drive) = drive {
+        session.system = Box::new(zora_win::Connector::new(drive, secret));
+    }
+    #[cfg(not(windows))]
+    drop(drive);
+    Ok(())
 }
 
 /// Čo by v zázname prezradilo človeka alebo počítač.

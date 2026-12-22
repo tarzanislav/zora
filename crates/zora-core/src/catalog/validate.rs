@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::drive::SharePath;
+
 use super::model::{
     CatalogFile, Hive, Operation, PowerOperation, RegistryData, RegistryOperation, Scope,
     ServiceOperation, ServiceStart, Setting,
@@ -210,7 +212,9 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
             Operation::SystemParameter(_)
             | Operation::Explorer(_)
             | Operation::SoundScheme(_)
-            | Operation::StickyKeysShortcut(_),
+            | Operation::StickyKeysShortcut(_)
+            | Operation::NetworkLogin(_)
+            | Operation::NetworkDrive(_),
             Scope::Account,
         )
         | (
@@ -250,11 +254,17 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
                 out.push(format!("príklad neprejde vlastným pravidlom: {problem}"));
             }
         }
+        Operation::NetworkDrive(drive) => {
+            if let Err(problem) = SharePath::try_from(drive.example.clone()) {
+                out.push(format!("príklad neprejde vlastným pravidlom: {problem}"));
+            }
+        }
         // Všetko, čo sa v nich dá uviesť, je pevný zoznam.
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::SoundScheme(_)
         | Operation::StickyKeysShortcut(_)
+        | Operation::NetworkLogin(_)
         | Operation::Special(_) => {}
     }
 }

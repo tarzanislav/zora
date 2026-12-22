@@ -52,6 +52,7 @@ pub fn revert<'a>(
 ) -> Vec<Reverted<'a>> {
     let total = record.entries.iter().map(|e| e.changes.len()).sum();
     let mut results = Vec::with_capacity(total);
+    let mut stuck = None;
     let steps = record
         .entries
         .iter()
@@ -68,9 +69,16 @@ pub fn revert<'a>(
         };
         report(None);
         let outcome = match permitted_place(scope, catalog, entry, step) {
+            // Disk, ktorý sa nepodarilo odpojiť, svoje údaje ešte potrebuje.
+            Ok(Place::NetworkLogin(_)) if stuck == Some(entry) => {
+                RevertOutcome::Failed("ostávajú, kým je disk pripojený".to_owned())
+            }
             Ok(place) => revert_one(system, &place, step),
             Err(reason) => RevertOutcome::Rejected(reason),
         };
+        if let (Place::NetworkDrive(_), RevertOutcome::Failed(_)) = (&step.place, &outcome) {
+            stuck = Some(entry);
+        }
         let reverted = Reverted {
             setting: &entry.setting,
             place: &step.place,
@@ -128,8 +136,7 @@ fn permitted_place(
     let (operation, place) = setting
         .operations
         .iter()
-        .filter_map(|operation| Some((operation, operation.place()?)))
-        .find(|(_, place)| place.is_same(&step.place))
+        .find_map(|operation| Some((operation, operation.recorded_place(&step.place)?)))
         .ok_or("nastavenie v katalógu toto miesto nemení")?;
     let same_parts = step.original.clone().limited_to(&step.applied) == step.original
         && step.applied.clone().limited_to(&step.original) == step.applied;

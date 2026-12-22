@@ -9,13 +9,13 @@ use crate::error::check_bool;
 use crate::network;
 
 /// Rok 1970 počítaný od roku 1601, v stovkách nanosekúnd.
-const UNIX_EPOCH: u64 = 116_444_736_000_000_000;
+pub(crate) const UNIX_EPOCH_TICKS: u64 = 116_444_736_000_000_000;
 
 /// Miestny čas: rok, mesiac, deň, hodina, minúta a sekunda. `time` sú milisekundy od roku 1970.
 pub fn local_time(time: u64) -> Result<[u16; 6], SystemError> {
     let ticks = time
         .checked_mul(10_000)
-        .and_then(|t| t.checked_add(UNIX_EPOCH));
+        .and_then(|t| t.checked_add(UNIX_EPOCH_TICKS));
     let ticks = ticks.ok_or(SystemError::UnexpectedType)?;
     let file = FILETIME {
         dwLowDateTime: ticks as u32,

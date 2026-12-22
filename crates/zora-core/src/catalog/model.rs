@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::drive::Drive;
 use crate::names::Named;
 
 /// Jeden súbor katalógu.
@@ -151,6 +152,10 @@ pub enum Operation {
     StickyKeysShortcut(bool),
     /// Názov, ktorý napíše človek.
     Text(TextOperation),
+    /// Prihlásenie k serveru údajmi od človeka a ich zapamätanie.
+    NetworkLogin(NetworkLoginOperation),
+    /// Pripojenie sieťového adresára ako disku.
+    NetworkDrive(NetworkDriveOperation),
     /// Úkon, ktorý má v programe vlastný kód.
     Special(SpecialOperation),
 }
@@ -340,6 +345,26 @@ pub struct TextOperation {
     /// Overený text, pozri [`crate::choice`]. Kým chýba, voľba nemení nič.
     #[serde(skip)]
     pub text: Option<String>,
+}
+
+/// Zapamätanie údajov k serveru. Všetko určí človek, katalóg k nim nemá čo povedať.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkLoginOperation {
+    /// Overené údaje, pozri [`crate::drive`]. Kým chýbajú, voľba nemení nič.
+    #[serde(skip)]
+    pub drive: Option<Drive>,
+}
+
+/// Sieťový adresár ako disk. Ktorý a pod akým písmenom, určí človek.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkDriveOperation {
+    /// Príklad cesty.
+    pub example: String,
+    /// Overené údaje, pozri [`crate::drive`]. Kým chýbajú, voľba nemení nič.
+    #[serde(skip)]
+    pub drive: Option<Drive>,
 }
 
 /// Úkony s vlastným kódom, ktoré sa nedajú vyjadriť inou operáciou. Tu je iba ich pevný zoznam;

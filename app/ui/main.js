@@ -2,7 +2,8 @@
 
 // Okno iba kreslí a pýta sa človeka. Voľby, ich stav, výsledky aj texty pripraví program
 // (app/src/view.rs a run.rs). Volať vie iba príkazy z app/capabilities/main.json a programu posiela
-// jedine označenia volieb z katalógu a názvy, ktoré človek napísal. Či sú dobré, posúdi program.
+// jedine označenia volieb z katalógu a to, čo človek napísal. Či je to dobré, posúdi program. Heslo
+// odíde iba raz, keď sa pripája disk, a z poľa sa hneď vymaže.
 
 const { invoke, Channel } = window.__TAURI__.core;
 const byId = (id) => document.getElementById(id);
@@ -45,12 +46,18 @@ const plural = new Intl.PluralRules("sk");
 const count = (n, one, few, many) => `${n} ${{ one, few }[plural.select(n)] ?? many}`;
 
 const applies = (setting) => setting.finding?.kind !== "not-applicable";
+/** Voľba, do ktorej sa píše: jedno pole alebo údaje o sieťovom disku. */
+const hasFields = ({ field, drive }) => !!(field ?? drive);
+const isWritten = ({ field, drive }) =>
+  drive
+    ? !!(drive.path.value.trim() || drive.user.value.trim() || drive.password.value || drive.empty.checked)
+    : !!field?.value;
 /** Pole je vyplnené, ale text v ňom zlý alebo ešte neposúdený. */
-const isWrong = ({ field, finding }) =>
-  !!field?.value && (!finding || finding.kind === "invalid");
+const isWrong = (setting) =>
+  isWritten(setting) && (!setting.finding || setting.finding.kind === "invalid");
 const wrongNames = () => [...settings.values()].filter(isWrong).map(({ view }) => view.name);
 const canChoose = (setting) =>
-  applies(setting) && (!setting.field || (!!setting.field.value && !isWrong(setting)));
+  applies(setting) && (!hasFields(setting) || (isWritten(setting) && !isWrong(setting)));
 const isChosen = (setting) => setting.chosen && canChoose(setting);
 const choiceOf = ({ view, field }) => ({ id: view.id, text: field?.value || null });
 const chosen = () => [...settings.values()].filter(isChosen);
@@ -109,13 +116,14 @@ function addSetting(view, group) {
   byId("parts").append(part);
   const setting = { view, group, row, box, state, part, chosen: view.recommended };
   if (view.field) addField(setting);
+  if (view.drive) addDrive(setting);
 
   // Popis sleduje aj klávesnicu, preto sa netýkajúca voľba nevypne úplne, iba sa nedá zaškrtnúť.
   box.addEventListener("focus", () => pick(setting));
   box.addEventListener("click", (event) => {
     if (canChoose(setting)) return;
     event.preventDefault();
-    if (applies(setting)) setting.field.focus();
+    if (applies(setting)) (setting.field ?? setting.drive.path).focus();
   });
   box.addEventListener("change", () => {
     pick(setting);
@@ -153,16 +161,116 @@ function addField(setting) {
   });
 }
 
+/** Polia sieťového disku. O tom, čo je v nich zle a ktoré písmená sú voľné, rozhoduje program. */
+function addDrive(setting) {
+  const { id, drive: example } = setting.view;
+  const input = (type) => {
+    const made = element("input");
+    made.type = type;
+    made.autocomplete = "off";
+    // Kontrola pravopisu by odkryté heslo mohla poslať mimo počítača.
+    made.spellcheck = false;
+    return made;
+  };
+  const help = element("p", "help");
+  help.id = `help-${id}`;
+  help.setAttribute("aria-live", "polite");
+  const part = (name, control) => {
+    control.setAttribute("aria-describedby", help.id);
+    return element("label", "", element("span", "", name), control);
+  };
+  const [letter, path, user] = [element("select"), input("text"), input("text")];
+  const [password, empty] = [input("password"), input("checkbox")];
+  const show = element("button", "quiet");
+  show.type = "button";
+  const entry = element(
+    "div",
+    "entry drive",
+    part("Písmeno", letter),
+    part("Adresár v sieti", path),
+    part("Meno konta na serveri", user),
+    part("Heslo", password),
+    show,
+    element("label", "tick", empty, element("span", "", "Konto nemá heslo")),
+    help,
+  );
+  path.placeholder = `napríklad ${example}`;
+  setting.row.append(entry);
+  setting.drive = { letter, path, user, password, empty, show, help };
+  reveal(setting.drive, false);
+
+  entry.addEventListener("focusin", ({ target }) => {
+    pick(setting);
+    if ([path, user, password].includes(target)) showWhole(setting);
+  });
+  // Odkryté heslo sa skryje samo, keď človek odíde inam.
+  entry.addEventListener("focusout", ({ relatedTarget }) => {
+    if (!entry.contains(relatedTarget)) reveal(setting.drive, false);
+  });
+  show.addEventListener("click", () => reveal(setting.drive, password.type === "password"));
+  const changed = () => {
+    setting.finding = undefined;
+    setting.chosen = true;
+    judge();
+  };
+  for (const control of [letter, path, user]) control.addEventListener("input", changed);
+  password.addEventListener("input", () => {
+    // Záleží iba na tom, či heslo je; každé písmeno sa neposudzuje.
+    if (passwordState(setting.drive) !== setting.drive.judged) changed();
+  });
+  empty.addEventListener("input", () => {
+    password.value = "";
+    changed();
+  });
+}
+
+/** Nech pri písaní vidno celú voľbu aj s radou pod poľami, ak sa do zoznamu zmestí. */
+function showWhole({ row }) {
+  const fits = row.offsetHeight <= byId("settings").clientHeight;
+  if (fits) row.scrollIntoView({ block: "nearest" });
+}
+
+function reveal({ password, show }, visible) {
+  password.type = visible ? "text" : "password";
+  show.textContent = visible ? "Skryť heslo" : "Ukázať heslo";
+}
+
+const passwordState = ({ password, empty }) =>
+  empty.checked ? "empty" : password.value ? "typed" : "missing";
+const driveOf = (choices) => choices.map(({ id }) => settings.get(id).drive).find(Boolean);
+
+/** Údaje o sieťovom disku, ak je jeho voľba medzi vybranými. Heslo nie, iba či je napísané. */
+function driveForm(choices) {
+  const drive = driveOf(choices);
+  if (!drive) return null;
+  const { letter, path, user } = drive;
+  drive.judged = passwordState(drive);
+  return { letter: letter.value, path: path.value, user: user.value, password: drive.judged };
+}
+
+/** Vymaže heslo zo všetkých polí a vráti to, ktoré patrí vybraným voľbám. */
+function takePassword(choices = []) {
+  const chosenDrive = driveOf(choices);
+  const value = chosenDrive?.password.value ?? "";
+  for (const { drive } of settings.values()) {
+    if (!drive) continue;
+    reveal(drive, false);
+    drive.password.value = "";
+    drive.empty.checked = false;
+  }
+  return value;
+}
+
 /** Dá programu posúdiť všetky napísané texty naraz, lebo závisia aj od seba. */
 async function judge() {
-  const typed = [...settings.values()].filter(({ field }) => field);
+  const typed = [...settings.values()].filter(hasFields);
   problem = "";
   judging++;
   refresh();
   try {
     await look(typed.map(choiceOf));
   } catch (error) {
-    problem = `Názov sa nepodarilo posúdiť. ${error}`;
+    problem = `Napísané sa nepodarilo posúdiť. ${error}`;
   }
   judging--;
   refresh();
@@ -380,6 +488,8 @@ async function preview(ids, confirm) {
     : "Skúsiť nastaviť";
   setMode(total + unclear ? "confirm" : "preview");
   if (mode === "preview") byId("run").hidden = true;
+  const open = shown.find(({ drive }) => drive?.empty.checked);
+  if (open) byId("sheet-alert").textContent = `Pozor! ${open.finding.notes.join(" ")}`;
   asked = performance.now();
 }
 
@@ -417,6 +527,8 @@ async function work() {
   const bar = byId("progress");
   bar.value = 0;
   byId("step").textContent = "Pripravuje sa…";
+  const drive = undoing ? null : driveForm(previewed);
+  const password = takePassword(undoing ? [] : previewed);
   setMode("work");
   for (const { part } of settings.values()) part.className = "";
   for (const { id } of rows) mark(id, "waiting");
@@ -427,7 +539,7 @@ async function work() {
   try {
     summary = undoing
       ? await invoke("undo", { progress: channel })
-      : await invoke("apply", { choices: previewed, progress: channel });
+      : await invoke("apply", { choices: previewed, drive, password, progress: channel });
   } catch (error) {
     summary = { title: "Práca sa nezačala", lines: [`${error}`], rows: [], log: [], retry: [] };
   }
@@ -453,7 +565,9 @@ function progress(message) {
   } else if (message.type === "asking") {
     step.textContent = "Windows sa pýta na povolenie. Potvrď ho v jeho okne.";
   } else if (message.type === "started") {
-    step.textContent = viewOf(message.id).name;
+    const view = viewOf(message.id);
+    const wait = view.drive ? " – čaká sa na server, môže to trvať aj minútu" : "";
+    step.textContent = view.name + wait;
     const state = find(message.id)?.querySelector(".state");
     if (state) state.textContent = "Pracuje sa…";
     state?.classList.replace("waiting", "change");
@@ -502,9 +616,9 @@ async function inspect(ids) {
 
 async function look(choices) {
   const turn = ++looks;
-  for (const finding of await invoke("inspect", { choices })) {
+  for (const finding of await invoke("inspect", { choices, drive: driveForm(choices) })) {
     const setting = settings.get(finding.id);
-    if (!setting.field || turn === looks) setting.finding = finding;
+    if (!hasFields(setting) || turn === looks) setting.finding = finding;
   }
 }
 
@@ -513,13 +627,14 @@ function refresh() {
   for (const setting of settings.values()) {
     const { box, state, finding } = setting;
     // Kým sa text posudzuje, ostáva predošlý posudok, aby riadok pri písaní neblikal.
-    if (!finding && setting.field && judging) continue;
+    if (!finding && hasFields(setting) && judging) continue;
     box.checked = isChosen(setting);
     disable(box, !canChoose(setting));
     if (!["work", "summary"].includes(mode)) setting.part.className = box.checked ? "on" : "";
     state.textContent = finding?.label ?? waiting();
     state.className = `state ${finding?.kind ?? ""}`;
     if (setting.field && finding) refreshField(setting);
+    if (setting.drive && finding) refreshDrive(setting);
   }
   for (const { amounts, whole, settings: members } of groups) {
     for (const amount of amounts) {
@@ -580,6 +695,38 @@ function refreshField({ view, field, today, help, finding }) {
   disable(field, field.readOnly);
 }
 
+function refreshDrive(setting) {
+  const { drive, finding } = setting;
+  const { letter, password, empty, help } = drive;
+  // Písmeno, ktoré už ZORA obsadila, ostáva vybraté.
+  const letters = letter.value ? new Set([letter.value, ...finding.letters]) : finding.letters;
+  const sorted = [...letters].sort().reverse();
+  if (sorted.join("") !== [...letter.options].map(({ value }) => value).join("")) {
+    const before = letter.value;
+    letter.replaceChildren(...sorted.map((name) => new Option(`${name}:`, name)));
+    letter.value = before || sorted[0] || "";
+  }
+  const wrong = finding.kind === "invalid";
+  const hint = "Prázdne meno znamená pripojiť sa údajmi, ktoré Windows už má.";
+  const text = accountProblem
+    ? `Disk sa teraz pripojiť nedá: ${accountProblem}`
+    : wrong
+      ? finding.reason
+      : finding.notes[0] ?? hint;
+  if (help.textContent !== text) {
+    help.textContent = text;
+    if (setting.row.contains(document.activeElement)) showWhole(setting);
+  }
+  help.classList.toggle("wrong", wrong || empty.checked);
+  for (const [name, control] of Object.entries(drive)) {
+    if (name === "help" || name === "judged") continue;
+    control.setAttribute("aria-invalid", finding.wrong === name);
+    control.disabled = !!accountProblem || !applies({ finding });
+  }
+  password.disabled ||= empty.checked;
+  drive.show.disabled = password.disabled;
+}
+
 // ---- ovládanie ----
 
 const night = window.matchMedia("(prefers-color-scheme: dark)");
@@ -612,7 +759,7 @@ byId("settings").addEventListener("keydown", (event) => {
   const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
   const from = settingAt(event.target);
   // V poli patria šípky textu.
-  if (!step || !from || event.target === from.field) return;
+  if (!step || !from || event.target !== from.box) return;
   event.preventDefault();
   const near = from.group.settings;
   near[near.indexOf(from) + step]?.box.focus();
@@ -638,7 +785,16 @@ byId("again").addEventListener("click", () => {
 const selection = () => chosen().map(({ view }) => view.id);
 byId("show").addEventListener("click", () => preview(selection(), false));
 byId("run").addEventListener("click", () => preview(selection(), true));
-byId("retry").addEventListener("click", () => preview(retry, true));
+byId("retry").addEventListener("click", () => {
+  const again = retry.map((id) => settings.get(id)).find(({ drive }) => drive?.user.value.trim());
+  if (!again) return preview(retry, true);
+  // Heslo sa po behu vymazalo, treba ho napísať znova.
+  goBack();
+  pick(again);
+  again.drive.password.focus();
+});
+// Heslo nemá prežiť okno, ani keby stránka ostala v pamäti.
+window.addEventListener("pagehide", () => takePassword());
 byId("undo").addEventListener("click", askUndo);
 
 // Druhé kliknutie dvojkliku na predošlé tlačidlo potvrdením nie je. Kto číta, klikne neskôr.

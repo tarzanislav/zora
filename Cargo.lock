@@ -3796,6 +3796,7 @@ name = "zora-app"
 version = "0.0.1"
 dependencies = [
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "zora-core",
@@ -3809,6 +3810,7 @@ version = "0.0.1"
 dependencies = [
  "zora-core",
  "zora-helper",
+ "zora-win",
 ]
 
 [[package]]

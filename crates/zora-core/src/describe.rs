@@ -18,8 +18,17 @@ pub struct Difference {
     pub from: String,
     /// Na čo.
     pub to: String,
-    /// Či sú to názvy, ktoré nepatria do záznamu pre človeka.
-    pub private: bool,
+    /// Čo patrí do záznamu pre človeka namiesto hodnôt, ktoré v ňom byť nesmú.
+    pub private: Option<Private>,
+}
+
+/// Čím sa v zázname pre človeka nahradia súkromné hodnoty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Private {
+    /// Názov: vidno iba, ktorý bol pôvodný a ktorý nový.
+    Name,
+    /// Tieto slová, z čoho a na čo.
+    Words(&'static str, &'static str),
 }
 
 impl fmt::Display for Difference {
@@ -60,6 +69,8 @@ pub fn technical(operation: &Operation) -> Option<String> {
         Operation::Power(power) => format!("napájanie {} / {}", power.subgroup, power.setting),
         Operation::TimeZone(zone) => format!("časové pásmo {}", zone.id),
         Operation::SoundScheme(_) => r"zvuky v HKCU\AppEvents\Schemes".to_owned(),
+        Operation::NetworkLogin(_) => "Správca poverení: heslo k serveru".to_owned(),
+        Operation::NetworkDrive(_) => r"HKCU\Network\<písmeno>".to_owned(),
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::StickyKeysShortcut(_)
@@ -116,10 +127,13 @@ impl Words<'_> {
                 None,
             ],
         };
-        let private = matches!(
-            place,
-            Place::Workgroup | Place::ComputerName | Place::VolumeLabel
-        );
+        let private = match place {
+            Place::Workgroup | Place::ComputerName | Place::VolumeLabel => Some(Private::Name),
+            Place::NetworkLogin(_) | Place::NetworkDrive(_) => {
+                Some(Private::Words(network(from), network(to)))
+            }
+            _ => None,
+        };
         let lines = lines.into_iter().flatten();
         lines.map(|line| Difference { private, ..line }).collect()
     }
@@ -163,9 +177,9 @@ impl Words<'_> {
             | State::Switch(_)
             | State::Name(_)
             | State::Label(_)
-            | State::Sounds(_) => {
-                vec![(name, simple(state, operation))]
-            }
+            | State::Sounds(_)
+            | State::NetworkLogin(_)
+            | State::NetworkDrive(_) => vec![(name, simple(state, operation))],
         }
     }
 
@@ -191,7 +205,7 @@ fn line<T: PartialEq + Copy, S: Into<String>>(
         name: name.to_owned(),
         from: show(from).into(),
         to: show(to).into(),
-        private: false,
+        private: None,
     })
 }
 
@@ -233,6 +247,8 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
         Place::Workgroup => "pracovná skupina",
         Place::ComputerName => "názov počítača",
         Place::VolumeLabel => "názov disku s Windows",
+        Place::NetworkLogin(_) => "údaje k serveru",
+        Place::NetworkDrive(letter) => return format!("disk {}", char::from(*letter)),
     };
     known.to_owned()
 }
@@ -310,7 +326,7 @@ fn power_line(
         name: name.to_owned(),
         from: unit.show_all(changed.iter().map(|(from, _)| *from).collect()),
         to: unit.show_all(changed.iter().map(|(_, to)| *to).collect()),
-        private: false,
+        private: None,
     })
 }
 
@@ -322,8 +338,28 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
         State::Label(label) if label.is_empty() => "bez názvu".to_owned(),
         State::Label(label) => short(label),
         State::Sounds(sounds) => sounds.name().to_owned(),
+        State::NetworkLogin(Some(login)) if login.by_zora => {
+            format!("zapamätané, meno {}", login.user)
+        }
+        State::NetworkLogin(Some(login)) => format!("zapamätané mimo ZORY, meno {}", login.user),
+        State::NetworkDrive(Some(now)) if now.remembered => now.path.to_string(),
+        State::NetworkDrive(Some(now)) => format!("{} iba do odhlásenia", now.path),
+        State::NetworkLogin(None) | State::NetworkDrive(None) => network(state).to_owned(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
+    }
+}
+
+/// Stav siete bez mena, servera a cesty.
+fn network(state: &State) -> &'static str {
+    match state {
+        State::NetworkLogin(None) => "nezapamätané",
+        State::NetworkLogin(Some(login)) if login.by_zora => "zapamätané",
+        State::NetworkLogin(Some(_)) => "zapamätané mimo ZORY",
+        State::NetworkDrive(None) => "nepripojený",
+        State::NetworkDrive(Some(now)) if now.remembered => "sieťový adresár",
+        State::NetworkDrive(Some(_)) => "sieťový adresár iba do odhlásenia",
+        _ => "iný údaj",
     }
 }
 

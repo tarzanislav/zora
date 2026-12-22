@@ -8,6 +8,7 @@ use crate::catalog::{
     ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, VisualEffect,
     is_guid, is_time_zone_id,
 };
+use crate::drive::{Connection, Letter, Login, Server};
 use crate::names::{Name, Named, may_be_label};
 use crate::sounds::Sounds;
 
@@ -52,6 +53,10 @@ pub enum Place {
     ComputerName,
     /// Názov disku, na ktorom je Windows. Ktorý to je, zistí vždy až `zora-win`.
     VolumeLabel,
+    /// Údaje konta zapamätané k serveru.
+    NetworkLogin(Server),
+    /// Sieťový disk konta pod týmto písmenom.
+    NetworkDrive(Letter),
 }
 
 impl Place {
@@ -96,6 +101,10 @@ pub enum State {
     Label(String),
     /// Zvuková schéma a zvuky udalostí.
     Sounds(Sounds),
+    /// Zapamätané údaje k serveru; `None` znamená, že žiadne nie sú.
+    NetworkLogin(Option<Login>),
+    /// Čo je pod písmenom disku; `None` znamená, že je voľné.
+    NetworkDrive(Option<Connection>),
 }
 
 /// Stav služby.
@@ -203,7 +212,12 @@ impl State {
             Self::TimeZone(zone) => is_time_zone_id(&zone.id),
             Self::Sounds(sounds) => sounds.is_well_formed(),
             Self::Label(label) => may_be_label(label),
-            Self::Registry(_) | Self::Service(_) | Self::Switch(_) | Self::Name(_) => true,
+            Self::Registry(_)
+            | Self::Service(_)
+            | Self::Switch(_)
+            | Self::Name(_)
+            | Self::NetworkLogin(_)
+            | Self::NetworkDrive(_) => true,
         }
     }
 }
@@ -228,8 +242,20 @@ impl Operation {
             Self::SoundScheme(_) => Place::Sounds,
             Self::StickyKeysShortcut(_) => Place::StickyKeysShortcut,
             Self::Text(field) => field.name.place(),
+            Self::NetworkLogin(login) => Place::NetworkLogin(login.drive.as_ref()?.path.server()),
+            Self::NetworkDrive(drive) => Place::NetworkDrive(drive.drive.as_ref()?.letter),
             Self::Special(_) => return None,
         })
+    }
+
+    /// Miesto zo záznamu, ak ho táto operácia mohla zmeniť. Písmeno disku a server určil človek,
+    /// katalóg ich nepozná; ich tvar overilo už čítanie záznamu.
+    pub(crate) fn recorded_place(&self, place: &Place) -> Option<Place> {
+        match (self, place) {
+            (Self::NetworkLogin(_), Place::NetworkLogin(_))
+            | (Self::NetworkDrive(_), Place::NetworkDrive(_)) => Some(place.clone()),
+            _ => self.place().filter(|own| own.is_same(place)),
+        }
     }
 
     /// Stav po nastavení, ak je dnes `now`. `None`, keď `now` k operácii nepatrí alebo má iný typ
@@ -274,6 +300,29 @@ impl Operation {
             (Self::Text(field), State::Label(now)) if field.name == Named::Volume => {
                 State::Label(field.text.clone().unwrap_or_else(|| now.clone()))
             }
+            // Čo už existuje, to sa neprepisuje: buď je to presne ono, alebo sa nemení nič.
+            (Self::NetworkLogin(login), State::NetworkLogin(now)) => {
+                let user = login.drive.as_ref().and_then(|drive| drive.user.as_ref());
+                match (user, now) {
+                    (Some(user), None) => State::NetworkLogin(Some(Login {
+                        user: user.clone(),
+                        by_zora: true,
+                    })),
+                    (Some(user), Some(login)) if login.user != *user => return None,
+                    (None, Some(_)) => return None,
+                    _ => State::NetworkLogin(now.clone()),
+                }
+            }
+            (Self::NetworkDrive(own), State::NetworkDrive(now)) => {
+                let goal = own.drive.as_ref().map(|drive| Connection {
+                    path: drive.path.clone(),
+                    remembered: true,
+                });
+                if now.is_some() && *now != goal {
+                    return None;
+                }
+                State::NetworkDrive(goal)
+            }
             _ => return None,
         })
     }
@@ -281,14 +330,21 @@ impl Operation {
     /// Či mohla ZORA nastaviť práve tento stav, nech je už katalóg iný. Názov musí spĺňať pravidlá
     /// pre nový text a zmazať hodnotu registra ZORA nevie.
     pub(crate) fn may_have_set(&self, applied: &State) -> bool {
-        self.goal(applied).is_some()
-            && match (self, applied) {
-                (Self::Text(field), State::Name(Name(name)) | State::Label(name)) => {
-                    field.name.check(name).is_ok()
-                }
-                (_, State::Sounds(sounds)) => sounds.is_silenced(),
-                _ => *applied != State::Registry(None),
+        match (self, applied) {
+            // V katalógu tieto dve operácie nie sú vyplnené, cieľ preto nepoznajú.
+            (Self::NetworkLogin(_), State::NetworkLogin(login)) => {
+                login.as_ref().is_some_and(|login| login.by_zora)
             }
+            (Self::NetworkDrive(_), State::NetworkDrive(now)) => {
+                now.as_ref().is_some_and(|now| now.remembered)
+            }
+            _ if self.goal(applied).is_none() => false,
+            (Self::Text(field), State::Name(Name(name)) | State::Label(name)) => {
+                field.name.check(name).is_ok()
+            }
+            (_, State::Sounds(sounds)) => sounds.is_silenced(),
+            _ => *applied != State::Registry(None),
+        }
     }
 }
 

@@ -7,7 +7,8 @@ use std::collections::HashSet;
 use serde::Serialize;
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::Choice;
-use zora_core::describe::{Difference, Words, takes_effect, technical};
+use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
+use zora_core::drive::{Field, Form, Letter, free_letters};
 use zora_core::names::{Named, before_restart, clash};
 use zora_core::plan::{PlanItem, Status, current, plan};
 use zora_core::record::Change;
@@ -52,6 +53,8 @@ struct SettingView {
     takes_effect: Option<&'static str>,
     /// Pole, do ktorého treba niečo napísať.
     field: Option<FieldView>,
+    /// Príklad cesty, ak voľba pripája sieťový adresár.
+    drive: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -80,6 +83,10 @@ pub struct Finding {
     pub notes: Vec<String>,
     /// Dnešná hodnota, ktorú voľba s textom ukazuje vždy.
     pub today: Option<String>,
+    /// Voľné písmená pre sieťový disk; pri iných voľbách prázdne.
+    pub letters: Vec<Letter>,
+    /// Ktoré pole sieťového disku treba opraviť.
+    pub wrong: Option<Field>,
 }
 
 /// Druh stavu. Podľa neho okno vyberie farbu a či sa voľba dá zaškrtnúť.
@@ -107,9 +114,9 @@ pub struct ChangeView {
     pub name: String,
     pub from: String,
     pub to: String,
-    /// Či hodnoty nepatria do záznamu pre človeka.
+    /// Čo patrí do záznamu pre človeka namiesto hodnôt.
     #[serde(skip)]
-    pub private: bool,
+    pub private: Option<Private>,
 }
 
 impl From<Difference> for ChangeView {
@@ -182,6 +189,7 @@ fn setting_view(setting: &Setting) -> SettingView {
             hint: field.hint.clone(),
             example: field.example.clone(),
         }),
+        drive: setting.drive_example().map(ToOwned::to_owned),
     }
 }
 
@@ -201,12 +209,13 @@ fn warning(access: &FolderAccess) -> Option<String> {
 
 /// Zistí skutočný stav volieb v poradí, v akom si ich okno vypýtalo, a posúdi texty v nich.
 ///
-/// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. Inak sa
-/// nečíta nič.
+/// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. `form` sú
+/// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič.
 pub fn inspect(
     catalog: &Catalog,
     system: &dyn System,
     choices: &[Choice],
+    form: Option<&Form>,
 ) -> Result<Vec<Finding>, String> {
     let settings = known(catalog, choices).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
     let words = Words {
@@ -217,33 +226,52 @@ pub fn inspect(
     let filled = settings
         .iter()
         .zip(texts)
-        .map(|(setting, text)| match text {
-            Some(_) => setting.filled(text),
-            None => Ok((*setting).clone()),
+        .map(|(setting, text)| match (text, form) {
+            (Some(_), _) => setting.filled(text).map_err(|problem| (problem, None)),
+            (None, Some(form)) if setting.drive_example().is_some() && !form.is_empty() => {
+                let drive = form.check(system);
+                let drive = drive.map_err(|problem| (problem.text, Some(problem.field)))?;
+                Ok(setting.with_drive(&drive))
+            }
+            _ => Ok((*setting).clone()),
         });
-    let filled: Vec<Result<Setting, String>> = filled.collect();
+    let filled: Vec<Result<Setting, _>> = filled.collect();
     let valid: Vec<Setting> = filled.iter().flatten().cloned().collect();
     let findings = settings.iter().zip(filled).map(|(setting, filled)| {
-        let problem = match filled {
+        let (problem, wrong) = match filled {
             Ok(filled) => match clash(system, &filled, &valid) {
                 None => return finding(plan(system, [&filled]).remove(0), words),
-                Some(problem) => problem.to_owned(),
+                Some(problem) => (problem.to_owned(), None),
             },
             Err(problem) => problem,
         };
         Finding {
             id: setting.id.clone(),
             kind: Kind::Invalid,
-            label: "Oprav názov",
+            label: if wrong.is_some() {
+                "Oprav údaje"
+            } else {
+                "Oprav názov"
+            },
             reason: Some(problem),
             changes: Vec::new(),
             values: Vec::new(),
             left_out: Vec::new(),
             notes: Vec::new(),
             today: today(setting, words),
+            letters: letters(setting, system),
+            wrong,
         }
     });
     Ok(findings.collect())
+}
+
+/// Voľné písmená, ak voľba nejaké potrebuje.
+fn letters(setting: &Setting, system: &dyn System) -> Vec<Letter> {
+    match setting.drive_example() {
+        Some(_) => free_letters(system),
+        None => Vec::new(),
+    }
 }
 
 /// Nájde voľby, ktoré si okno vypýtalo.
@@ -290,10 +318,9 @@ fn name_note(setting: &Setting, kind: Kind, words: Words<'_>) -> Option<String> 
 
 fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
     let setting = item.setting;
-    let empty = setting.field().is_some_and(|field| field.text.is_none());
     let (kind, label, reason, changes) = match item.status {
         Status::Change(changes) => (Kind::Change, "Treba zmeniť", None, changes),
-        Status::AlreadySet if empty => {
+        Status::AlreadySet if setting.is_blank() => {
             let reason = Some("kým je pole prázdne, nič sa nemení".to_owned());
             (Kind::Empty, "Nezadané", reason, Vec::new())
         }
@@ -319,6 +346,9 @@ fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
     } else {
         Vec::new()
     };
+    let changing = setting.drive().filter(|_| kind == Kind::Change);
+    let note = changing.and_then(|drive| drive.note().map(ToOwned::to_owned));
+    let note = note.or_else(|| name_note(setting, kind, words));
     Finding {
         id: setting.id.clone(),
         kind,
@@ -327,8 +357,10 @@ fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
         changes: views(&changes, words),
         values,
         left_out: item.left_out,
-        notes: name_note(setting, kind, words).into_iter().collect(),
+        notes: note.into_iter().collect(),
         today: today(setting, words),
+        letters: letters(setting, words.system),
+        wrong: None,
     }
 }
 
@@ -378,6 +410,8 @@ pub fn set_finding(result: &SetResult, words: Words<'_>) -> Finding {
         left_out: result.left_out.clone(),
         notes: note.into_iter().collect(),
         today: None,
+        letters: Vec::new(),
+        wrong: None,
     }
 }
 
@@ -407,7 +441,12 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
             UndoReport::ChangedByOther(now) => {
                 let parts = words.differences(&change.place, &change.applied, now);
                 notes.extend(parts.iter().map(|part| {
-                    let (name, to) = (&part.name, &part.to);
+                    // Poznámka ide aj do záznamu, súkromná hodnota do nej nepatrí.
+                    let to = match part.private {
+                        Some(Private::Words(_, to)) => to,
+                        _ => part.to.as_str(),
+                    };
+                    let name = &part.name;
                     format!("{name}: medzitým to niekto zmenil na „{to}“, ZORA to nechá tak")
                 }));
                 (Kind::Kept, "Ostáva tak")
@@ -444,6 +483,8 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
                 left_out: Vec::new(),
                 notes,
                 today: None,
+                letters: Vec::new(),
+                wrong: None,
             });
         }
     }
@@ -463,6 +504,7 @@ pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use zora_core::catalog::{Edition, ServiceStart, embedded};
+    use zora_core::drive::Password;
     use zora_core::names::Name;
     use zora_core::state::{Place, ServiceState, State, TimeZoneState};
     use zora_core::system::{Reading, SystemError, Windows};
@@ -476,6 +518,7 @@ mod tests {
     const AUTOPLAY: &str = "pocitac.automaticke-prehravanie";
     const REMOTE_REGISTRY: &str = "pocitac.vzdialeny-register";
     const EXTENSIONS: &str = "konto.pripony-suborov";
+    const DRIVE: &str = "konto.sietovy-disk";
 
     /// Vymyslený počítač: pásmo UTC, Vzdialený register zakázaný, bez napájania a prípony súborov
     /// sa nedajú prečítať.
@@ -509,6 +552,8 @@ mod tests {
                 Place::ComputerName => name("PC-01"),
                 Place::StickyKeysShortcut => Reading::Found(State::Switch(true)),
                 Place::VolumeLabel => Reading::Found(State::Label("Windows".to_owned())),
+                Place::NetworkLogin(_) => Reading::Found(State::NetworkLogin(None)),
+                Place::NetworkDrive(_) => Reading::Found(State::NetworkDrive(None)),
             })
         }
 
@@ -537,7 +582,7 @@ mod tests {
             text: text.map(ToOwned::to_owned),
         });
         let choices: Vec<_> = choices.collect();
-        inspect(&embedded().unwrap(), &Example(edition), &choices)
+        inspect(&embedded().unwrap(), &Example(edition), &choices, None)
     }
 
     #[test]
@@ -696,6 +741,48 @@ mod tests {
         assert_eq!(waits.today.as_deref(), Some("STARY, po reštarte PC-01"));
         let empty = one(Edition::Pro, (NAME, None));
         assert_eq!((empty.kind, empty.notes.len()), (Kind::Empty, 1));
+    }
+
+    #[test]
+    fn drive_is_judged_by_field() {
+        let judge = |path: &str, user: &str, password| {
+            let form = Form {
+                letter: "Z".to_owned(),
+                path: path.to_owned(),
+                user: user.to_owned(),
+                password,
+            };
+            let choices = [Choice {
+                id: DRIVE.to_owned(),
+                text: None,
+            }];
+            let system = Example(Edition::Pro);
+            let found = inspect(&embedded().unwrap(), &system, &choices, Some(&form));
+            found.unwrap().remove(0)
+        };
+        let (path, missing) = (r"\\server\adresar", Password::Missing);
+        let empty = judge("", "", missing);
+        assert_eq!((empty.kind, empty.letters.len()), (Kind::Empty, 23));
+        for (path, user, password, wrong) in [
+            ("", "meno", missing, Field::Path),
+            (path, "a*", Password::Typed, Field::User),
+            (path, "meno", missing, Field::Password),
+        ] {
+            let found = judge(path, user, password);
+            assert_eq!((found.kind, found.wrong), (Kind::Invalid, Some(wrong)));
+            assert!(found.label == "Oprav údaje" && found.reason.is_some());
+            assert_eq!(found.letters.len(), 23);
+        }
+        let good = judge(path, "meno", Password::Typed);
+        assert_eq!((good.kind, good.changes.len()), (Kind::Change, 2));
+        assert!(good.notes.is_empty());
+        let empty = judge(path, "meno", Password::Empty);
+        assert!(empty.notes[0].contains("každý v sieti, kto pozná meno"));
+        // Bez mena sa nič nezapamätá.
+        let own = judge(path, "", missing);
+        assert_eq!((own.changes.len(), own.notes.len()), (1, 1));
+        // Kým sa disk nevypĺňa, písmená netreba.
+        assert!(look(Edition::Pro, &[ZONE]).unwrap()[0].letters.is_empty());
     }
 
     #[test]

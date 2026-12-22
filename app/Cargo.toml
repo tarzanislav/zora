@@ -22,6 +22,9 @@ zora-helper.workspace = true
 [target.'cfg(windows)'.dependencies]
 zora-win.workspace = true
 
+[dev-dependencies]
+serde_json.workspace = true
+
 [build-dependencies]
 tauri-build.workspace = true
 
