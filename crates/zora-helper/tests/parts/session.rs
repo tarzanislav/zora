@@ -66,7 +66,7 @@ fn changed(result: &SetResult) -> bool {
 
 /// Skrytá časť, ktorá sa správa podľa scenára `act`.
 fn scripted(act: fn(&mut Wire)) -> Result<Box<dyn Link>, String> {
-    let (window, mut link) = Wire::pair();
+    let (window, mut link) = Wire::pair().unwrap();
     std::thread::spawn(move || act(&mut link));
     Ok(Box::new(window))
 }

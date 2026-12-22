@@ -19,10 +19,12 @@ mod session;
 mod store;
 #[cfg(windows)]
 pub mod windows;
+mod wire;
 
 pub use helper::serve;
 pub use session::{Last, Session, Undone};
 pub use store::{Folder, Records, begin, run_number};
+pub use wire::Wire;
 
 /// Spojenie s druhou časťou programu.
 pub trait Link: std::io::Read + std::io::Write {

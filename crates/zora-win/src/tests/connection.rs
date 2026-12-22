@@ -17,7 +17,7 @@ use windows_sys::Win32::System::Threading::{
 };
 use zora_core::system::SystemError;
 
-use crate::files::{hold_folder, lock_file, open_folder};
+use crate::files::{hold_file, hold_folder, lock_file, open_folder};
 use crate::names::{computer_name, local_time};
 use crate::pipe::{CLIENT_ACCESS, Pipe, Server, connect};
 use crate::process::{self, Process};
@@ -294,6 +294,33 @@ fn held_folder_cannot_be_swapped_for_a_link() {
     let held = hold_folder(&logs).unwrap();
     assert!(!fs::symlink_metadata(&logs).unwrap().is_dir());
     drop(held);
+    fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn held_file_cannot_be_swapped_and_a_link_stays_a_link() {
+    let folder = std::env::temp_dir().join(format!("zora-subor-{}", std::process::id()));
+    fs::create_dir(&folder).unwrap();
+    let (file, link) = (folder.join("a.json"), folder.join("b.json"));
+    fs::write(&file, "obsah").unwrap();
+    let held = hold_file(&file).unwrap();
+    assert_eq!(fs::read_to_string(&file).unwrap(), "obsah");
+    assert!(fs::write(&file, "iné").is_err() && fs::remove_file(&file).is_err());
+    assert!(fs::rename(&file, folder.join("c.json")).is_err());
+    drop(held);
+    // Odkaz na súbor smie urobiť iba správca alebo vývojársky režim.
+    if std::os::windows::fs::symlink_file(&file, &link).is_ok() {
+        let held = hold_file(&link).unwrap();
+        assert!(held.metadata().unwrap().file_type().is_symlink());
+        assert!(!fs::symlink_metadata(&link).unwrap().is_file());
+        drop(held);
+    } else {
+        message(
+            "warning",
+            "Odkaz na súbor",
+            &["NEOVERENÉ, nedá sa založiť".to_owned()],
+        );
+    }
     fs::remove_dir_all(&folder).unwrap();
 }
 

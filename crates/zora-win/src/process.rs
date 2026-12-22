@@ -19,8 +19,8 @@ use windows_sys::Win32::System::LibraryLoader::{
     LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories,
 };
 use windows_sys::Win32::System::RemoteDesktop::{
-    WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSFreeMemory, WTSQuerySessionInformationW,
-    WTSUserName,
+    ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSFreeMemory,
+    WTSQuerySessionInformationW, WTSUserName,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
@@ -50,7 +50,8 @@ pub fn harden() -> Result<(), SystemError> {
         .map_err(|error| SystemError::Other(error.to_string()))
 }
 
-fn system_folder() -> Result<PathBuf, SystemError> {
+/// Priečinok `System32`. Od premenných prostredia nezávisí.
+pub fn system_folder() -> Result<PathBuf, SystemError> {
     let mut path = vec![0; MAX_PATH];
     // SAFETY: `path` je miesto na výsledok a jeho dĺžka je skutočná.
     let length = unsafe { GetSystemDirectoryW(path.as_mut_ptr(), MAX_PATH as u32) };
@@ -146,6 +147,15 @@ fn session_user() -> Result<String, SystemError> {
     // SAFETY: text pridelila predošlá funkcia a uvoľňuje sa raz.
     unsafe { WTSFreeMemory(text.cast()) };
     Ok(name.to_string_lossy().into_owned())
+}
+
+/// Či program beží tam, kde môže sedieť človek. V relácii 0 sú iba služby a úlohy na pozadí, otázku
+/// Windows by tam nikto neuvidel.
+pub fn has_screen() -> bool {
+    let mut session = 0;
+    // SAFETY: `session` je miesto na výsledok a číslo procesu je naše vlastné.
+    let known = unsafe { ProcessIdToSessionId(std::process::id(), &mut session) };
+    known != 0 && session != 0
 }
 
 /// Meno konta, pod ktorým program beží.

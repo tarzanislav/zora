@@ -157,21 +157,39 @@ impl Log {
     }
 }
 
-/// Vytvorí nový súbor v priečinku záznamov. Existujúci nikdy neprepíše ani neotvorí a cez odkaz,
-/// ktorý by tam mohol nastražiť niekto iný, nezapíše.
-fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
-    let folder = parent.join(FOLDER);
+/// Kým hodnota žije, priečinok nikto odkazom nenahradí. Mimo Windows je prázdna.
+pub type Held = Option<File>;
+
+/// Založí podpriečinok ZORY, ak ešte nie je, a podrží ho. Odkaz inam odmietne.
+pub fn own_folder(parent: &Path, name: &str) -> io::Result<(PathBuf, Held)> {
+    let folder = parent.join(name);
     match fs::create_dir(&folder) {
         Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
         _ => {}
     }
-    // Kým je priečinok otvorený, nikto ho odkazom nenahradí.
-    #[cfg(windows)]
-    let _held = zora_win::files::hold_folder(&folder)?;
+    let held = hold(&folder)?;
     if !fs::symlink_metadata(&folder)?.is_dir() {
-        let reason = format!("„{FOLDER}“ nie je obyčajný priečinok");
+        let reason = format!("„{name}“ nie je obyčajný priečinok");
         return Err(io::Error::new(ErrorKind::NotADirectory, reason));
     }
+    Ok((folder, held))
+}
+
+/// Podrží priečinok, do ktorého sa ide zapisovať.
+#[cfg(windows)]
+pub fn hold(folder: &Path) -> io::Result<Held> {
+    zora_win::files::hold_folder(folder).map(Some)
+}
+
+#[cfg(not(windows))]
+pub fn hold(_: &Path) -> io::Result<Held> {
+    Ok(None)
+}
+
+/// Vytvorí nový súbor v priečinku záznamov. Existujúci nikdy neprepíše ani neotvorí a cez odkaz,
+/// ktorý by tam mohol nastražiť niekto iný, nezapíše.
+fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    let (folder, _held) = own_folder(parent, FOLDER)?;
     for attempt in 1..=ATTEMPTS {
         let path = folder.join(match attempt {
             1 => format!("{name}.txt"),

@@ -1,18 +1,18 @@
 //! Počítač v pamäti a spojenie bez Windows.
 
 use std::fs;
-use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 use zora_core::catalog::{Edition, Setting, embedded};
 use zora_core::choice::Choice;
 use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
-use zora_helper::{Folder, Link};
+use zora_helper::Folder;
+pub use zora_helper::Wire;
 
 /// Voľby počítača, ktoré menia iba register.
 pub const EDGE: &str = "pocitac.edge-na-pozadi";
@@ -118,45 +118,6 @@ impl System for Computer {
     }
 }
 
-/// Jeden koniec spojenia v pamäti. Časový limit nepotrebuje: keď druhá strana skončí, čítanie aj
-/// zápis zlyhajú.
-pub struct Wire {
-    pub reader: PipeReader,
-    pub writer: PipeWriter,
-}
-
-impl Wire {
-    pub fn pair() -> (Self, Self) {
-        let (reader, other_writer) = io::pipe().unwrap();
-        let (other_reader, writer) = io::pipe().unwrap();
-        let other = Self {
-            reader: other_reader,
-            writer: other_writer,
-        };
-        (Self { reader, writer }, other)
-    }
-}
-
-impl Read for Wire {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.reader.read(buffer)
-    }
-}
-
-impl Write for Wire {
-    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-        self.writer.write(buffer)
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Link for Wire {
-    fn limit(&mut self, _: Duration) {}
-}
-
 /// Prázdny priečinok iba pre jednu skúšku; na konci sa zmaže.
 pub struct TestFolder(pub PathBuf);
 
@@ -185,7 +146,7 @@ impl Drop for TestFolder {
 
 /// Spustí skrytú časť v inom vlákne a vráti druhý koniec spojenia.
 pub fn start_helper(computer: &Computer, folder: &Path) -> (Wire, JoinHandle<io::Result<()>>) {
-    let (window, mut link) = Wire::pair();
+    let (window, mut link) = Wire::pair().unwrap();
     let (mut computer, folder) = (computer.clone(), folder.to_owned());
     let thread = thread::spawn(move || {
         zora_helper::serve(&mut link, &mut computer, &catalog(), &Folder::new(folder))

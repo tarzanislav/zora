@@ -21,6 +21,8 @@ use crate::view::{Kind, set_finding};
 #[allow(dead_code)]
 mod support;
 
+mod profiles;
+
 pub use support::TestFolder;
 use support::{Computer, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, catalog, named, start_helper};
 
@@ -29,8 +31,14 @@ const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPT: &str = include_str!("../ui/main.js");
-const STYLE: &str = include_str!("../ui/style.css");
+const SCRIPTS: [&str; 2] = [
+    include_str!("../ui/main.js"),
+    include_str!("../ui/profile.js"),
+];
+const STYLES: [&str; 2] = [
+    include_str!("../ui/style.css"),
+    include_str!("../ui/profile.css"),
+];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
     ("horizon", include_str!("../ui/horizon.css")),
@@ -55,9 +63,26 @@ fn window_stays_locked_down() {
 /// Každý ďalší príkaz okna treba najprv premyslieť v docs/bezpecnost.md.
 #[test]
 fn window_has_only_known_commands() {
-    let commands = ["overview", "inspect", "apply", "last", "undo", "show_log"];
-    let list = format!("&{commands:?}");
-    assert!(BUILD.contains(&format!("COMMANDS: &[&str] = {list};")));
+    let commands = [
+        "overview",
+        "inspect",
+        "apply",
+        "last",
+        "undo",
+        "show_log",
+        "profiles",
+        "load_profile",
+        "save_profile",
+    ];
+    let list = BUILD.split_once("COMMANDS: &[&str] = &[").unwrap().1;
+    let list = list
+        .split_once("];")
+        .unwrap()
+        .0
+        .split('"')
+        .skip(1)
+        .step_by(2);
+    assert_eq!(list.collect::<Vec<_>>(), commands);
     let allowed: Vec<&str> = CAPABILITY
         .split('"')
         .filter(|t| t.starts_with("allow-"))
@@ -66,14 +91,24 @@ fn window_has_only_known_commands() {
     assert_eq!(allowed, expected);
     assert!(!CAPABILITY.contains("core:") && !CAPABILITY.contains("default"));
     assert_eq!(MAIN.matches("#[tauri::command").count(), commands.len());
-    // Vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh.
-    for (command, inputs) in [("last", 0), ("undo", 1), ("show_log", 0), ("overview", 0)] {
+    // Vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh. Pri
+    // profile stačí názov a jedno z dvoch miest, pri ukladaní overovaný `Draft`.
+    for (command, inputs, channels) in [
+        ("last", 0, 0),
+        ("undo", 1, 1),
+        ("show_log", 0, 0),
+        ("overview", 0, 0),
+        ("profiles", 0, 0),
+        ("load_profile", 2, 0),
+        ("save_profile", 1, 0),
+    ] {
         let start = MAIN.find(&format!("fn {command}(")).unwrap();
         let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
         let types = header.matches(": ").count();
         let own = header.matches(": State<").count() + header.matches(": WebviewWindow").count();
         assert_eq!(types - own, inputs, "{header}");
-        assert_eq!(header.matches("Channel<Progress>").count(), inputs);
+        assert_eq!(header.matches("Channel<Progress>").count(), channels);
+        assert!(!header.contains("Path"), "{header}");
     }
 }
 
@@ -81,11 +116,13 @@ fn window_has_only_known_commands() {
 fn page_has_no_inline_code_or_remote_content() {
     assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
     assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
-    assert_eq!(PAGE.matches("<script").count(), 1);
-    assert!(PAGE.contains(r#"<script src="main.js" defer></script>"#));
+    assert_eq!(PAGE.matches("<script").count(), SCRIPTS.len());
+    for file in ["main.js", "profile.js"] {
+        assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
+    }
     // údaje sa do stránky vkladajú iba ako text
     for danger in ["HTML", "eval", "http", "setTimeout", "setInterval"] {
-        assert!(!SCRIPT.contains(danger), "{danger}");
+        assert!(!SCRIPTS.concat().contains(danger), "{danger}");
     }
 }
 
@@ -98,7 +135,7 @@ fn every_look_is_offered_and_needs_nothing_from_outside() {
         assert!(PAGE.contains(&format!(r#"href="{name}.css""#)));
         assert!(style.contains(&format!(r#"[data-look="{name}"] {{"#)));
     }
-    for style in LOOKS.map(|(_, style)| style).into_iter().chain([STYLE]) {
+    for style in LOOKS.map(|(_, style)| style).into_iter().chain(STYLES) {
         // v pokoji sa nič nehýbe a nič sa nesťahuje
         for danger in ["url(", "@import", "@font-face", "animation", "http"] {
             assert!(!style.contains(danger), "{danger}");
@@ -167,6 +204,8 @@ impl Bench {
                 (self.data.0.display().to_string(), "%LOCALAPPDATA%"),
             ]),
             now: [2026, 12, 22, 9, 5, 7],
+            intro: Vec::new(),
+            problems: Vec::new(),
         }
     }
 

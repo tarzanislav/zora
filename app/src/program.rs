@@ -22,6 +22,11 @@ impl Program {
         self.0.account_problem()
     }
 
+    /// Či program beží s právami správcu.
+    pub fn is_elevated(&self) -> bool {
+        self.0.is_elevated()
+    }
+
     /// Pripraví beh a odovzdá ho `work`. `owner` je značka okna pre otázku UAC.
     pub fn with<T>(
         &self,
@@ -29,34 +34,48 @@ impl Program {
         owner: isize,
         work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
     ) -> Result<T, String> {
-        use zora_win::names::computer_name;
-
-        use crate::log::Hidden;
-
-        let system = zora_win::ThisComputer;
         let data = zora_helper::windows::data_folder()?;
-        let computer = computer_name().unwrap_or_else(|_| "PC".to_owned());
-        let host = Host {
+        let session = self.0.session(&catalog.settings, owner);
+        Ok(work(session, &self.host(catalog, data)))
+    }
+
+    /// Ako [`Self::with`], ale bez okna a bez otázok ZORY.
+    pub fn unattended<T>(
+        &self,
+        catalog: &Catalog,
+        work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
+    ) -> Result<T, String> {
+        let data = self.0.unattended_folder()?;
+        std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+        let session = self.0.unattended(&catalog.settings);
+        Ok(work(session, &self.host(catalog, data)))
+    }
+
+    fn host<'a>(&self, catalog: &'a Catalog, data: std::path::PathBuf) -> Host<'a> {
+        let computer = zora_win::names::computer_name().unwrap_or_else(|_| "PC".to_owned());
+        Host {
             words: zora_core::describe::Words {
                 catalog: &catalog.settings,
-                system: &system,
+                system: &zora_win::ThisComputer,
             },
-            hidden: Hidden::new(personal(&data, &computer)),
+            hidden: crate::log::Hidden::new(personal(&computer)),
             data,
             beside: self.0.program_folder().map(ToOwned::to_owned),
             computer,
             now: local_time(None).unwrap_or_default(),
-        };
-        Ok(work(self.0.session(&catalog.settings, owner), &host))
+            intro: Vec::new(),
+            problems: Vec::new(),
+        }
     }
 }
 
 /// Čo by v zázname prezradilo človeka alebo počítač.
 #[cfg(windows)]
-fn personal(data: &std::path::Path, computer: &str) -> Vec<(String, &'static str)> {
+fn personal(computer: &str) -> Vec<(String, &'static str)> {
     let mut texts = vec![(computer.to_owned(), "<počítač>")];
     texts.extend(zora_win::process::user_name().map(|name| (name, "<konto>")));
     // …\Users\<konto>\AppData\Local\Zora; priečinok sa od mena konta môže líšiť
+    let data = zora_helper::windows::data_folder().unwrap_or_default();
     let local = data.parent();
     let profile = local.and_then(|p| p.parent()).and_then(|p| p.parent());
     let path = |path: &std::path::Path| path.to_string_lossy().into_owned();
@@ -89,6 +108,10 @@ impl Program {
         None
     }
 
+    pub fn is_elevated(&self) -> bool {
+        false
+    }
+
     pub fn with<T>(
         &self,
         _: &Catalog,
@@ -96,6 +119,14 @@ impl Program {
         _: impl FnOnce(Session<'_>, &Host<'_>) -> T,
     ) -> Result<T, String> {
         Err("Počítač vie ZORA zisťovať a meniť iba vo Windows.".to_owned())
+    }
+
+    pub fn unattended<T>(
+        &self,
+        catalog: &Catalog,
+        work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
+    ) -> Result<T, String> {
+        self.with(catalog, 0, work)
     }
 }
 

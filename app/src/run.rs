@@ -19,9 +19,10 @@ use zora_helper::Session;
 use zora_helper::protocol::{Reply, SetReport, SetResult, UndoResult};
 
 use crate::log::{Hidden, Log, file_name};
-use crate::view::{Finding, Kind, count, set_finding, undo_findings};
+use crate::view::{Finding, Kind, count, preview, set_finding, undo_findings};
 
 /// Čo beh potrebuje od počítača okrem [`Session`].
+#[derive(Clone)]
 pub struct Host<'a> {
     /// Kde sa hľadajú slová pre človeka.
     pub words: Words<'a>,
@@ -35,6 +36,10 @@ pub struct Host<'a> {
     pub hidden: Hidden,
     /// Dnešný miestny čas.
     pub now: [u16; 6],
+    /// Riadky na začiatok záznamu.
+    pub intro: Vec<String>,
+    /// Čo sa z výberu vynechalo ešte pred behom. Beh potom nie je celý.
+    pub problems: Vec<String>,
 }
 
 /// Správa o priebehu pre okno.
@@ -86,6 +91,8 @@ struct Run<'a> {
     words: Words<'a>,
     hidden: Hidden,
     undo: bool,
+    /// Či sa iba ukazuje, čo by sa zmenilo.
+    shown: bool,
     log: Log,
     send: &'a dyn Fn(Progress),
     rows: Vec<Finding>,
@@ -106,9 +113,7 @@ pub fn set(
 ) -> Result<Summary, String> {
     let _lock = lock(&host.data)?;
     let what = format!("nastavenie vybraných volieb ({})", settings.len());
-    let typed = settings.iter().filter_map(|setting| setting.text());
-    let typed = typed.map(|(field, text)| (field.name.place(), State::Name(Name(text.to_owned()))));
-    let hidden = hidden(host, typed);
+    let hidden = hidden(host, typed(settings));
     let run = RefCell::new(Run::start(host, hidden, send, &what, settings.len(), false));
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -116,7 +121,7 @@ pub fn set(
     }));
     drop(session);
     let mut run = run.into_inner();
-    let mut problems = Vec::new();
+    let mut problems = host.problems.clone();
     if let Err(payload) = result {
         problems.push(interrupted(&*payload));
         for setting in settings {
@@ -133,6 +138,49 @@ pub fn set(
         }
     }
     Ok(run.finish(problems, host.beside.as_deref()))
+}
+
+/// Do záznamu napíše, čo by sa zmenilo, a nezmení nič. `skipped` hovorí, prečo by sa voľby konta
+/// vynechali.
+pub fn show(settings: &[&Setting], host: &Host<'_>, skipped: Option<&str>) -> Summary {
+    let what = format!("iba ukážka vybraných volieb ({})", settings.len());
+    let hidden = hidden(host, typed(settings));
+    let mut run = Run::start(host, hidden, &|_| {}, &what, settings.len(), false);
+    run.shown = true;
+    for setting in settings {
+        let row = match skipped {
+            Some(reason) if setting.scope == Scope::Account => {
+                let report = SetReport::Skipped(reason.to_owned());
+                let result = SetResult {
+                    setting: setting.id.clone(),
+                    report,
+                    left_out: Vec::new(),
+                };
+                set_finding(&result, host.words)
+            }
+            _ => preview(setting, host.words),
+        };
+        run.write_row(&row);
+        run.done += 1;
+        run.rows.push(row);
+    }
+    run.finish(host.problems.clone(), host.beside.as_deref())
+}
+
+/// Do záznamu napíše, prečo sa beh ani nezačal.
+pub fn refuse(host: &Host<'_>, reason: &str) {
+    let hidden = hidden(host, std::iter::empty());
+    let mut run = Run::start(host, hidden, &|_| {}, "beh bez otázok", 0, false);
+    run.log.line("Práca sa nezačala");
+    run.write(reason);
+    run.log.line("Koniec záznamu.");
+    run.log.finish(host.beside.as_deref());
+}
+
+/// Názvy, ktoré človek napísal do volieb.
+fn typed(settings: &[&Setting]) -> impl Iterator<Item = (Place, State)> {
+    let typed = settings.iter().filter_map(|setting| setting.text());
+    typed.map(|(field, text)| (field.name.place(), State::Name(Name(text.to_owned()))))
 }
 
 /// Vráti posledný beh. Chybu vráti iba vtedy, keď sa vracanie vôbec nezačalo.
@@ -318,6 +366,7 @@ impl<'a> Run<'a> {
             words: host.words,
             hidden,
             undo,
+            shown: false,
             log: Log::start(&host.data, file_name(&host.computer, host.now)),
             send,
             rows: Vec::new(),
@@ -333,6 +382,9 @@ impl<'a> Run<'a> {
             "Začiatok: {day}. {month}. {year} {hour}:{minute:02}:{second:02}"
         ));
         run.write(&windows(host.words.system));
+        for line in &host.intro {
+            run.write(line);
+        }
         run.log.line("");
         run
     }
@@ -420,10 +472,14 @@ impl<'a> Run<'a> {
 
     fn finish(mut self, problems: Vec<String>, beside: Option<&Path>) -> Summary {
         let mut summary = summarize(self.rows, self.undo, self.words);
+        if self.shown {
+            summary.title = SHOWN;
+        }
         let own = summary.lines.len();
         for problem in problems {
             summary.title = match summary.title {
                 NOTHING_UNDONE | FAILED => FAILED,
+                SHOWN => SHOWN,
                 _ => PARTLY,
             };
             summary
@@ -459,6 +515,7 @@ impl<'a> Run<'a> {
 const DONE: &str = "Hotovo";
 const PARTLY: &str = "Hotovo iba čiastočne";
 const FAILED: &str = "Nepodarilo sa";
+const SHOWN: &str = "Iba ukážka, nič sa nezmenilo";
 const NOTHING_SET: &str = "Netrebalo zmeniť nič";
 const NOTHING_UNDONE: &str = "Nevrátilo sa nič";
 
@@ -481,6 +538,7 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
     };
     let parts = [
         (if undo { "vrátené" } else { "zmenené" }, changed),
+        ("treba zmeniť", amount(Kind::Change)),
         (already, amount(Kind::AlreadySet)),
         ("medzitým zmenené inak, ostáva tak", amount(Kind::Kept)),
         ("vynechané", amount(Kind::Skipped)),

@@ -20,7 +20,7 @@ use zora_win::security::{describe, local_app_data, random_key};
 
 use crate::access::{self, FolderAccess};
 use crate::protocol::{Reply, send};
-use crate::{Folder, Link, Records, Session, run_number, serve};
+use crate::{Folder, Link, Records, Session, Wire, run_number, serve};
 
 /// Prvý parameter skrytej časti, za ním nasleduje kľúč kanála. Nikomu inému neslúži.
 const SWITCH: &str = "--skryta-cast";
@@ -36,6 +36,10 @@ const ALWAYS_ELEVATED: &str = "toto konto má práva správcu stále (UAC je vyp
                                a spusti ZORU obyčajným dvojklikom.";
 const OTHER_ACCOUNT: &str = "ZORA beží pod iným kontom, než ktoré je prihlásené. Spusti ju \
                              obyčajným dvojklikom.";
+const UNATTENDED_ELEVATED: &str = "ZORA beží s právami správcu, preto zmení iba počítač. Voľby \
+                                   konta nastaví, keď ju spustíš pod prihláseným kontom bez nich";
+const NOBODY: &str = "o práva správcu nemá kto požiadať, pri tomto spustení nikto nie je pri \
+                      obrazovke";
 const NO_WINDOW: &str = "ZORA sa nespúšťa ako správca. Spusti ju obyčajným dvojklikom; o práva \
                          správcu si povie sama, keď ich bude treba.";
 
@@ -185,6 +189,35 @@ impl Window {
         }
     }
 
+    /// Či program beží s právami správcu, teda aj pod kontom SYSTEM.
+    pub fn is_elevated(&self) -> bool {
+        matches!(self.rights, Rights::Elevated | Rights::AlwaysElevated)
+    }
+
+    /// Beh bez okna a bez otázok ZORY. S právami správcu mení počítač priamo a konto nikdy, bez nich
+    /// sa raz opýta Windows, ak sa má koho.
+    pub fn unattended<'a>(&'a self, catalog: &'a [Setting]) -> Session<'a> {
+        let mut session = self.session(catalog, 0);
+        if self.is_elevated() {
+            session.account = Err(UNATTENDED_ELEVATED.to_owned());
+            session.helper = Box::new(serve_here);
+        } else if !process::has_screen() {
+            session.helper = Box::new(|| Err(NOBODY.to_owned()));
+        }
+        session
+    }
+
+    /// Kam patrí záznam behu bez otázok. So zvýšenými právami sa do profilu konta nezapisuje, preto
+    /// `Logs` vo Windows, kam bežné konto nezapíše.
+    pub fn unattended_folder(&self) -> Result<PathBuf, String> {
+        if !self.is_elevated() {
+            return data_folder();
+        }
+        let mut folder = process::system_folder().map_err(text)?;
+        folder.pop();
+        Ok(folder.join("Logs").join("Zora"))
+    }
+
     /// Kto môže vymeniť program alebo k nemu niečo pridať.
     pub fn folder_access(&self) -> FolderAccess {
         let judge = || {
@@ -242,6 +275,21 @@ impl Window {
         let pipe = server.accept(&helper, CONNECT).map_err(text)?;
         Ok(Box::new(pipe))
     }
+}
+
+/// Skrytá časť v inom vlákne tohto programu, ktorý práva správcu už má. Pravidlá aj záznamy má tie
+/// isté ako samostatná.
+fn serve_here() -> Result<Box<dyn Link>, String> {
+    if !process::is_administrator().map_err(text)? {
+        return Err("Windows nepridelil práva správcu".to_owned());
+    }
+    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let (window, mut link) = Wire::pair().map_err(text)?;
+    std::thread::spawn(move || {
+        let records = ComputerRecords::default();
+        serve(&mut link, &mut ThisComputer, &catalog.settings, &records)
+    });
+    Ok(Box::new(window))
 }
 
 /// Jediný priečinok ZORY v profile konta.

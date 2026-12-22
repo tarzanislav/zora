@@ -59,6 +59,8 @@ struct FieldView {
     label: String,
     hint: String,
     example: String,
+    /// Či text patrí iba jednému počítaču, takže do spoločného profilu nepatrí.
+    unique: bool,
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -181,6 +183,7 @@ fn setting_view(setting: &Setting) -> SettingView {
             label: field.label.clone(),
             hint: field.hint.clone(),
             example: field.example.clone(),
+            unique: field.name == Named::Computer,
         }),
     }
 }
@@ -226,7 +229,7 @@ pub fn inspect(
     let findings = settings.iter().zip(filled).map(|(setting, filled)| {
         let problem = match filled {
             Ok(filled) => match clash(system, &filled, &valid) {
-                None => return finding(plan(system, [&filled]).remove(0), words),
+                None => return preview(&filled, words),
                 Some(problem) => problem.to_owned(),
             },
             Err(problem) => problem,
@@ -244,6 +247,11 @@ pub fn inspect(
         }
     });
     Ok(findings.collect())
+}
+
+/// Čo by overená voľba zmenila. Iba číta.
+pub fn preview(setting: &Setting, words: Words<'_>) -> Finding {
+    finding(plan(words.system, [setting]).remove(0), words)
 }
 
 /// Nájde voľby, ktoré si okno vypýtalo.
