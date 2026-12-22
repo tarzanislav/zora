@@ -27,8 +27,8 @@ public static class Reg {
     public static void Klaves(byte k) { keybd_event(k, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); keybd_event(k, 0, 2, UIntPtr.Zero); }
 }
 '@
-$A = [Windows.Automation.AutomationElement]
-$koren = $A::RootElement
+$Aut = [Windows.Automation.AutomationElement]
+$koren = $Aut::RootElement
 $vsetko = [Windows.Automation.Condition]::TrueCondition
 function Rozdiel($a) {
     $r = [Reg]::Rozdiel($a, [Reg]::Snimka())

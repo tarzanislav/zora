@@ -1,6 +1,6 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
-//! efekty, Prieskumník, zvuky, názov počítača a pracovná skupina, zistenie verzie, práva a spojenie
-//! s druhou časťou programu.
+//! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, zistenie
+//! verzie, práva a spojenie s druhou časťou programu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA iba samu seba; Prieskumníka vie
 //! požiadať, aby ukázal súbor, ten sa však pritom neotvorí.
@@ -27,10 +27,12 @@ pub mod security;
 mod service;
 pub mod shell;
 mod sounds;
+mod sticky_keys;
 #[cfg(test)]
 mod tests;
 mod time_zone;
 mod version;
+mod volume;
 
 use zora_core::names::Name;
 use zora_core::state::{Place, State};
@@ -58,8 +60,10 @@ impl System for ThisComputer {
             Place::SystemParameter(effect) => State::Switch(desktop::read_effect(*effect)?),
             Place::Explorer(option) => State::Switch(desktop::read_explorer(*option)),
             Place::Sounds => return sounds::read(),
+            Place::StickyKeysShortcut => return sticky_keys::read(),
             Place::Workgroup => return network::read_workgroup(),
             Place::ComputerName => return network::read_computer(),
+            Place::VolumeLabel => State::Label(volume::read()?),
         };
         Ok(Reading::Found(state))
     }
@@ -91,8 +95,10 @@ impl System for ThisComputer {
                 Ok(())
             }
             (Place::Sounds, State::Sounds(sounds)) => sounds::write(sounds),
+            (Place::StickyKeysShortcut, State::Switch(enabled)) => sticky_keys::write(*enabled),
             (Place::Workgroup, State::Name(name)) => network::write_workgroup(name),
             (Place::ComputerName, State::Name(name)) => network::write_computer(name),
+            (Place::VolumeLabel, State::Label(label)) => volume::write(label),
             _ => Err(SystemError::UnexpectedType),
         }
     }

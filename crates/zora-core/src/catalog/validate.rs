@@ -205,7 +205,10 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
     match (operation, scope) {
         (Operation::Registry(_) | Operation::Policy(_), _)
         | (
-            Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::SoundScheme(_),
+            Operation::SystemParameter(_)
+            | Operation::Explorer(_)
+            | Operation::SoundScheme(_)
+            | Operation::StickyKeysShortcut(_),
             Scope::Account,
         )
         | (
@@ -249,6 +252,7 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::SoundScheme(_)
+        | Operation::StickyKeysShortcut(_)
         | Operation::Special(_) => {}
     }
 }

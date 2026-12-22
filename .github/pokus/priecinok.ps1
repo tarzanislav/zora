@@ -44,7 +44,7 @@ Rozdiel $prazdne
 $pouzit = [Strom]::Dieta($d, 'Button', 12321)
 function Prepni($h) {
     $null = [Strom]::SendMessageW($strom, 0x110B, [IntPtr] 9, $h); Start-Sleep -Milliseconds 200
-    $null = [Strom]::SendMessageW($strom, 0x100, [IntPtr] 32, [IntPtr] 1); $null = [Strom]::SendMessageW($strom, 0x101, [IntPtr] 32, [IntPtr] 1); Start-Sleep -Milliseconds 300
+    $null = [Strom]::PostMessageW($strom, 0x100, [IntPtr] 32, [IntPtr] 1); $null = [Strom]::PostMessageW($strom, 0x101, [IntPtr] 32, [IntPtr] 1); Start-Sleep -Milliseconds 600
     $z = [Strom]::IsWindowEnabled($pouzit)
     $null = [Strom]::PostMessageW($pouzit, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 2
     if ([Strom]::IsWindowEnabled($pouzit)) { $null = [Strom]::SendMessageW($d, 0x471, [IntPtr] 4, [IntPtr]::Zero); Start-Sleep 2 }
@@ -52,7 +52,7 @@ function Prepni($h) {
 }
 $polozky = [Strom]::Vsetky($strom, [IntPtr]::Zero, 0)
 "poloziek $($polozky.Count)"; $polozky | ForEach-Object { "   $([Strom]::Polozka($strom, $_))" }
-foreach ($h in $polozky) {
+foreach ($h in $polozky | Select-Object -Skip 13) {
     foreach ($k in 1..2) { $a = [Reg]::Snimka(); $pred = [Strom]::Polozka($strom, $h); $x = Prepni $h; "   POLOZKA $pred -> $([Strom]::Polozka($strom, $h))"; $x; Rozdiel $a }
 }
 Stop-Process -Id $r.Id -Force -ErrorAction SilentlyContinue
