@@ -239,9 +239,11 @@ function CudziKanal([string] $subor) {
     $kluc = NahodnyKluc
     $kanal = [IO.Pipes.NamedPipeServerStream]::new("zora-$kluc", 'InOut', 1, 'Byte', 'Asynchronous')
     try {
+        # Čaká sa už vopred: kto sa pripojí a hneď odíde, toho by neskoršie čakanie nevidelo.
+        $pripojenie = $kanal.WaitForConnectionAsync()
         $proces = Start-Process cmd.exe "/v:on /d /c start /wait `"`" `"$subor`" --skryta-cast $kluc & exit !errorlevel!" -PassThru -WindowStyle Hidden
         $null = $proces.Handle # bez toho by sa stratil kód ukončenia
-        Over $kanal.WaitForConnectionAsync().Wait(30000) 'skrytá časť sa nepripojila, skúška nič neskúša'
+        Over $pripojenie.Wait(30000) 'skrytá časť sa nepripojila, skúška nič neskúša'
         $citanie = $kanal.ReadAsync([byte[]]::new(16), 0, 16)
         Over $citanie.Wait(30000) 'skrytá časť sa neodpojila'
         Over ($citanie.Result -eq 0) 'skrytá časť cudziemu programu niečo poslala'
