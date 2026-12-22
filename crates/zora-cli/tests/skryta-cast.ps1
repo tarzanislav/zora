@@ -43,7 +43,7 @@ function Over([bool] $plati, [string] $inak) {
 }
 
 function Obsahuje([string] $text, [string] $cast) {
-    Over $text.Contains($cast) "chýba „$cast“ vo výstupe: $($text.Trim())"
+    Over $text.Contains($cast) "chýba <$cast> vo výstupe: $($text.Trim())"
 }
 
 # ---- kto spúšťa ----
@@ -257,8 +257,8 @@ function CudziKanal([string] $subor) {
     foreach ($zle in '--skryta-cast', '--skryta-cast ..\x', "--skryta-cast $kluc", "--skryta-cast $kluc nastav") {
         $proces = Start-Process $subor $zle -PassThru -WindowStyle Hidden
         $null = $proces.Handle
-        Over $proces.WaitForExit(90000) "„$zle“ neskončilo"
-        Over ($proces.ExitCode -eq 1) "„$zle“ skončilo s kódom $($proces.ExitCode)"
+        Over $proces.WaitForExit(90000) "<$zle> neskončilo"
+        Over ($proces.ExitCode -eq 1) "<$zle> skončilo s kódom $($proces.ExitCode)"
     }
 }
 
@@ -299,7 +299,7 @@ function IbaSystemove([string] $subor) {
     Over ($script:nacitala.Count -gt 5 -and -not $cudzie) "na konci práce má načítané: $($cudzie -join ', ')"
 }
 
-$vsetky = 'casove-pasmo', 'obrazovka-spanok', 'veko-tlacidlo', 'edge-na-pozadi', 'automaticke-prehravanie', 'pomoc-na-dialku', 'vzdialeny-register'
+$vsetky = 'casove-pasmo', 'obrazovka-spanok', 'veko-tlacidlo', 'edge-na-pozadi', 'automaticke-prehravanie', 'pomoc-na-dialku', 'vzdialeny-register', 'bez-zvuku-pri-spusteni'
 $nove = '{"id":"pocitac.skupina","text":"SKUPINA"},{"id":"pocitac.nazov","text":"PC-01"}'
 $vsetky = '{"set":[' + (($vsetky | ForEach-Object { '{"id":"pocitac.' + $_ + '","text":null}' }) -join ',') + ",$nove]}"
 
@@ -345,7 +345,7 @@ if ($Zora) {
     }
     Skuska 'Zora.exe: skrytá časť má na konci práce iba knižnice zo System32' {
         $spravy = Rozhovor "$okno\Zora.exe" $vsetky
-        Over (($spravy | Where-Object set).Count -eq 9) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
+        Over (($spravy | Where-Object set).Count -eq 10) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$okno\Zora.exe"
         "$($script:nacitala.Count) modulov"
     }
@@ -543,6 +543,35 @@ if ($Cli) {
         Over ($stavy[2] -eq $povodneNazvy -and (Nazvy) -eq $povodneNazvy) "po vrátení: $($stavy[2])"
         Over (-not (Zaznamy)) 'záznam ostal'
     }
+    Skuska 'ikony, zvuky a zvuk pri spustení cez UAC: zmena, druhý beh, podvrhnutý záznam a presné vrátenie' {
+        $prikaz = "& $program\zora-cli.exe nastav konto.ikony-na-ploche konto.bez-zvukov pocitac.bez-zvuku-pri-spusteni --naozaj"
+        $vsetko = { (& pwsh -NoProfile -File $stav) -join "`n" }
+        $pred = & $vsetko
+        $text = AkoKonto (Prihlaseny) $prikaz
+        $po = & $vsetko
+        foreach ($riadok in 'ikony\NewStartPanel [{645FF040-5081-101B-9F08-00AA002F954E}] = DWord 0', 'zvuky\Schemes [] = String .None', 'zvuk pri spusteni = DWord 1') {
+            Over $po.Contains($riadok) "neplatí ${riadok}: $text"
+        }
+        Obsahuje $text 'zvuky Windows: '
+        Over ([regex]::Matches($text, 'zvuky Windows: ').Count -eq 1) "zvuky majú mať jeden riadok: $text"
+        Obsahuje (AkoKonto (Prihlaseny) $prikaz) 'vracať netreba nič'
+        # Záznam konta môže zmeniť ktorýkoľvek jeho program. Názov, ktorý by ukázal na iný kľúč, neprejde.
+        $zaznam = Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json" | Sort-Object Name | Select-Object -Last 1
+        $pravy = [IO.File]::ReadAllText($zaznam.FullName)
+        Obsahuje $pravy '"SystemHand"'
+        [IO.File]::WriteAllText($zaznam.FullName, $pravy.Replace('"SystemHand"', '"..\\..\\SystemHand"'))
+        $text = AkoKonto (Prihlaseny) "& $program\zora-cli.exe vrat --naozaj"
+        Obsahuje $text 'odmietnuté: hodnota v zázname nie je prípustná'
+        $zvuky = { param($stav) ($stav -split "`n" -match '^zvuky') -join "`n" }
+        Over ((& $zvuky (& $vsetko)) -eq (& $zvuky $po)) "podvrhnutý záznam zmenil zvuky: $text"
+        [IO.File]::WriteAllText($zaznam.FullName, $pravy)
+        $text = AkoKonto (Prihlaseny) "& $program\zora-cli.exe vrat --naozaj"
+        $teraz = & $vsetko
+        $rozdiel = Compare-Object ($pred -split "`n") ($teraz -split "`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+        Over (-not $rozdiel) "po vrátení: $($rozdiel -join '; '): $text"
+        Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json")) 'záznam ostal'
+        "$(($pred -split "`n" -match '^(ikony|zvuky)').Count) riadkov registra konta"
+    }
     Skuska 'skrytá časť zlý, chýbajúci ani cudzí text neprijme a nezmení nič' {
         $skupina = (Get-CimInstance Win32_ComputerSystem).Workgroup
         $zle = '"pocitac.nazov","text":"PC 01"', '"pocitac.nazov","text":null', '"pocitac.nazov","text":"1234567890123456"', '"pocitac.pomoc-na-dialku","text":"PC-01"',
@@ -601,7 +630,7 @@ if ($Cli) {
     }
     Skuska 'skrytá časť má na konci práce so všetkými voľbami iba knižnice zo System32' {
         $spravy = Rozhovor "$program\zora-cli.exe" $vsetky
-        Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 8) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
+        Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 9) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$program\zora-cli.exe"
         $nastavilo = $script:nacitala.Count
         $null = Rozhovor "$program\zora-cli.exe" '"undo"'

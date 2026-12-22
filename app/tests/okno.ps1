@@ -27,7 +27,7 @@ try {
 
     # ---- zoznam ----
     $najdene = [ordered]@{}
-    foreach ($skupina in 0..4) {
+    foreach ($skupina in 0..5) {
         $skupiny = @(Prvky $druhy::Button | Where-Object { $_.Current.Name -match 'vybrané \d+ z \d+' })
         Stlac $skupiny[$skupina]
         Start-Sleep -Milliseconds 300
@@ -81,9 +81,9 @@ try {
     # ---- výber a Iba ukáž ----
     if ($windows11) {
         $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        $null = Pockaj 'menej vybraných' { (Texty) -contains '8 vybraných volieb' } 10
+        $null = Pockaj 'menej vybraných' { (Texty) -contains '11 vybraných volieb' } 10
         $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
-        $null = Pockaj 'znova všetky' { (Texty) -contains '9 vybraných volieb' } 10
+        $null = Pockaj 'znova všetky' { (Texty) -contains '12 vybraných volieb' } 10
         Stlac (Tlacidlo '^Iba ukáž$')
         $suhrn = Pockaj 'náhľad' { Texty | Where-Object { $_ -match '^Zmeniť treba' } | Select-Object -First 1 }
         $menene = @($najdene.Keys | Where-Object { $najdene[$_] -match '^Treba zmeniť' })
@@ -93,7 +93,7 @@ try {
         $chyba = $katalog.name | Where-Object { $_ -notin $texty -and $_ -notin $sTextom }
         Over (-not $chyba) "v náhľade chýba: $($chyba -join ', ')"
         # register a služby slovami, nie technickým názvom a číslom
-        foreach ($text in 'rozhoduje Windows', 'zakázaná', 'vypnuté pre všetky jednotky') { Over ($texty -contains $text) "v náhľade chýba „$text“" }
+        foreach ($text in 'rozhoduje Windows', 'zakázaná', 'vypnuté pre všetky jednotky') { Over ($texty -contains $text) "v náhľade chýba <$text>" }
         $technicke = $texty | Where-Object { $_ -match 'fAllowToGetHelp|NoDriveType|ModeEnabled|RemoteRegistry|nenastavené' }
         Over (-not $technicke) "v náhľade je technický názov: $($technicke -join ', ')"
         Stlac (Tlacidlo '^Späť na výber$')

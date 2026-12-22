@@ -11,6 +11,7 @@ if ($env:ZORA_ALLOW_SYSTEM_CHANGES -ne '1') {
     exit 1
 }
 . $PSScriptRoot/spolocne.ps1
+. $PSScriptRoot/okna-windows.ps1
 Add-Type -Namespace Zora -Name Popredie -MemberDefinition @'
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr okno, uint vztah);
@@ -73,7 +74,7 @@ function Log([string] $koniec) {
     foreach ($nazov in 'PC-01', 'SKUPINA', $skupina) { Over (-not $text.Contains($nazov)) "v zázname je názov počítača alebo skupiny: $text" }
     foreach ($tajne in $env:USERNAME, $env:COMPUTERNAME, '\\', $env:USERPROFILE) { Over (-not $text.Contains($tajne, 'OrdinalIgnoreCase')) 'v zázname je meno konta, počítača alebo cesta v sieti' }
     if ($koniec) {
-        Over ($text.Contains("`n$koniec`r`n") -and $text.EndsWith("Koniec záznamu.`r`n")) "záznam nekončí „$koniec“: $text"
+        Over ($text.Contains("`n$koniec`r`n") -and $text.EndsWith("Koniec záznamu.`r`n")) "záznam nekončí <$koniec>: $text"
         Over ((Get-Content "$vedla\logy\$($subor.Name)" -Raw) -eq $text) 'kópia vedľa programu je iná'
     }
     $text
@@ -84,7 +85,14 @@ function Rozdiel([string] $a, [string] $b) {
 }
 
 # Čo voľby konta samy o sebe zmenia; zvyšok stavu je počítač.
-function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty)' }) -join "`n" }
+function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky)' }) -join "`n" }
+
+# Čo udalosti hrajú a ktorá schéma je vybraná; ostatné je iba pamäť okna Zvuk.
+function Hra([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -match '^zvuky\\Schemes( \[\]|\\Apps\\.*\\\.Current \[\]) = ' }) -join "`n" }
+
+# Viditeľné ikony z tých, ktoré ZORA ukazuje. Prieskumník ich po oznámení kreslí s oneskorením.
+$ikony = 'This PC', $env:USERNAME, 'Network', 'Control Panel', 'Recycle Bin'
+function NaPloche { $vidno = [OknaWindows]::Plocha(); ($ikony | Where-Object { $_ -in $vidno }) -join ', ' }
 
 # Odteraz sa Windows naozaj pýta a čaká na človeka.
 function PytajSa([bool] $ano) {
@@ -102,6 +110,22 @@ try {
     New-Item -ItemType Directory $vedla | Out-Null
     Copy-Item $Zora "$vedla\Zora.exe"
     tzutil /s 'Pacific Standard Time'
+    # Ikony ako na čistom konte. Medzi zvukmi je jeden vlastný, zapísaný iným typom než ostatné.
+    Remove-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons -Recurse -Force -ErrorAction SilentlyContinue
+    Set-Item HKCU:\AppEvents\Schemes .Default
+    Set-Item HKCU:\AppEvents\Schemes\Apps\.Default\SystemHand\.Current '%SystemRoot%\media\Alarm01.wav' -Type ExpandString
+    # Čo zapíše samo okno Zvuk, keď v ňom človek vyberie „No Sounds“. Vetva sa potom celá vráti.
+    $zvuky = "$praca\zvuky.reg"
+    function ObnovZvuky { reg delete HKCU\AppEvents /f 2>&1 | Out-Null; reg import $zvuky 2>&1 | Out-Null; Over ($LASTEXITCODE -eq 0) 'zvuky sa nevrátili' }
+    reg export HKCU\AppEvents $zvuky /y | Out-Null
+    $predOknom = StavPocitaca
+    $oknoPred = (OknoIkon), (OknoZvuku)
+    $plochaPred = NaPloche
+    $null = OknoZvuku 'No Sounds'
+    $hraWindows = Hra (StavPocitaca)
+    Over ($hraWindows -ne (Hra $predOknom) -and $hraWindows.Contains('zvuky\Schemes [] = String .None')) "okno Zvuk schému nevybralo: $(Rozdiel (Hra $predOknom) $hraWindows)"
+    ObnovZvuky
+    # Tlačidlo Použiť zapíše aj zvuk pri spustení; pôvodný stav je až tento.
     PripravKonto
     $predtym = Obsahy
     $pred = StavPocitaca
@@ -131,9 +155,14 @@ try {
     $suhrn = (Texty | Where-Object { $_ -match '^(Počet volieb|Až po|Keď budeš|Záznam:|Kópia:)' }) -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%' -replace [regex]::Escape($env:COMPUTERNAME), '<PC>' -join ' '
     foreach ($cast in 'zmenené: \d', 'Až po reštarte počítača', 'Záznam: ', 'Kópia: ') { Over ($suhrn -match $cast) "v súhrne chýba ${cast}: $suhrn" }
     $po = StavPocitaca
-    foreach ($riadok in 'pasmo = Central Europe Standard Time', 'sluzba = Disabled Stopped', 'edge pozadie = DWord 0', 'edge start = DWord 0', 'pomoc = DWord 0', 'prehravanie = DWord 255', 'pripony skryte = DWord 0', 'efekty = 0 0 0', 'siet 3c0bc021 \S+ = 900', 'siet 29f6c1db \S+ = 0', 'skupina = SKUPINA', 'nazov novy netbios = String PC-01', 'nazov novy dns = String PC-01', "nazov teraz dns = String $pocitac") {
-        Over ($po -match "(?m)^$riadok") "po nastavení neplatí „$riadok“: $po"
+    foreach ($riadok in 'pasmo = Central Europe Standard Time', 'sluzba = Disabled Stopped', 'edge pozadie = DWord 0', 'edge start = DWord 0', 'pomoc = DWord 0', 'prehravanie = DWord 255', 'pripony skryte = DWord 0', 'efekty = 0 0 0', 'siet 3c0bc021 \S+ = 900', 'siet 29f6c1db \S+ = 0', 'skupina = SKUPINA', 'nazov novy netbios = String PC-01', 'zvuk pri spusteni = DWord 1', 'zvuk pri spusteni v okne = DWord 1', 'nazov novy dns = String PC-01', "nazov teraz dns = String $pocitac") {
+        Over ($po -match "(?m)^$riadok") "po nastavení neplatí <$riadok>: $(IbaPocitac $po)"
     }
+    Over ((Hra $po) -eq $hraWindows) "zvuky sú iné, než aké po No Sounds nastaví Windows: $(Rozdiel $hraWindows (Hra $po))"
+    try { $null = Pockaj 'ikony na ploche' { (NaPloche) -eq ($ikony -join ', ') } 15 } catch { throw "$_; vidno: $(NaPloche)" }
+    $oknoPo = (OknoIkon), (OknoZvuku)
+    Over (($oknoPo -join '; ') -eq '1 1 1 1 1; No Sounds, pri spustení 0') "okná Windows ukazujú: $($oknoPo -join '; ')"
+    Over ((StavPocitaca) -eq $po) 'pohľad do okien Windows niečo zmenil, skúška je chybná'
     $textNastavenia = Log 'Hotovo'
     Over (@(Zaznamy).Count -eq 1 -and @(ZaznamyKonta).Count -eq 1) 'má byť jeden záznam na vrátenie pre počítač a jeden pre konto'
     $dobre.Add("nastavenie: $sucet $suhrn")
@@ -165,13 +194,19 @@ try {
     Stlac (Tlacidlo '^Vrátiť zmeny$')
     Nadpis 'Hotovo'
     $vratenie = $hodiny.Elapsed.TotalSeconds
+    $restart = MaText '^Až po reštarte'
+    Over ($restart -and $restart -notmatch 'Názov počítača') "pôvodný názov počítača už platí, reštart kvôli nemu netreba: $restart"
     $teraz = StavPocitaca
     Over ($teraz -eq $pred) "pôvodný stav nie je presný: $(Rozdiel $pred $teraz)"
     Over (-not (Zaznamy) -and -not (ZaznamyKonta)) 'záznam na vrátenie ostal'
     $null = Log 'Hotovo'
     Stlac (Tlacidlo '^Vrátiť zmeny$')
     $null = Pockaj 'niet čo vrátiť' { MaText '^Niet čo vrátiť\.$' } 10
-    $dobre.Add("vrátenie: $plan Stav je presne pôvodný.")
+    $oknoVratene = (OknoIkon), (OknoZvuku)
+    Over (($oknoVratene -join '; ') -eq ($oknoPred -join '; ')) "okná Windows po vrátení ukazujú: $($oknoVratene -join '; ')"
+    $null = Pockaj 'pôvodné ikony na ploche' { (NaPloche) -eq $plochaPred } 15
+    $dobre.Add("vrátenie: $plan Stav je presne pôvodný, porovnaných riadkov $(($pred -split "`n").Count).")
+    $dobre.Add("okná Windows (ikony; schéma): pred $($oknoPred -join '; ') → po nastavení $($oknoPo -join '; ') → po vrátení ako pred; na ploche $plochaPred → $($ikony[0]), <konto>, $($ikony[2..4] -join ', ')")
     Zatvor
 
     # ---- človek povolenie odmietne; medzitým zavretie okna a druhé okno ----
@@ -239,6 +274,32 @@ try {
     Over ((StavPocitaca) -eq $pred) 'po páde ostala zmena'
     $dobre.Add('násilné ukončenie: záznam ostal, ďalšie spustenie je v poriadku')
 
+    # ---- schému Bez zvukov, ktorú nastavila ZORA, zmení človek sám v okne Windows ----
+    $hraPred = Hra (StavPocitaca)
+    Spusti
+    PytajSa $true
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    Stlac (Tlacidlo '^Nastaviť \d+')
+    CakajNaOtazku
+    ZavriOtazku
+    Nadpis 'Hotovo iba čiastočne'
+    PytajSa $false
+    Over ((Hra (StavPocitaca)) -eq $hraWindows) 'zvuky konta sa nenastavili'
+    $vybral = OknoZvuku 'Windows Default'
+    $hraju = { param($hra) @($hra -split "`n" -match '\.wav$').Count }
+    $hraju = (& $hraju (Hra (StavPocitaca))) - (& $hraju $hraWindows)
+    Over ($vybral -match '^Windows Default' -and $hraju -ge 20) "po výbere v okne Windows hrá iba $hraju udalostí: $vybral"
+    Potvrdenie '^Vrátiť zmeny$' 'Naozaj vrátiť posledné zmeny?'
+    Over ([bool] (MaText 'zvuky Windows: medzitým to niekto zmenil na „schéma Windows“')) 'okno nehovorí, že schému zmenil človek'
+    $rucne = Hra (StavPocitaca)
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    Nadpis 'Hotovo'
+    Over ((Hra (StavPocitaca)) -eq $rucne) 'vrátenie prepísalo schému, ktorú si človek vybral'
+    Zatvor
+    ObnovZvuky
+    Over ((Hra (StavPocitaca)) -eq $hraPred) 'zvuky po skúške nie sú pôvodné'
+    $dobre.Add("po Bez zvukov vráti okno Windows predvolenú schému, hrá $hraju udalostí; ZORA ju potom neprepíše")
+
     # ---- čo po ZORE ostane ----
     $nove = Obsahy | Where-Object { $_ -notin $predtym } | ForEach-Object { $_ -replace [regex]::Escape($env:USERPROFILE), '~' }
     $webview = Get-ChildItem "$profil\WebView2" -Recurse -Force -File | Measure-Object Length -Sum
@@ -247,7 +308,7 @@ try {
     Over ($priProgrameJe -eq 'logy, Zora.exe') "vedľa programu je: $priProgrameJe"
     Over (-not (Test-Path "$env:LOCALAPPDATA\io.github.tarzanislav.zora")) 'WebView2 má súbory aj inde'
     $kluc = Test-Path HKLM:\SOFTWARE\Zora
-    $dobre.Add("po piatich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
+    $dobre.Add("po šiestich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
 } catch {
     $vidno = try { (Texty | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' | ' } catch { 'nič' }
     $vidno = $vidno -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%'
