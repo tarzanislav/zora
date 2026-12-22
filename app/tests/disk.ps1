@@ -201,10 +201,10 @@ function Otvor {
         Stlac (& $skupiny)[$poradie]
         Start-Sleep -Milliseconds 300
         # Skupina zaškrtnutá iba sčasti sa najprv označí celá.
-        foreach ($tlacidlo in 'Označiť celú skupinu', 'Zrušiť celú skupinu') {
-            $cela = Prvky $druhy::Button | Where-Object { $_.Current.Name -eq $tlacidlo }
-            if ($cela) { Stlac $cela; Start-Sleep -Milliseconds 100 }
-        }
+        $zrus = { Prvky $druhy::Button | Where-Object { $_.Current.Name -eq 'Zrušiť celú skupinu' } }
+        $oznac = Prvky $druhy::Button | Where-Object { $_.Current.Name -eq 'Označiť celú skupinu' }
+        if ($oznac) { Stlac $oznac; $null = Pockaj 'celá skupina' $zrus 10 }
+        if (& $zrus) { Stlac (& $zrus) }
     }
     $null = Pockaj 'nič vybraté' { (Texty) -contains '0 vybraných volieb' } 10
     Stlac (Tlacidlo '^Sieť')
