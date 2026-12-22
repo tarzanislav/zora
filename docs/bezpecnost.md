@@ -64,7 +64,7 @@ Voľba „Bez zvukov Windows“ je jediná, pri ktorej názvy kľúčov registra
 
 ## Čo smie stránka okna
 
-Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto šesť príkazov, iné povolenie nemá:
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto deväť príkazov, iné povolenie nemá:
 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
@@ -74,6 +74,9 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `last` | nič | ukáže, čo by sa vrátilo, iba číta |
 | `undo` | nič | vráti posledný beh; ktorý to je, určuje záznam na počítači |
 | `show_log` | nič | požiada Prieskumníka, aby ukázal posledný záznam; súbor sa neotvorí |
+| `profiles` | nič | vypíše názvy profilov na dvoch miestach |
+| `load_profile` | názov profilu a ktoré z dvoch miest | prečíta a overí ho, výber zmení až stránka |
+| `save_profile` | názov, miesto, vzhľad a výber | uloží ho; existujúci prepíše iba po potvrdení |
 
 - Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta. Cestu, adresu, príkaz ani inú hodnotu stránka poslať nevie.
 - `apply` a `undo` posielajú priebeh kanálom, ktorý si stránka vytvorí pri volaní. Všeobecné udalosti Tauri povolené nie sú.
@@ -81,12 +84,38 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 - Potvrdenie: zameranie na tlačidle, ktoré mení, nikdy nie je. Prvých 0,7 sekundy a pri dvojkliku neplatí a podržaný Enter sa nepočíta.
 - Otázka UAC patrí oknu ZORY, takže neostane schovaná za ním.
 
+## Profil
+
+Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je to nedôveryhodný údaj.
+
+- Vie iba to, čo človek v okne: označenia volieb z katalógu, texty overené tými istými pravidlami, vzhľad a deň alebo noc. Cestu, príkaz ani hodnotu registra v ňom ZORA nepozná a neznáme pole odmietne.
+- Najviac 64 KB, UTF-8, žiadne pole ani voľba dvakrát. Pri jedinej chybe sa odmietne celý a okno alebo záznam povie prečo; obsah súboru sa pritom nevypisuje.
+- **Heslo:** formát preň nemá miesto. Súbor s poľom, ktorého názov hovorí o hesle, sa odmietne celý, aj keby bol inak v poriadku. Heslo zapísané pod iným názvom alebo ako názov skupiny ZORA rozpoznať nevie.
+- Voľba, ktorú táto verzia nepozná, sa vynechá a povie sa to.
+- Stránka posiela iba názov: písmená latinky, číslice, medzera, pomlčka a podčiarkovník, najviac 40 znakov, nie vyhradené meno Windows. Cestu z neho zloží program, a to iba vedľa seba alebo do `%LOCALAPPDATA%\Zora\profily`.
+- Odkaz namiesto súboru sa neprečíta a cez odkaz sa nezapíše. Ukladá sa cez dočasný súbor a premenovanie.
+- Načítanie nič nenastaví. Zmeny treba potvrdiť tak ako vždy, preto aj cudzí `Zora.json` vedľa programu iba ponúkne iný výber.
+- Názov počítača a skupiny je v profile čitateľný. Názov počítača sa uloží, iba keď to človek výslovne chce.
+
+## Beh bez otázok
+
+`Zora.exe --bez-otazok <názov>` a `--iba-ukaz <názov>` pracujú podľa profilu, bez okna aj bez WebView2. Iný tvar parametrov skončí s kódom 4; okno sa pri akomkoľvek parametri neotvorí.
+
+- **Pod prihláseným kontom** platí všetko ako pri okne: konto mení program sám, počítač skrytá časť po jednom potvrdení UAC. Kde nikto nie je pri obrazovke (relácia 0), sa nepýta a voľby počítača vynechá.
+- **S právami správcu alebo pod kontom SYSTEM** beží tá istá skrytá časť v tom istom programe, s tými istými pravidlami a záznamom v `HKLM`. Voľby konta sa vynechajú vždy. Profil sa číta iba vedľa programu a záznam ide do `%SystemRoot%\Logs\Zora`, nie do profilu konta: konto by si tam mohlo nastražiť odkaz.
+- Otázku UAC, na ktorú nikto neodpovie, zavrie Windows. Celý beh má navyše strop 30 minút.
+
+**Nedáva to programu pod kontom používateľa viac než skrytá časť?** Taký program môže cez UAC spustiť `Zora.exe --bez-otazok` s vlastným profilom. Človek uvidí tú istú otázku pre ten istý súbor a po potvrdení sa vykoná to isté, čo vie žiadosť skrytej časti: voľby počítača z katalógu a tri overené názvy, raz. Vrátiť zmeny takto nejde. Navyše vznikne textový záznam v `%SystemRoot%\Logs\Zora` a vedľa programu, vždy ako nový súbor. Nový je aj čítaný súbor: musí ležať vedľa programu a nesmie byť odkazom a z jeho obsahu sa do záznamu dostanú iba označenia volieb.
+
+**Kto spúšťa ZORU hromadne, ručí za priečinok.** Kto môže meniť `Zora.exe` alebo profil vedľa neho, rozhodne, čo sa s právami správcu spustí. Priečinok má byť pre bežné kontá iba na čítanie.
+
 ## Čo po ZORE ostane
 
-- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinok `logy`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno.
+- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinky `logy` a `profily`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč.
 - Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
-- Priečinok `logy` vedľa programu, ak sa tam dá zapisovať. Nič iné tam ZORA nedáva.
+- Priečinok `logy` vedľa programu, ak sa tam dá zapisovať, a profily, ktoré si tam človek uložil. Nič iné tam ZORA nedáva.
+- `%SystemRoot%\Logs\Zora`: záznamy behov bez otázok s právami správcu a ich zámok.
 
 V záznamoch na vrátenie je pôvodný aj nový názov počítača, pracovnej skupiny a disku, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom; v `logy` je iba druh schémy. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
 
@@ -103,6 +132,6 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 ## Ako sa to skúša
 
-- Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov a zvuky v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka.
+- Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov a zvuky v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka, zlé, poškodené a náhodné profily, návratové kódy behu bez otázok.
 - V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
-- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`).
+- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`). Profil a beh bez otázok pod kontom, s právami správcu, pod kontom SYSTEM aj bez človeka pri obrazovke skúša `app/tests/profil.ps1`.

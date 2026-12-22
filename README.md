@@ -11,6 +11,39 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
 4. V súhrne je, ako každá voľba dopadla a kde je záznam. „Vrátiť zmeny“ vráti posledný beh.
 
+5. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber.
+
+## Viac počítačov
+
+1. Na jednom počítači vyber voľby a ulož profil, napríklad `Zora`. Názov počítača doň nedávaj, každý počítač musí mať iný. Ako profil vyzerá, ukazuje [`Zora.priklad.json`](Zora.priklad.json).
+2. `Zora.exe` a `Zora.json` daj spolu na USB kľúč alebo do zdieľaného priečinka, kam bežné kontá nemôžu zapisovať.
+3. Na každom počítači spusti:
+
+```
+start /wait "" Zora.exe --iba-ukaz Zora
+start /wait "" Zora.exe --bez-otazok Zora
+echo %ERRORLEVEL%
+```
+
+Prvý príkaz iba napíše do záznamu, čo by sa zmenilo. Druhý to nastaví bez okna. V PowerShelli použi `(Start-Process .\Zora.exe '--bez-otazok Zora' -Wait -PassThru).ExitCode`; názov s medzerou patrí do úvodzoviek.
+
+| Ako je spustená | Čo nastaví |
+|---|---|
+| bežne pod prihláseným kontom | konto aj počítač; na počítač sa raz opýta Windows |
+| s právami správcu alebo pod kontom SYSTEM, napríklad hromadnou správou alebo zo `SetupComplete.cmd` pri inštalácii Windows | iba počítač, bez otázky; voľby konta vynechá |
+
+| Kód | Význam |
+|---|---|
+| 0 | platí všetko z profilu |
+| 1 | práca sa nezačala alebo nedobehla, napríklad práve pracuje iné okno ZORY |
+| 2 | platí iba časť; pri `--iba-ukaz` je čo meniť |
+| 3 | nepodarilo sa nič |
+| 4 | zlý profil alebo zlé zadanie, nič sa nezmenilo |
+| 5 | voľby počítača sa vynechali, chýbali práva správcu |
+| 6 | počítač je hotový, voľby konta sa vynechali, lebo ZORA bežala s právami správcu |
+
+Záznam je v priečinku `logy` vedľa programu, ak sa tam dá zapisovať, a v `%LOCALAPPDATA%\Zora`, pri behu s právami správcu v `%SystemRoot%\Logs\Zora`. Reštart ZORA neurobí nikdy.
+
 ## Čo má vedieť
 
 - Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
@@ -22,7 +55,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 
 ## Súkromie
 
-ZORA nemá zbierať ani odosielať žiadne údaje. Heslá sa nebudú ukladať do profilov ani do záznamov. Po internete bude iba zisťovať, či vyšla nová verzia.
+ZORA nemá zbierať ani odosielať žiadne údaje. Heslá sa neukladajú do profilov ani do záznamov. Po internete bude iba zisťovať, či vyšla nová verzia.
 
 Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky obrazovky. Stráži to vlastná kontrola pri každej zmene.
 
@@ -55,7 +88,7 @@ cargo xtask all           súkromie a katalóg
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč a záznamy |
 | `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
-| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css` a jeden súbor CSS pre každý vzhľad |
+| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad a ponuka Profil |
 | `xtask/` | vlastné kontroly |
 
 Bezpečnostnú chybu nahlás podľa [SECURITY.md](SECURITY.md). Zmeny sú v [docs/zmeny.md](docs/zmeny.md).
