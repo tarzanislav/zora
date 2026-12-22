@@ -36,17 +36,35 @@ impl Bench {
         save(&self.host(), draft, &self.catalog)
     }
 
-    /// Beh bez otázok a jeho záznam.
+    /// Beh bez otázok: kód a záznam. S právami správcu namiesto záznamu krátky výsledok a overenie,
+    /// že sa do priečinka konta ani programu nezapísalo nič.
     fn unattended(&self, session: Session<'_>, args: &[&str], elevated: bool) -> (u8, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        let code = perform(session, &self.host(), &args, elevated);
-        let logs = fs::read_dir(self.data.0.join("logy")).unwrap();
-        let mut logs: Vec<_> = logs.map(|file| file.unwrap().path()).collect();
-        logs.sort_by_key(|path| (path.as_os_str().len(), path.clone()));
-        let path = logs.pop().unwrap();
-        let text = fs::read_to_string(&path).unwrap();
-        let copy = self.beside.0.join("logy").join(path.file_name().unwrap());
-        assert_eq!(fs::read_to_string(copy).unwrap(), text);
+        let host = Host {
+            data: (!elevated).then(|| self.data.0.clone()),
+            unattended: true,
+            ..self.host()
+        };
+        let logs = [&self.data, &self.beside].map(|folder| folder.0.join("logy"));
+        for folder in &logs {
+            let _ = fs::remove_dir_all(folder);
+        }
+        let before = (self.data.count(), self.beside.count());
+        let (code, result) = perform(session, &host, &args, elevated);
+        without_names(&result, &["Eva"]);
+        assert!(result.contains(&format!(", kód {code}\r\n")), "{result}");
+        if elevated {
+            assert_eq!((self.data.count(), self.beside.count()), before);
+            return (code, result);
+        }
+        let texts = logs.map(|folder| {
+            let files = fs::read_dir(folder).unwrap();
+            let files: Vec<_> = files.map(|file| file.unwrap().path()).collect();
+            assert_eq!(files.len(), 1, "{files:?}");
+            fs::read_to_string(&files[0]).unwrap()
+        });
+        let [text, copy] = texts;
+        assert_eq!(text, copy);
         assert!(text.ends_with("Koniec záznamu.\r\n"), "{text}");
         without_names(&text, &["Eva"]);
         (code, text)
@@ -231,16 +249,130 @@ fn unattended_run_sets_everything_and_says_it_with_zero() {
 }
 
 #[test]
-fn profile_of_the_account_is_used_only_without_administrator_rights() {
+fn only_a_profile_beside_the_program_is_used() {
     let bench = Bench::new("moj-profil");
     bench
         .save(draft(Shelf::Account, "Moj", &[(HELP, None)]))
         .unwrap();
-    let (code, text) = bench.unattended(bench.elevated(), &["--bez-otazok", "Moj"], true);
-    assert_eq!((code, bench.computer.write_count()), (4, 0), "{text}");
-    assert!(text.contains("vedľa programu nie je"));
-    let (code, _) = bench.unattended(bench.session(), &["--bez-otazok", "Moj"], false);
-    assert_eq!(code, 0);
+    for elevated in [false, true] {
+        let args = ["--bez-otazok", "Moj"];
+        let (code, text) = bench.unattended(bench.session(), &args, elevated);
+        assert_eq!((code, bench.computer.write_count()), (4, 0), "{text}");
+        assert!(text.contains("vedľa programu nie je"));
+    }
+}
+
+/// Opakované spúšťanie, napríklad pri každom prihlásení, nesmie nič hromadiť.
+#[test]
+fn runs_that_change_nothing_keep_a_single_log() {
+    let bench = Bench::new("opakovanie");
+    bench.profile("Zora", BOTH);
+    bench.profile("Zly", "{");
+    let host = Host {
+        unattended: true,
+        ..bench.host()
+    };
+    let run = |mode: &str, name: &str| {
+        let args = [mode, name].map(OsString::from);
+        perform(bench.session(), &host, &args, false).0
+    };
+    let logs = || {
+        let files = fs::read_dir(bench.data.0.join("logy")).unwrap();
+        let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+        let mut names: Vec<_> = names.collect();
+        names.sort();
+        assert_eq!(
+            fs::read_dir(bench.beside.0.join("logy")).unwrap().count(),
+            names.len()
+        );
+        names
+    };
+    assert_eq!(run("--iba-ukaz", "Zora"), 2);
+    assert_eq!(run("--bez-otazok", "Zora"), 0);
+    let (records, shared) = (bench.data.records().numbers(), bench.shared.count());
+    for _ in 0..3 {
+        assert_eq!(run("--bez-otazok", "Zora"), 0);
+        assert_eq!(run("--bez-otazok", "Zly"), 4);
+    }
+    let expected = [
+        "log-Eva-PC-2026-12-22-090507.txt",
+        "log-Eva-PC-bez-zmeny.txt",
+    ];
+    assert_eq!(logs(), expected);
+    let last = bench.data.0.join("logy").join(expected[1]);
+    assert!(
+        fs::read_to_string(last)
+            .unwrap()
+            .contains("Práca sa nezačala")
+    );
+    assert_eq!(
+        (bench.data.records().numbers(), bench.shared.count()),
+        (records, shared)
+    );
+}
+
+/// Beh s právami správcu nemá záznam konta. Okno ho aj tak ponúkne vrátiť, aj keď je pred ním starší
+/// beh konta, a nakoniec je všetko ako na začiatku.
+#[test]
+fn window_offers_to_undo_a_run_without_an_account_record() {
+    let bench = Bench::new("vratenie-spravcu");
+    bench.profile("Zora", BOTH);
+    let args = ["--bez-otazok", "Zora"];
+    assert_eq!(bench.unattended(bench.elevated(), &args, true).0, 6);
+    let plan = bench.plan();
+    assert_eq!(plan.confirm, Some("Vrátiť zmeny"));
+    assert_eq!(plan.rows.len(), 1);
+    assert_eq!(bench.undo(bench.session()).title, "Hotovo");
+    assert_eq!(bench.plan().confirm, None);
+
+    bench.set(bench.session(), &[EDGE, EXTENSIONS]).unwrap();
+    assert_eq!(bench.unattended(bench.elevated(), &args, true).0, 6);
+    let plan = bench.plan();
+    assert!(plan.rows.iter().any(|row| row.id == HELP), "{plan:?}");
+    while bench.plan().confirm.is_some() {
+        assert_eq!(bench.undo(bench.session()).title, "Hotovo");
+    }
+    let changed = bench
+        .set(bench.session(), &[HELP, EDGE, EXTENSIONS])
+        .unwrap();
+    assert!(
+        kinds(&changed)
+            .iter()
+            .all(|(_, kind)| *kind == Kind::Changed)
+    );
+}
+
+#[test]
+fn computer_name_needs_a_profile_of_the_same_name() {
+    let named = |text: &str| {
+        format!(
+            r#"{{"format":1,"volby":[{{"id":"pocitac.nazov","text":"{text}"}},{{"id":"pocitac.pomoc-na-dialku"}}]}}"#
+        )
+    };
+    let mut bench = Bench::new("rovnaky-nazov");
+    bench.computer = Computer::with_names("Dielna-7", "Povodna");
+    bench.profile("Zora", &named("PC-01"));
+    bench.profile("pc-01", &named("PC-01"));
+    let (code, text) = bench.unattended(bench.session(), &["--bez-otazok", "Zora"], false);
+    assert_eq!((code, bench.computer.write_count()), (2, 1), "{text}");
+    assert!(text.contains("Názov počítača sa nenastaví"), "{text}");
+    let (code, text) = bench.unattended(bench.elevated(), &["--bez-otazok", "pc-01"], true);
+    assert_eq!((code, bench.computer.write_count()), (0, 2), "{text}");
+    without_names(&text, &["Dielna-7"]);
+}
+
+#[test]
+fn network_drive_is_left_out_with_an_explanation() {
+    let bench = Bench::new("bez-disku");
+    let drive = r#"{"id":"konto.sietovy-disk","pismeno":"S"}"#;
+    bench.profile("Zora", &BOTH.replace("[{", &format!("[{drive},{{")));
+    bench.profile("Disk", &format!(r#"{{"format":1,"volby":[{drive}]}}"#));
+    for (name, expected) in [("Zora", 2), ("Disk", 4)] {
+        let (code, text) = bench.unattended(bench.session(), &["--bez-otazok", name], false);
+        assert_eq!(code, expected, "{text}");
+        assert!(text.contains("Sieťový disk sa bez otázok nepripája"));
+        assert!(!text.contains("nepozná"));
+    }
 }
 
 #[test]
@@ -251,13 +383,18 @@ fn administrator_changes_only_the_computer() {
     assert_eq!((code, bench.computer.write_count()), (2, 0), "{text}");
     let (code, text) = bench.unattended(bench.elevated(), &["--bez-otazok", "Zora"], true);
     assert_eq!((code, bench.computer.write_count()), (6, 1), "{text}");
-    assert!(text.contains("Vynechané: beží s právami správcu"));
+    assert!(
+        text.contains("Vynechané – beží s právami správcu: konto.pripony-suborov"),
+        "{text}"
+    );
     bench.profile(
         "Konto",
         r#"{"format":1,"volby":[{"id":"konto.pripony-suborov"}]}"#,
     );
-    let (code, _) = bench.unattended(bench.elevated(), &["--bez-otazok", "Konto"], true);
+    let (code, text) = bench.unattended(bench.elevated(), &["--bez-otazok", "Konto"], true);
+    // vstavaný správca, ktorý chcel iba konto: potichu to prejsť nesmie
     assert_eq!((code, bench.computer.write_count()), (3, 1));
+    assert!(text.contains("Vynechané – beží s právami správcu"));
 }
 
 #[test]
@@ -269,11 +406,11 @@ fn every_other_end_has_its_own_code() {
     assert!(text.contains(REFUSED));
 
     // neznáma voľba sa vynechá, takže to nie je všetko
-    let newer = BOTH.replace("[{", r#"[{"id":"konto.sietovy-disk","cesta":"x"},{"#);
+    let newer = BOTH.replace("[{", r#"[{"id":"konto.nova-volba","cesta":"x"},{"#);
     bench.profile("Novsi", &newer);
     let (code, text) = bench.unattended(bench.session(), &["--bez-otazok", "Novsi"], false);
     assert_eq!(code, 2, "{text}");
-    assert!(text.contains("Hotovo iba čiastočne") && text.contains("konto.sietovy-disk"));
+    assert!(text.contains("Hotovo iba čiastočne") && text.contains("nepozná: č. 1."));
 
     let writes = bench.computer.write_count();
     bench.profile("Heslo", r#"{"format":1,"heslo":"<tajne-7>","volby":[]}"#);

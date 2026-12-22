@@ -1,21 +1,24 @@
 //! Beh bez okna a bez otázok, na nastavenie viacerých počítačov. Čo sa stalo, povie návratový kód
-//! a záznam.
+//! a záznam. S právami správcu program nezapisuje do žiadneho priečinka, kam môže bežné konto, a preto
+//! namiesto záznamu uloží krátky výsledok do registra.
 //!
 //! Program pozná iba dva tvary: `--bez-otazok <názov profilu>` a `--iba-ukaz <názov profilu>`.
 //! Profil je údaj, ktorému sa neverí, rovnako ako výber z okna.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::choose;
-use zora_core::profile::Loaded;
+use zora_core::profile::{Loaded, check_name};
 use zora_helper::Session;
 
-use crate::profiles::{Shelf, read};
+use crate::log::Hidden;
+use crate::profiles::{Shelf, is_unique, read};
 use crate::program::Program;
-use crate::run::{Host, Summary, refuse, set, show};
+use crate::run::{Host, Summary, hidden, refuse, set, show, typed};
 use crate::view::Kind;
 
 /// Platí všetko, čo profil chce.
@@ -32,6 +35,9 @@ const WRONG: u8 = 4;
 const NO_RIGHTS: u8 = 5;
 /// Počítač je hotový, voľby konta sa vynechali, lebo ZORA bežala s právami správcu.
 const ONLY_COMPUTER: u8 = 6;
+
+/// Voľba, ktorá si pýta heslo. Bez človeka sa vynechá, aj keby ju katalóg poznal.
+const DRIVE: &str = "konto.sietovy-disk";
 
 /// Po tomto čase program skončí, aj keby niektoré volanie Windows neodpovedalo. Otázku Windows, na
 /// ktorú nikto neodpovie, zavrie Windows sám po dvoch minútach.
@@ -51,39 +57,102 @@ pub fn run(program: &Program, catalog: &Catalog) -> ExitCode {
     });
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let elevated = program.is_elevated();
-    let work = |session: Session<'_>, host: &Host<'_>| perform(session, host, &args, elevated);
-    let code = program.unattended(catalog, work);
-    ExitCode::from(code.unwrap_or(NOT_STARTED))
+    if elevated {
+        program.save_last_run("Beh bez otázok sa začal a ešte neskončil.");
+    }
+    let done = program.unattended(catalog, |session, host| {
+        perform(session, host, &args, elevated)
+    });
+    let Ok((code, result)) = done else {
+        return ExitCode::from(NOT_STARTED);
+    };
+    if elevated {
+        program.save_last_run(&result);
+    }
+    ExitCode::from(code)
 }
 
-/// Prečíta zadanie a profil, vykoná ich a zapíše záznam.
-pub fn perform(session: Session<'_>, host: &Host<'_>, args: &[OsString], elevated: bool) -> u8 {
-    let (only_show, name, settings, host) = match prepare(host, args, elevated) {
+/// Prečíta zadanie a profil a vykoná ich. Vráti kód a krátky výsledok slovami.
+pub fn perform(
+    session: Session<'_>,
+    host: &Host<'_>,
+    args: &[OsString],
+    elevated: bool,
+) -> (u8, String) {
+    let refused = |host: &Host<'_>, code, reason: &str| {
+        refuse(host, reason);
+        let hidden = hidden(host, std::iter::empty());
+        (
+            code,
+            result(host, code, &["Práca sa nezačala", reason], &hidden),
+        )
+    };
+    let (only_show, settings, host) = match prepare(host, args) {
         Ok(task) => task,
-        Err(reason) => {
-            refuse(host, &reason);
-            return WRONG;
-        }
+        Err(reason) => return refused(host, WRONG, &reason),
     };
     let chosen: Vec<&Setting> = settings.iter().collect();
-    if only_show {
+    // Ešte pred behom, potom by pôvodný názov počítača už nebolo odkiaľ zistiť.
+    let hidden = hidden(&host, typed(&chosen));
+    let summary = if only_show {
         let skipped = session.account.as_ref().err().map(String::as_str);
-        let summary = show(&chosen, &host, skipped);
-        return judge(&summary, &host, elevated);
-    }
-    match set(session, &chosen, &host, &|_| {}) {
-        Ok(summary) => judge(&summary, &host, elevated),
-        Err(reason) => {
-            refuse(&host, &format!("Profil „{name}“: {reason}"));
-            NOT_STARTED
+        show(&chosen, &host, skipped)
+    } else {
+        match set(session, &chosen, &host, &|_| {}) {
+            Ok(summary) => summary,
+            Err(reason) => return refused(&host, NOT_STARTED, &reason),
         }
-    }
+    };
+    let code = judge(&summary, &host, elevated);
+    let mut lines = vec![summary.title.to_owned()];
+    lines.extend(summary.lines.iter().cloned());
+    lines.extend(missed(&summary));
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    (code, result(&host, code, &lines, &hidden))
 }
 
-/// Či sa má iba ukazovať, názov profilu, vybrané voľby a beh s poznámkami do záznamu.
-type Task<'a> = (bool, String, Vec<Setting>, Host<'a>);
+/// Krátky výsledok pre toho, kto beh spustil: kedy, čo, kód a riadky bez mien.
+fn result(host: &Host<'_>, code: u8, lines: &[&str], hidden: &Hidden) -> String {
+    let [year, month, day, hour, minute, _] = host.now;
+    let version = env!("CARGO_PKG_VERSION");
+    let mut text = format!("ZORA {version}, {day}. {month}. {year} {hour}:{minute:02}, kód {code}");
+    for line in host
+        .intro
+        .iter()
+        .map(String::as_str)
+        .chain(lines.iter().copied())
+    {
+        text.push_str("\r\n");
+        text.push_str(&hidden.clean(line));
+    }
+    text
+}
 
-fn prepare<'a>(host: &Host<'a>, args: &[OsString], elevated: bool) -> Result<Task<'a>, String> {
+/// Čo sa nepodarilo a prečo; voľby s rovnakým dôvodom sú spolu.
+fn missed(summary: &Summary) -> Vec<String> {
+    let mut reasons: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
+    for row in summary.rows.iter().filter(|row| is_missed(row.kind)) {
+        let reason = row.reason.as_deref().unwrap_or_default();
+        reasons
+            .entry((row.label, reason))
+            .or_default()
+            .push(&row.id);
+    }
+    let line = |((label, reason), ids): ((&str, &str), Vec<&str>)| {
+        let reason = if reason.is_empty() {
+            String::new()
+        } else {
+            format!(" – {reason}")
+        };
+        format!("{label}{reason}: {}", ids.join(", "))
+    };
+    reasons.into_iter().map(line).collect()
+}
+
+/// Či sa má iba ukazovať, vybrané voľby a beh s poznámkami do záznamu.
+type Task<'a> = (bool, Vec<Setting>, Host<'a>);
+
+fn prepare<'a>(host: &Host<'a>, args: &[OsString]) -> Result<Task<'a>, String> {
     let args: Vec<Option<&str>> = args.iter().map(|arg| arg.to_str()).collect();
     let (only_show, name) = match args[..] {
         [Some("--bez-otazok"), Some(name)] => (false, name),
@@ -96,47 +165,65 @@ fn prepare<'a>(host: &Host<'a>, args: &[OsString], elevated: bool) -> Result<Tas
             );
         }
     };
+    check_name(name)?;
     let catalog = host.words.catalog;
-    let in_profile = |problem| format!("Profil „{name}“: {problem}");
-    let loaded = find(host, name, elevated).map_err(in_profile)?;
-    let mut problems = host.problems.clone();
-    problems.extend(loaded.left_out());
+    let in_profile = |problem: &str| format!("Profil „{name}“: {problem}");
+    let loaded = read(host, Shelf::Program, name, catalog);
+    let loaded = loaded.map_err(|problem| in_profile(&problem))?;
+    let mut loaded = loaded.ok_or_else(|| in_profile("vedľa programu nie je."))?;
+    let mut problems = leave_out(name, &mut loaded, catalog);
     let settings = choose(host.words.system, catalog, &loaded.profile.choices);
-    let settings = settings.map_err(in_profile)?;
+    let settings = settings.map_err(|problem| in_profile(&problem))?;
     if settings.is_empty() {
-        return Err(in_profile("nie je v ňom žiadna známa voľba.".to_owned()));
+        problems.push("V profile nie je nič, čo by sa dalo nastaviť.".to_owned());
+        return Err(in_profile(&problems.join(" ")));
     }
     let host = Host {
         intro: vec![format!("Bez otázok podľa profilu „{name}“")],
         problems,
         ..host.clone()
     };
-    Ok((only_show, name.to_owned(), settings, host))
+    Ok((only_show, settings, host))
 }
 
-/// Profil vedľa programu, inak v profile konta. S právami správcu iba vedľa programu.
-fn find(host: &Host<'_>, name: &str, elevated: bool) -> Result<Loaded, String> {
-    let shelves = [Shelf::Program, Shelf::Account];
-    for shelf in &shelves[..if elevated { 1 } else { 2 }] {
-        if let Some(loaded) = read(host, *shelf, name, host.words.catalog)? {
-            return Ok(loaded);
-        }
+/// Vynechá, čo sa bez človeka nastaviť nemá alebo táto verzia nepozná, a povie prečo.
+fn leave_out(name: &str, loaded: &mut Loaded, catalog: &[Setting]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let choices = &mut loaded.profile.choices;
+    let before = choices.len() + loaded.unknown.len();
+    choices.retain(|choice| choice.id != DRIVE);
+    loaded.unknown.retain(|(_, id)| id != DRIVE);
+    if choices.len() + loaded.unknown.len() < before {
+        problems.push(
+            "Sieťový disk sa bez otázok nepripája, heslo k nemu v profile nikdy nie je. Pripoj ho \
+             v okne."
+                .to_owned(),
+        );
     }
-    Err(if elevated {
-        "vedľa programu nie je.".to_owned()
-    } else {
-        "nie je vedľa programu ani v profile konta.".to_owned()
-    })
+    let before = choices.len();
+    let own = |text: &str| text.to_lowercase() == name.to_lowercase();
+    choices.retain(|choice| !is_unique(choice, catalog) || choice.text.as_deref().is_some_and(own));
+    if choices.len() < before {
+        problems.push(
+            "Názov počítača sa nenastaví, inak by ho mohlo dostať viac počítačov. Bez otázok sa \
+             berie iba z profilu, ktorý sa volá rovnako ako počítač."
+                .to_owned(),
+        );
+    }
+    problems.extend(loaded.left_out());
+    problems
+}
+
+/// Či po behu neplatí, čo profil chcel.
+fn is_missed(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Failed | Kind::Skipped | Kind::Unknown | Kind::Change
+    )
 }
 
 /// Návratový kód podľa toho, čo po behu platí.
 fn judge(summary: &Summary, host: &Host<'_>, elevated: bool) -> u8 {
-    let missed = |kind| {
-        matches!(
-            kind,
-            Kind::Failed | Kind::Skipped | Kind::Unknown | Kind::Change
-        )
-    };
     let in_computer = |id: &str| {
         let mut catalog = host.words.catalog.iter();
         catalog.any(|setting| setting.id == id && setting.scope == Scope::Computer)
@@ -145,7 +232,7 @@ fn judge(summary: &Summary, host: &Host<'_>, elevated: bool) -> u8 {
         .rows
         .iter()
         .map(|row| (row.kind, in_computer(&row.id)));
-    let (missed, fine): (Vec<_>, Vec<_>) = all.partition(|(kind, _)| missed(*kind));
+    let (missed, fine): (Vec<_>, Vec<_>) = all.partition(|(kind, _)| is_missed(*kind));
     let skipped = |computer| missed.contains(&(Kind::Skipped, computer));
     let only_skipped = missed.iter().all(|(kind, _)| *kind == Kind::Skipped);
     if missed.is_empty() && host.problems.is_empty() {

@@ -23,6 +23,7 @@ mod power;
 pub mod process;
 pub mod records;
 mod registry;
+pub mod screen;
 pub mod security;
 mod service;
 pub mod shell;

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -18,7 +18,7 @@ use zora_core::system::{Reading, System};
 use zora_helper::Session;
 use zora_helper::protocol::{Reply, SetReport, SetResult, UndoResult};
 
-use crate::log::{Hidden, Log, file_name};
+use crate::log::{Hidden, Log, Saved, file_name, unchanged_name};
 use crate::view::{Finding, Kind, count, preview, set_finding, undo_findings};
 
 /// Čo beh potrebuje od počítača okrem [`Session`].
@@ -26,8 +26,9 @@ use crate::view::{Finding, Kind, count, preview, set_finding, undo_findings};
 pub struct Host<'a> {
     /// Kde sa hľadajú slová pre človeka.
     pub words: Words<'a>,
-    /// Priečinok ZORY v profile konta.
-    pub data: PathBuf,
+    /// Priečinok ZORY v profile konta. `None` pri behu bez otázok s právami správcu: ten nezapisuje
+    /// ani sem, ani vedľa programu.
+    pub data: Option<PathBuf>,
     /// Priečinok s programom.
     pub beside: Option<PathBuf>,
     /// Meno počítača; patrí iba do názvu súboru.
@@ -40,6 +41,8 @@ pub struct Host<'a> {
     pub intro: Vec<String>,
     /// Čo sa z výberu vynechalo ešte pred behom. Beh potom nie je celý.
     pub problems: Vec<String>,
+    /// Beh bez otázok: záznam behu, ktorý nič nezmenil, nahradí predošlý taký.
+    pub unattended: bool,
 }
 
 /// Správa o priebehu pre okno.
@@ -94,6 +97,7 @@ struct Run<'a> {
     /// Či sa iba ukazuje, čo by sa zmenilo.
     shown: bool,
     log: Log,
+    host: &'a Host<'a>,
     send: &'a dyn Fn(Progress),
     rows: Vec<Finding>,
     undone: Vec<UndoResult>,
@@ -111,7 +115,7 @@ pub fn set(
     host: &Host<'_>,
     send: &dyn Fn(Progress),
 ) -> Result<Summary, String> {
-    let _lock = lock(&host.data)?;
+    let _lock = lock(host)?;
     let what = format!("nastavenie vybraných volieb ({})", settings.len());
     let hidden = hidden(host, typed(settings));
     let run = RefCell::new(Run::start(host, hidden, send, &what, settings.len(), false));
@@ -137,7 +141,7 @@ pub fn set(
             }
         }
     }
-    Ok(run.finish(problems, host.beside.as_deref()))
+    Ok(run.finish(problems))
 }
 
 /// Do záznamu napíše, čo by sa zmenilo, a nezmení nič. `skipped` hovorí, prečo by sa voľby konta
@@ -164,7 +168,7 @@ pub fn show(settings: &[&Setting], host: &Host<'_>, skipped: Option<&str>) -> Su
         run.done += 1;
         run.rows.push(row);
     }
-    run.finish(host.problems.clone(), host.beside.as_deref())
+    run.finish(host.problems.clone())
 }
 
 /// Do záznamu napíše, prečo sa beh ani nezačal.
@@ -174,11 +178,11 @@ pub fn refuse(host: &Host<'_>, reason: &str) {
     run.log.line("Práca sa nezačala");
     run.write(reason);
     run.log.line("Koniec záznamu.");
-    run.log.finish(host.beside.as_deref());
+    run.close();
 }
 
 /// Názvy, ktoré človek napísal do volieb.
-fn typed(settings: &[&Setting]) -> impl Iterator<Item = (Place, State)> {
+pub fn typed(settings: &[&Setting]) -> impl Iterator<Item = (Place, State)> {
     let typed = settings.iter().filter_map(|setting| setting.text());
     typed.map(|(field, text)| (field.name.place(), State::Name(Name(text.to_owned()))))
 }
@@ -189,7 +193,7 @@ pub fn undo(
     host: &Host<'_>,
     send: &dyn Fn(Progress),
 ) -> Result<Summary, String> {
-    let _lock = lock(&host.data)?;
+    let _lock = lock(host)?;
     let planned = session.preview_undo(&session.last());
     let what = "vrátenie posledného behu";
     let recorded = planned.iter().map(|result| &result.change);
@@ -222,7 +226,7 @@ pub fn undo(
             run.rows.push(row);
         }
     }
-    Ok(run.finish(problems, host.beside.as_deref()))
+    Ok(run.finish(problems))
 }
 
 /// Ukáže, čo by [`undo`] urobil. Iba číta. `local` prevedie čas behu na miestny.
@@ -285,14 +289,18 @@ pub fn undo_plan(
 
 /// Dve okná toho istého konta sa nesmú prepletať: druhé dostane zrozumiteľné odmietnutie. Zámok
 /// zanikne aj s programom, ktorý spadol.
-fn lock(data: &Path) -> Result<File, String> {
+fn lock(host: &Host<'_>) -> Result<Option<File>, String> {
+    // Bez priečinka konta sa mení iba počítač a tam sú behy oddelené záznamami.
+    let Some(data) = &host.data else {
+        return Ok(None);
+    };
     let failed = |error| format!("Priečinok {} sa nedá použiť: {error}", data.display());
     fs::create_dir_all(data).map_err(failed)?;
     let mut options = File::options();
     let file = options.write(true).create(true).truncate(false);
     let file = file.open(data.join("praca.lock")).map_err(failed)?;
     match file.try_lock() {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(Some(file)),
         Err(TryLockError::WouldBlock) => {
             Err("Práve pracuje iné okno ZORY. Počkaj, kým skončí, a skús to znova.".to_owned())
         }
@@ -302,7 +310,7 @@ fn lock(data: &Path) -> Result<File, String> {
 
 /// Doplní názvy počítača, skupiny a disku, dnešné aj tie z voľby alebo zo záznamu. Mohli by prísť
 /// v texte chyby.
-fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
+pub fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
     let mut hidden = host.hidden.clone();
     let system = host.words.system;
     let now = [Named::Computer, Named::Workgroup].into_iter();
@@ -367,7 +375,8 @@ impl<'a> Run<'a> {
             hidden,
             undo,
             shown: false,
-            log: Log::start(&host.data, file_name(&host.computer, host.now)),
+            log: Log::start(host.data.as_deref(), file_name(&host.computer, host.now)),
+            host,
             send,
             rows: Vec::new(),
             undone: Vec::new(),
@@ -470,8 +479,20 @@ impl<'a> Run<'a> {
         setting.map_or_else(|| "neznáma voľba".to_owned(), |s| s.name.clone())
     }
 
-    fn finish(mut self, problems: Vec<String>, beside: Option<&Path>) -> Summary {
-        let mut summary = summarize(self.rows, self.undo, self.words);
+    /// Uloží záznam. Beh bez otázok, ktorý nič nezmenil, nahradí predošlý taký.
+    fn close(self) -> Saved {
+        let (data, beside) = (self.host.data.as_deref(), self.host.beside.as_deref());
+        let touched = |row: &Finding| matches!(row.kind, Kind::Changed | Kind::Failed);
+        if self.host.unattended && !self.rows.iter().any(touched) {
+            let name = unchanged_name(&self.host.computer);
+            self.log.finish_unchanged(&name, data, beside);
+            return Saved::default();
+        }
+        self.log.finish(beside)
+    }
+
+    fn finish(mut self, problems: Vec<String>) -> Summary {
+        let mut summary = summarize(self.rows.clone(), self.undo, self.words);
         if self.shown {
             summary.title = SHOWN;
         }
@@ -499,7 +520,7 @@ impl<'a> Run<'a> {
         }
         let took = seconds(self.start.elapsed());
         self.log.line(&format!("Trvalo to {took}. Koniec záznamu."));
-        let saved = self.log.finish(beside);
+        let saved = self.close();
         for (index, path) in saved.files.iter().enumerate() {
             let what = if index == 0 { "Záznam" } else { "Kópia" };
             summary.log.push(format!("{what}: {}", path.display()));

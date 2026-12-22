@@ -195,7 +195,7 @@ impl Bench {
     fn host(&self) -> Host<'_> {
         Host {
             words: self.words(),
-            data: self.data.0.clone(),
+            data: Some(self.data.0.clone()),
             beside: Some(self.beside.0.clone()),
             computer: "Eva-PC".to_owned(),
             hidden: Hidden::new([
@@ -206,6 +206,7 @@ impl Bench {
             now: [2026, 12, 22, 9, 5, 7],
             intro: Vec::new(),
             problems: Vec::new(),
+            unattended: false,
         }
     }
 

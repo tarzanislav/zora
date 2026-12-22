@@ -84,7 +84,7 @@ pub enum Saved {
 fn folder(host: &Host<'_>, shelf: Shelf) -> Option<PathBuf> {
     match shelf {
         Shelf::Program => host.beside.clone(),
-        Shelf::Account => Some(host.data.join(FOLDER)),
+        Shelf::Account => Some(host.data.as_ref()?.join(FOLDER)),
     }
 }
 
@@ -190,7 +190,8 @@ pub fn save(host: &Host<'_>, draft: Draft, catalog: &[Setting]) -> Result<Saved,
     }
 }
 
-fn is_unique(choice: &Choice, catalog: &[Setting]) -> bool {
+/// Či voľba mení názov počítača.
+pub fn is_unique(choice: &Choice, catalog: &[Setting]) -> bool {
     let setting = catalog.iter().find(|setting| setting.id == choice.id);
     let field = setting.and_then(Setting::field);
     field.is_some_and(|field| field.name == Named::Computer)
@@ -206,8 +207,9 @@ fn write(
 ) -> io::Result<bool> {
     let (folder, _held) = match shelf {
         Shelf::Account => {
-            fs::create_dir_all(&host.data)?;
-            own_folder(&host.data, FOLDER)?
+            let data = host.data.as_ref().ok_or(ErrorKind::NotFound)?;
+            fs::create_dir_all(data)?;
+            own_folder(data, FOLDER)?
         }
         Shelf::Program => {
             let folder = host.beside.clone().ok_or(ErrorKind::NotFound)?;

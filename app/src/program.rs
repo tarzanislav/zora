@@ -36,7 +36,7 @@ impl Program {
     ) -> Result<T, String> {
         let data = zora_helper::windows::data_folder()?;
         let session = self.0.session(&catalog.settings, owner);
-        Ok(work(session, &self.host(catalog, data)))
+        Ok(work(session, &self.host(catalog, Some(data))))
     }
 
     /// Ako [`Self::with`], ale bez okna a bez otázok ZORY.
@@ -45,13 +45,28 @@ impl Program {
         catalog: &Catalog,
         work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
     ) -> Result<T, String> {
-        let data = self.0.unattended_folder()?;
-        std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+        let data = if self.is_elevated() {
+            None
+        } else {
+            let data = zora_helper::windows::data_folder()?;
+            std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
+            Some(data)
+        };
         let session = self.0.unattended(&catalog.settings);
-        Ok(work(session, &self.host(catalog, data)))
+        let host = Host {
+            unattended: true,
+            ..self.host(catalog, data)
+        };
+        Ok(work(session, &host))
     }
 
-    fn host<'a>(&self, catalog: &'a Catalog, data: std::path::PathBuf) -> Host<'a> {
+    /// Zapíše krátky výsledok behu s právami správcu.
+    pub fn save_last_run(&self, result: &str) {
+        // Keď sa zapísať nedá, ostáva návratový kód.
+        let _ = self.0.save_last_run(result);
+    }
+
+    fn host<'a>(&self, catalog: &'a Catalog, data: Option<std::path::PathBuf>) -> Host<'a> {
         let computer = zora_win::names::computer_name().unwrap_or_else(|_| "PC".to_owned());
         Host {
             words: zora_core::describe::Words {
@@ -65,6 +80,7 @@ impl Program {
             now: local_time(None).unwrap_or_default(),
             intro: Vec::new(),
             problems: Vec::new(),
+            unattended: false,
         }
     }
 }
@@ -128,6 +144,8 @@ impl Program {
     ) -> Result<T, String> {
         self.with(catalog, 0, work)
     }
+
+    pub fn save_last_run(&self, _: &str) {}
 }
 
 #[cfg(not(windows))]

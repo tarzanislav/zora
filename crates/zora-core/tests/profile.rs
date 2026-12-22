@@ -80,7 +80,8 @@ fn example_in_the_repository_is_exactly_what_zora_writes() {
 fn unknown_setting_from_a_newer_version_is_left_out_and_told() {
     let newer = r#"{"id":"konto.sietovy-disk","pismeno":"S","cesta":"\\\\server\\adresar","pripojit":true}"#;
     let loaded = with(&format!(r#"{{"id":"konto.pripony-suborov"}},{newer}"#)).unwrap();
-    assert_eq!(loaded.unknown, ["konto.sietovy-disk"]);
+    assert_eq!(loaded.unknown, [(2, "konto.sietovy-disk".to_owned())]);
+    assert!(loaded.left_out().unwrap().ends_with("nepozná: č. 2."));
     assert_eq!(loaded.profile.choices.len(), 1);
     // dvakrát byť nesmie ani neznáma
     assert!(with(&format!("{newer},{newer}")).is_err());
@@ -150,7 +151,7 @@ fn wrong_file_is_refused_with_a_reason() {
 fn wrong_setting_refuses_the_whole_profile() {
     let zone = r#"{"id":"pocitac.casove-pasmo"}"#;
     for (entries, reason) in [
-        (format!("{zone},{zone}"), "dvakrát"),
+        (format!("{zone},{zone}"), "č. 2 je v profile druhýkrát"),
         (
             r#"{"id":"pocitac.casove-pasmo","text":"UTC"}"#.to_owned(),
             "nepatrí",
@@ -159,14 +160,14 @@ fn wrong_setting_refuses_the_whole_profile() {
             r#"{"id":"pocitac.casove-pasmo","hodnota":1}"#.to_owned(),
             "nepatrí",
         ),
-        (r#"{"id":"pocitac.skupina"}"#.to_owned(), "Najprv napíš"),
+        (r#"{"id":"pocitac.skupina"}"#.to_owned(), "chýba jej"),
         (
             r#"{"id":"pocitac.skupina","text":"MOJA SKUPINA"}"#.to_owned(),
-            "Medzera",
+            "nespĺňa pravidlá. ",
         ),
         (
             r#"{"id":"pocitac.nazov","text":"PC-01 & del"}"#.to_owned(),
-            "Medzera",
+            "nespĺňa pravidlá. ",
         ),
         (
             r#"{"id":"pocitac.skupina","text":7}"#.to_owned(),
@@ -187,6 +188,29 @@ fn wrong_setting_refuses_the_whole_profile() {
         let problem = with(&entries).unwrap_err();
         assert!(problem.contains(reason), "{entries}: {problem}");
     }
+}
+
+/// Chyba povie, čo je zle a kde, ale nič z obsahu neukáže: súbor mohol byť čokoľvek.
+#[test]
+fn content_of_a_wrong_file_is_never_repeated() {
+    for wrong in [
+        "tajne-7",
+        r#""tajne-7""#,
+        r#"{"tajne-7":1}"#,
+        r#"{"format":1,"volby":[],"tajne-7":1}"#,
+        r#"{"format":1,"volby":[],"vzhlad":"tajne-7"}"#,
+        r#"{"format":1,"volby":[],"rezim":"tajne-7"}"#,
+        r#"{"format":1,"volby":[{"id":"tajne-7"}]}"#,
+        r#"{"format":1,"volby":[{"id":"a.tajne-7"},{"id":"a.tajne-7"}]}"#,
+        r#"{"format":1,"volby":[{"id":"pocitac.skupina","text":"č tajne-7"}]}"#,
+        r#"{"format":1,"volby":[{"id":"pocitac.skupina","tajne-7":1}]}"#,
+        r#"{"format":1,"volby":[{"id":"pocitac.casove-pasmo","text":"tajne-7"}]}"#,
+    ] {
+        let problem = read(wrong).unwrap_err();
+        assert!(!problem.contains("tajne"), "{problem}");
+    }
+    let newer = with(r#"{"id":"a.tajne-7"}"#).unwrap();
+    assert!(!newer.left_out().unwrap().contains("tajne"));
 }
 
 #[test]

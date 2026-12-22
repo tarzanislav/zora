@@ -16,6 +16,7 @@ use zora_win::pipe::{self, Pipe};
 pub use zora_win::process::show_message;
 use zora_win::process::{self, Rights};
 use zora_win::records::ComputerRecords;
+use zora_win::screen::has_screen;
 use zora_win::security::{describe, local_app_data, random_key};
 
 use crate::access::{self, FolderAccess};
@@ -36,8 +37,9 @@ const ALWAYS_ELEVATED: &str = "toto konto má práva správcu stále (UAC je vyp
                                a spusti ZORU obyčajným dvojklikom.";
 const OTHER_ACCOUNT: &str = "ZORA beží pod iným kontom, než ktoré je prihlásené. Spusti ju \
                              obyčajným dvojklikom.";
-const UNATTENDED_ELEVATED: &str = "ZORA beží s právami správcu, preto zmení iba počítač. Voľby \
-                                   konta nastaví, keď ju spustíš pod prihláseným kontom bez nich";
+const UNATTENDED_ELEVATED: &str = "ZORA beží s právami správcu, preto mení iba počítač. Voľby \
+                                   konta nastaví pod prihláseným kontom bez týchto práv; \
+                                   vstavanému správcovi a pri vypnutom UAC ich nemení";
 const NOBODY: &str = "o práva správcu nemá kto požiadať, pri tomto spustení nikto nie je pri \
                       obrazovke";
 const NO_WINDOW: &str = "ZORA sa nespúšťa ako správca. Spusti ju obyčajným dvojklikom; o práva \
@@ -201,21 +203,18 @@ impl Window {
         if self.is_elevated() {
             session.account = Err(UNATTENDED_ELEVATED.to_owned());
             session.helper = Box::new(serve_here);
-        } else if !process::has_screen() {
+        } else if !has_screen() {
             session.helper = Box::new(|| Err(NOBODY.to_owned()));
         }
         session
     }
 
-    /// Kam patrí záznam behu bez otázok. So zvýšenými právami sa do profilu konta nezapisuje, preto
-    /// `Logs` vo Windows, kam bežné konto nezapíše.
-    pub fn unattended_folder(&self) -> Result<PathBuf, String> {
-        if !self.is_elevated() {
-            return data_folder();
-        }
-        let mut folder = process::system_folder().map_err(text)?;
-        folder.pop();
-        Ok(folder.join("Logs").join("Zora"))
+    /// Kam s právami správcu patrí krátky výsledok behu bez otázok: k záznamom počítača, kam bežné
+    /// konto nezapíše. Do profilu konta ani vedľa programu sa vtedy nezapisuje nič.
+    pub fn save_last_run(&self, result: &str) -> Result<(), String> {
+        ComputerRecords::default()
+            .write_last_run(result)
+            .map_err(unusable)
     }
 
     /// Kto môže vymeniť program alebo k nemu niečo pridať.

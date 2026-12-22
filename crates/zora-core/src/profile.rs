@@ -59,8 +59,8 @@ pub enum Theme {
 pub struct Loaded {
     /// Overený výber.
     pub profile: Profile,
-    /// Označenia volieb, ktoré táto verzia nepozná, preto v `profile` nie sú.
-    pub unknown: Vec<String>,
+    /// Poradie a označenia volieb, ktoré táto verzia nepozná, preto v `profile` nie sú.
+    pub unknown: Vec<(usize, String)>,
 }
 
 /// Celý súbor. Názvy polí sú slovenské, lebo ich číta človek.
@@ -131,8 +131,8 @@ impl<'de> Deserialize<'de> for Fields {
 }
 
 impl Profile {
-    /// Prečíta profil. Stačí jedna chyba a odmietne sa celý; chyba je veta pre človeka a z obsahu
-    /// súboru nič neprezradí.
+    /// Prečíta profil. Stačí jedna chyba a odmietne sa celý. Chyba je veta pre človeka: čo je zle
+    /// a kde, z obsahu súboru sa v nej neukáže nič.
     pub fn read(file: impl Read, catalog: &[Setting]) -> Result<Loaded, String> {
         let mut bytes = Vec::new();
         let read = file.take(MAX_FILE as u64 + 1).read_to_end(&mut bytes);
@@ -173,23 +173,34 @@ impl Profile {
             return Err("Názov vzhľadu v profile je neplatný.".to_owned());
         }
         let mut choices: Vec<Choice> = Vec::new();
-        let mut unknown = Vec::new();
-        for Entry { id, text, foreign } in content.volby {
-            if unknown.contains(&id) || choices.iter().any(|other| other.id == id) {
-                return Err(format!("Voľba {id} je v profile dvakrát."));
+        let mut unknown: Vec<(usize, String)> = Vec::new();
+        for (index, Entry { id, text, foreign }) in content.volby.into_iter().enumerate() {
+            let number = index + 1;
+            if unknown.iter().any(|(_, other)| *other == id)
+                || choices.iter().any(|other| other.id == id)
+            {
+                return Err(format!("Voľba č. {number} je v profile druhýkrát."));
             }
             let Some(setting) = catalog.iter().find(|setting| setting.id == id) else {
-                unknown.push(id);
+                unknown.push((number, id));
                 continue;
             };
-            if foreign {
-                return Err(format!(
-                    "Voľba {id} má v profile pole, ktoré k nej nepatrí."
-                ));
-            }
-            let filled = setting.filled(text.as_deref());
-            filled.map_err(|problem| format!("{}: {problem}", setting.name))?;
-            choices.push(Choice { id, text });
+            let problem = match (setting.field(), &text) {
+                _ if foreign => "má v profile pole, ktoré k nej nepatrí.",
+                (Some(_), None) => "chýba jej v profile text.",
+                (None, Some(_)) => "text k nej v profile nepatrí.",
+                (Some(field), Some(_)) if setting.filled(text.as_deref()).is_err() => {
+                    let (name, hint) = (&setting.name, &field.hint);
+                    return Err(format!(
+                        "{name} (voľba č. {number}): text v profile nespĺňa pravidlá. {hint}"
+                    ));
+                }
+                _ => {
+                    choices.push(Choice { id, text });
+                    continue;
+                }
+            };
+            return Err(format!("{} (voľba č. {number}): {problem}", setting.name));
         }
         let profile = Self {
             look,
@@ -227,7 +238,8 @@ impl Profile {
 impl Loaded {
     /// Veta o vynechaných voľbách, ak nejaké sú.
     pub fn left_out(&self) -> Option<String> {
-        let few: Vec<&str> = self.unknown.iter().take(5).map(String::as_str).collect();
+        let few = self.unknown.iter().take(5);
+        let few: Vec<String> = few.map(|(number, _)| number.to_string()).collect();
         let more = self.unknown.len() - few.len();
         let more = if more > 0 {
             format!(" a ďalšie ({more})")
@@ -236,7 +248,7 @@ impl Loaded {
         };
         (!few.is_empty()).then(|| {
             format!(
-                "Táto verzia ZORY nepozná voľby {}{more}, preto sa vynechajú.",
+                "Z profilu sa vynechajú voľby, ktoré táto verzia ZORY nepozná: č. {}{more}.",
                 few.join(", ")
             )
         })
