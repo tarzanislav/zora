@@ -15,7 +15,6 @@ if ($env:ZORA_ALLOW_SYSTEM_CHANGES -ne '1') {
 $praca = "$env:SystemDrive\zora-profil"
 $vedla = "$praca\program"
 $profil = "$env:LOCALAPPDATA\Zora"
-$spravca = "$env:SystemRoot\Logs\Zora"
 $katalog = (Get-Content "$PSScriptRoot/../../catalog/pocitac.json" -Raw | ConvertFrom-Json)
 $dobre = [Collections.Generic.List[string]]::new()
 
@@ -53,13 +52,24 @@ function AkoUloha([hashtable] $kto, [string] $parametre) {
     $kod, [int] $hodiny.Elapsed.TotalSeconds
 }
 
-function Zaznam([string] $priecinok) {
-    $text = Get-ChildItem "$priecinok\logy" | Sort-Object CreationTimeUtc, Name | Select-Object -Last 1 | Get-Content -Raw
+function BezMien([string] $text) {
     foreach ($tajne in $env:USERNAME, $env:COMPUTERNAME, '\\', 'tajne-7') { Over (-not $text.Contains($tajne, 'OrdinalIgnoreCase')) "v zázname je, čo tam nepatrí: $($text.Replace($tajne, '<TU>', 'OrdinalIgnoreCase'))" }
     Over (-not $text.Contains('SKUPINA')) "v zázname je názov skupiny: $text"
+    $text
+}
+
+function Zaznam([string] $priecinok) {
+    $text = BezMien (Get-ChildItem "$priecinok\logy" | Sort-Object LastWriteTimeUtc | Select-Object -Last 1 | Get-Content -Raw)
     Over $text.EndsWith("Koniec záznamu.`r`n") "záznam nie je celý: $text"
     $text
 }
+
+# S právami správcu ostane iba krátky výsledok v registri.
+function Vysledok { BezMien (Get-ItemProperty HKLM:\SOFTWARE\Zora).PoslednyBeh }
+function Behy { @(Get-ChildItem HKLM:\SOFTWARE\Zora -ErrorAction SilentlyContinue).Count }
+
+# Všetko, čo je v priečinku programu a v profile konta. S právami správcu sa tam nesmie pohnúť nič.
+function Subory { (Get-ChildItem $vedla, $profil -Recurse -Force | ForEach-Object { "$($_.FullName) $($_.LastWriteTimeUtc.Ticks) $($_.Length)" }) -join "`n" }
 
 # ---- stav ----
 
@@ -89,7 +99,7 @@ function PytajSa([bool] $ano) {
 
 try {
     $politika = Get-ItemProperty $uac
-    foreach ($stare in $profil, $spravca) { if (Test-Path $stare) { Remove-Item $stare -Recurse -Force } }
+    if (Test-Path $profil) { Remove-Item $profil -Recurse -Force }
     New-Item -ItemType Directory $vedla | Out-Null
     Copy-Item $Zora "$vedla\Zora.exe"
     tzutil /s 'Pacific Standard Time'
@@ -147,7 +157,7 @@ try {
     Ulozene 'Inde'
     Over ((Test-Path "$profil\profily\Inde.json") -and -not (Test-Path "$vedla\Inde.json")) 'profil nie je v konte'
     Zatvor
-    $kod = BezOtazok '--iba-ukaz Inde'
+    $kod = BezOtazok '--iba-ukaz Zora'
     Over ($kod -eq '2') "iba ukáž z priečinka na čítanie: $kod"
     icacls $vedla /remove:d $env:USERNAME | Out-Null
     Rovnake $pred (StavPocitaca) 'ukladanie, načítanie alebo ukážka niečo zmenili'
@@ -169,6 +179,8 @@ try {
     $znova = BezOtazok '--bez-otazok "Dielňa 2"'
     $ukazka = BezOtazok '--iba-ukaz Zora'
     PytajSa $false
+    $logov = @(Get-ChildItem "$profil\logy", "$vedla\logy" -Name)
+    Over ($logov.Count -eq 4 -and @($logov -like '*-bez-zmeny.txt').Count -eq 2 -and (Behy) -eq 1) "opakované behy hromadia záznamy: $($logov -join ', '); v registri $(Behy)"
     Over ("$znova $ukazka" -eq '0 0') "druhý beh a ukážka, keď niet čo meniť: $znova $ukazka"
     Rovnake $plne (StavPocitaca) 'druhý beh niečo zmenil'
     VratOknom
@@ -188,26 +200,42 @@ try {
     $dobre.Add('odmietnuté povolenie: kód 5, konto nastavené, počítač nedotknutý')
 
     # ---- s právami správcu ----
+    $subory = Subory
     $kod = AkoSpravca '--bez-otazok Zora'
-    $text = Zaznam $spravca
+    $text = Vysledok
     $teraz = StavPocitaca
-    Over ($kod -eq 6 -and $text -match 'Vynechané: ZORA beží s právami správcu') "správca: kód $kod, $text"
+    Over ($kod -eq 6 -and $text -match 'kód 6' -and $text -match 'Vynechané – ZORA beží s právami správcu.*konto\.pripony-suborov') "správca: kód $kod, $text"
     Rovnake (Cast $plne $false) (Cast $teraz $false) 'správca nenastavil počítač rovnako ako beh pod kontom'
     Rovnake (Cast $pred $true) (Cast $teraz $true) 'správca zmenil konto'
+    $kod = AkoSpravca '--bez-otazok Zora'
+    Over ($kod -eq 6 -and (Behy) -eq 1) "druhý beh správcu: kód $kod, behov v registri $(Behy)"
+    Rovnake $subory (Subory) 'správca zapísal do profilu konta alebo vedľa programu'
     VratOknom
 
     # ---- pod kontom SYSTEM v relácii 0 ----
+    $subory = Subory
     $kod, $sekund = AkoUloha @{ User = 'SYSTEM' } '--bez-otazok Zora'
-    $text = Zaznam $spravca
+    $text = Vysledok
     $teraz = StavPocitaca
-    Over ($kod -eq '6') "SYSTEM: kód $kod, $text"
+    Over ($kod -eq '6' -and $text -match 'kód 6') "SYSTEM: kód $kod, $text"
     Rovnake (Cast $plne $false) (Cast $teraz $false) 'SYSTEM nenastavil počítač rovnako ako beh pod kontom'
     Rovnake (Cast $pred $true) (Cast $teraz $true) 'SYSTEM zmenil konto'
+    Rovnake $subory (Subory) 'SYSTEM zapísal do profilu konta alebo vedľa programu'
     Over (-not (Test-Path "$env:SystemRoot\System32\config\systemprofile\AppData\Local\Zora")) 'v profile konta SYSTEM ostal priečinok'
+    $dobre.Add("správca aj SYSTEM: kód 6, počítač rovnaký ako po behu pod kontom, konto ani súbory nedotknuté; SYSTEM za $sekund s; výsledok v registri ($($text.Length) znakov): $text")
+    $zapis = AkoKonto "try { Set-ItemProperty HKLM:\SOFTWARE\Zora PoslednyBeh x -ErrorAction Stop; 'zapísal' } catch { 'odmietnuté' }"
+    Over ($zapis -eq 'odmietnuté') "výsledok správcu vie konto prepísať: $zapis"
     VratOknom
-    $dobre.Add("správca aj SYSTEM: kód 6, počítač rovnaký ako po behu pod kontom, konto nedotknuté; SYSTEM za $sekund s")
-    $zapis = AkoKonto "try { Set-Content '$spravca\logy\cudzie.txt' x -ErrorAction Stop; 'zapísal' } catch { 'odmietnuté' }"
-    Over ($zapis -eq 'odmietnuté') "do záznamov správcu vie konto zapísať: $zapis"
+
+    # ---- názov počítača iba z profilu s rovnakým menom ----
+    foreach ($nazov in 'PC-01', 'Spolocny') { Set-Content "$vedla\$nazov.json" '{ "format": 1, "volby": [{ "id": "pocitac.nazov", "text": "PC-01" }, { "id": "pocitac.edge-na-pozadi" }] }' }
+    $kod = AkoSpravca '--iba-ukaz Spolocny'
+    $text = Vysledok
+    Over ($kod -eq 2 -and $text -match 'Názov počítača sa nenastaví') "spoločný profil s názvom: kód $kod, $text"
+    $kod = AkoSpravca '--bez-otazok PC-01'
+    Over ($kod -eq 0 -and (StavPocitaca) -match '(?m)^nazov novy dns = String PC-01') "profil jedného počítača: kód $kod, $(Vysledok)"
+    VratOknom
+    $dobre.Add('názov počítača: zo spoločného profilu vynechaný (kód 2), z PC-01.json nastavený a vrátený')
 
     # ---- konto, pri ktorom nikto nesedí ----
     Set-Content "$vedla\Pomoc.json" '{ "format": 1, "volby": [{ "id": "pocitac.pomoc-na-dialku" }] }'
@@ -227,11 +255,11 @@ try {
     New-Item -ItemType SymbolicLink "$vedla\Odkaz.json" -Target "$praca\cudzie.json" | Out-Null
     foreach ($zle in ('--bez-otazok Heslo', 'pole na heslo'), ('--bez-otazok Odkaz', 'obyčajný súbor'), ('--bez-otazok ..\cudzie', 'V názve profilu'), ('--bez-otazok', 'Nerozumiem'), ('Zora', 'Nerozumiem'), ('--bez-otazok Inde', 'vedľa programu nie je')) {
         $kod = AkoSpravca $zle[0]
-        $text = Zaznam $vedla
+        $text = Vysledok
         Over ($kod -eq 4 -and $text.Contains($zle[1])) "$($zle[0]): kód $kod, $text"
     }
     Rovnake $pred (StavPocitaca) 'zlý profil niečo zmenil'
-    $dobre.Add('heslo v profile, odkaz, cesta, preklep a profil konta pre správcu: kód 4')
+    $dobre.Add('heslo v profile, odkaz, cesta, preklep a profil uložený v konte: kód 4')
 
     # ---- zo zdieľaného priečinka iba na čítanie ----
     try {
