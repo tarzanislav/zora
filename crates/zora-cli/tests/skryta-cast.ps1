@@ -20,6 +20,7 @@ $praca = "$env:SystemDrive\zora-skuska"
 $program = "$praca\program"
 $nacitane = "$praca\nacitane"
 $zaznamy = 'HKLM:\SOFTWARE\Zora'
+$stav = (Resolve-Path "$PSScriptRoot/../../zora-win/src/tests/stav.ps1").Path
 $manifest = "$PSScriptRoot/../../../app/zora.manifest"
 $pomoc = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
 $pripony = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
@@ -81,6 +82,9 @@ function Stav {
     $p = (Get-ItemProperty $pomoc -ErrorAction SilentlyContinue).fAllowToGetHelp
     "$(tzutil /g), pomoc $p, skryté $((Get-ItemProperty $pripony).HideFileExt)"
 }
+
+# Skupina a všetky názvy počítača, ktoré má Windows v registri: ten po reštarte aj dnešný.
+function Nazvy { (& pwsh -NoProfile -File $stav -Nazvy) -join '; ' }
 
 # Prihlásené konto bez práv správcu, teda obyčajný dvojklik. Vstavaného správcu UAC inak
 # neobmedzuje; platí to pre jeho nové prihlásenie.
@@ -282,7 +286,7 @@ function Rozhovor([string] $subor, [string] $ziadost) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj $dlzka)) | ConvertFrom-Json).message
             $sprava
             if ($sprava -eq 'ready') {
-                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":1,`"message`":$ziadost}")
+                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":2,`"message`":$ziadost}")
                 $data = [BitConverter]::GetBytes($text.Length) + $text
                 Over $kanal.WriteAsync([byte[]] $data, 0, $data.Length).Wait(30000) 'skrytá časť žiadosť neprečítala'
             }
@@ -296,7 +300,8 @@ function IbaSystemove([string] $subor) {
 }
 
 $vsetky = 'casove-pasmo', 'obrazovka-spanok', 'veko-tlacidlo', 'edge-na-pozadi', 'automaticke-prehravanie', 'pomoc-na-dialku', 'vzdialeny-register'
-$vsetky = '{"set":[' + (($vsetky | ForEach-Object { '"pocitac.' + $_ + '"' }) -join ',') + ']}'
+$nove = '{"id":"pocitac.skupina","text":"SKUPINA"},{"id":"pocitac.nazov","text":"PC-01"}'
+$vsetky = '{"set":[' + (($vsetky | ForEach-Object { '{"id":"pocitac.' + $_ + '","text":null}' }) -join ',') + ",$nove]}"
 
 # ---- Zora.exe ----
 
@@ -340,7 +345,7 @@ if ($Zora) {
     }
     Skuska 'Zora.exe: skrytá časť má na konci práce iba knižnice zo System32' {
         $spravy = Rozhovor "$okno\Zora.exe" $vsetky
-        Over (($spravy | Where-Object set).Count -eq 7) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
+        Over (($spravy | Where-Object set).Count -eq 9) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$okno\Zora.exe"
         "$($script:nacitala.Count) modulov"
     }
@@ -389,6 +394,7 @@ if ($Cli) {
 
     tzutil /s 'Pacific Standard Time'
     $povodne = Stav
+    $povodneNazvy = Nazvy
     $volby = 'pocitac.casove-pasmo', 'pocitac.pomoc-na-dialku', 'konto.pripony-suborov'
     $politika = Get-ItemProperty $uac
     $dobre.Add("stroj: EnableLUA $($politika.EnableLUA), správca $($politika.ConsentPromptBehaviorAdmin), bežné konto $($politika.ConsentPromptBehaviorUser); $povodne")
@@ -522,6 +528,33 @@ if ($Cli) {
         Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json")) 'záznam ostal'
     }
 
+    Skuska 'názov počítača a skupina cez UAC: zmena, druhý beh a vrátenie ešte pred reštartom' {
+        $prikaz = "& $program\zora-cli.exe nastav pocitac.skupina=SKUPINA pocitac.nazov=PC-01 --naozaj"
+        # Iné nástroje Windows čítajú stav hneď po každom kroku, pod tým istým prihlásením.
+        Copy-Item $stav "$praca\stav.ps1"
+        $citaj = "'STAV ' + ((& $praca\stav.ps1 -Nazvy) -join '; ')"
+        $text = AkoKonto (Prihlaseny) "$prikaz; $citaj; $prikaz; $citaj; & $program\zora-cli.exe vrat --naozaj; $citaj"
+        $stavy = @([regex]::Matches($text, '(?m)^STAV (.*?)\r?$') | ForEach-Object { $_.Groups[1].Value })
+        Over ($stavy.Count -eq 3) $text
+        $cakane = $povodneNazvy -replace '(nazov novy \w+ = String )[^;]*', '${1}PC-01' -replace 'skupina = .*', 'skupina = SKUPINA'
+        Over ($stavy[0] -eq $cakane -and $stavy[1] -eq $cakane) "po nastavení: $($stavy[0..1] -join ' | '): $text"
+        Obsahuje $text 'čaká na reštart, zatiaľ platí'
+        Obsahuje $text 'vracať netreba nič'
+        Over ($stavy[2] -eq $povodneNazvy -and (Nazvy) -eq $povodneNazvy) "po vrátení: $($stavy[2])"
+        Over (-not (Zaznamy)) 'záznam ostal'
+    }
+    Skuska 'skrytá časť zlý, chýbajúci ani cudzí text neprijme a nezmení nič' {
+        $skupina = (Get-CimInstance Win32_ComputerSystem).Workgroup
+        $zle = '"pocitac.nazov","text":"PC 01"', '"pocitac.nazov","text":null', '"pocitac.nazov","text":"1234567890123456"', '"pocitac.pomoc-na-dialku","text":"PC-01"',
+            "`"pocitac.nazov`",`"text`":`"$skupina`"", "`"pocitac.skupina`",`"text`":`"$env:COMPUTERNAME`""
+        foreach ($text in $zle) {
+            $odpoved = try { Rozhovor "$program\zora-cli.exe" "{`"set`":[{`"id`":`"pocitac.edge-na-pozadi`",`"text`":null},{`"id`":$text}]}" | Out-String } catch { "$_" }
+            Over ($odpoved -match 'skončila predčasne') "$text prešlo: $odpoved"
+        }
+        Over ((Nazvy) -eq $povodneNazvy -and (Stav) -eq $povodne -and -not (Zaznamy)) "stav je $(Nazvy)"
+        "$($zle.Count) žiadostí"
+    }
+
     ZostavNastrahu
     Skuska 'podvrh zostavy v priečinku .local nenačíta okno ani skrytá časť' {
         $sam = "$praca\local"
@@ -568,12 +601,12 @@ if ($Cli) {
     }
     Skuska 'skrytá časť má na konci práce so všetkými voľbami iba knižnice zo System32' {
         $spravy = Rozhovor "$program\zora-cli.exe" $vsetky
-        Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 6) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
+        Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 8) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$program\zora-cli.exe"
         $nastavilo = $script:nacitala.Count
         $null = Rozhovor "$program\zora-cli.exe" '"undo"'
         IbaSystemove "$program\zora-cli.exe"
-        Over ((Stav) -eq $povodne -and -not (Zaznamy)) "stav je $(Stav)"
+        Over ((Stav) -eq $povodne -and (Nazvy) -eq $povodneNazvy -and -not (Zaznamy)) "stav je $(Stav), $(Nazvy)"
         "$nastavilo modulov"
     }
     Skuska 'pri štarte sa nenačíta žiadna knižnica vedľa programu' { "$(Vinnici "$program\zora-cli.exe") knižníc po jednej" }
@@ -600,6 +633,13 @@ if ($Cli) {
         } finally { "select vdisk file=$praca\kluc.vhd`ndetach vdisk" | diskpart | Out-Null }
     }
     net user zora-skuska /delete | Out-Null
+    # Keby niektorá skúška zlyhala uprostred, stroj nesmie ostať premenovaný.
+    if ((Nazvy) -ne $povodneNazvy) {
+        $chyby.Add("názvy ostali zmenené: $(Nazvy)")
+        Rename-Computer ([Net.Dns]::GetHostName()) -Force -WarningAction SilentlyContinue
+        $skupina = [regex]::Match($povodneNazvy, 'skupina = (.*)').Groups[1].Value
+        $null = Get-CimInstance Win32_ComputerSystem | Invoke-CimMethod -MethodName JoinDomainOrWorkgroup -Arguments @{ Name = $skupina; FJoinOptions = [uint32] 0 }
+    }
 }
 
 function Sprava([string] $druh, [string] $nazov, $riadky) {

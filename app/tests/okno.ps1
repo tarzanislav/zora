@@ -27,7 +27,7 @@ try {
 
     # ---- zoznam ----
     $najdene = [ordered]@{}
-    foreach ($skupina in 0..3) {
+    foreach ($skupina in 0..4) {
         $skupiny = @(Prvky $druhy::Button | Where-Object { $_.Current.Name -match 'vybrané \d+ z \d+' })
         Stlac $skupiny[$skupina]
         Start-Sleep -Milliseconds 300
@@ -45,8 +45,23 @@ try {
     $prehlad = ($najdene.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join '; '
     $chyba = $katalog.name | Where-Object { -not $najdene.Contains($_) }
     Over (-not $chyba -and $najdene.Count -eq $katalog.Count) "v okne chýba: $($chyba -join ', '); vidno: $prehlad"
-    $zle = $najdene.Values | Where-Object { if ($windows11) { $_ -notmatch '^(Treba zmeniť|Už nastavené), zaškrtnuté$' } else { $_ -ne 'Netýka sa' } }
+    # Voľby, do ktorých treba niečo napísať, sú prázdne a nezaškrtnuté.
+    $sTextom = $katalog | Where-Object { $_.operations[0].text } | ForEach-Object name
+    Over (@($sTextom).Count -eq 2) "volieb s textom je $(@($sTextom).Count)"
+    $zle = $najdene.Keys | Where-Object {
+        $stav = $najdene[$_]
+        if (-not $windows11) { $stav -ne 'Netýka sa' }
+        elseif ($_ -in $sTextom) { $stav -ne 'Nezadané' }
+        else { $stav -notmatch '^(Treba zmeniť|Už nastavené), zaškrtnuté$' }
+    }
     Over (-not $zle) "nečakaný stav volieb: $prehlad"
+
+    if ($windows11) {
+        Stlac (Tlacidlo '^Sieť')
+        foreach ($dnes in (Get-CimInstance Win32_ComputerSystem).Workgroup, [Net.Dns]::GetHostName()) {
+            $null = Pockaj 'dnešný názov pri poli' { (Texty) -contains "Dnes: $dnes" } 10
+        }
+    }
 
     # ---- popis: sleduje zameranie a ukazuje skutočný stav ----
     Stlac (Tlacidlo '^Počítač')
@@ -75,7 +90,7 @@ try {
         $vKonte = @($katalog | Where-Object { $_.scope -eq 'account' -and $_.name -in $menene }).Count
         Over ($suhrn -match "^Zmeniť treba $($menene.Count) \w+: $($menene.Count - $vKonte) v počítači, $vKonte v konte\.") "súhrn nesedí so zoznamom ($prehlad): $suhrn"
         $texty = Texty
-        $chyba = $katalog.name | Where-Object { $_ -notin $texty }
+        $chyba = $katalog.name | Where-Object { $_ -notin $texty -and $_ -notin $sTextom }
         Over (-not $chyba) "v náhľade chýba: $($chyba -join ', ')"
         # register a služby slovami, nie technickým názvom a číslom
         foreach ($text in 'rozhoduje Windows', 'zakázaná', 'vypnuté pre všetky jednotky') { Over ($texty -contains $text) "v náhľade chýba „$text“" }

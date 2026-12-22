@@ -3,7 +3,7 @@
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-$stavy = 'Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť'
+$stavy = 'Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané'
 
 $uia = [Windows.Automation.AutomationElement]
 $druhy = [Windows.Automation.ControlType]
@@ -31,6 +31,15 @@ function Tlacidlo([string] $vzor) {
     $najdene = Prvky $druhy::Button | Where-Object { $_.Current.Name -match $vzor } | Select-Object -First 1
     Over ($null -ne $najdene) "chýba tlačidlo $vzor"
     $najdene
+}
+
+function Policko([string] $nazov) { Prvky $druhy::CheckBox | Where-Object { $_.Current.Name -eq $nazov } }
+function JeZaskrtnute([string] $nazov) { (Policko $nazov).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
+
+# Napíše text do poľa tak, ako to vie čítačka obrazovky.
+function Napis([string] $pole, [string] $text) {
+    $prvok = Pockaj "pole $pole" { Prvky $druhy::Edit | Where-Object { $_.Current.Name -eq $pole } } 10
+    $prvok.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text)
 }
 
 function Stlac($tlacidlo) { $tlacidlo.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }

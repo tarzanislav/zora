@@ -23,6 +23,8 @@ $praca = "$env:SystemDrive\zora-okno"
 $vedla = "$praca\program"
 $profil = "$env:LOCALAPPDATA\Zora"
 $uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$skupina = (Get-CimInstance Win32_ComputerSystem).Workgroup
+$pocitac = [Net.Dns]::GetHostName()
 $dobre = [Collections.Generic.List[string]]::new()
 
 function Oznam([string] $druh, [string] $nazov, [string] $text) {
@@ -68,6 +70,7 @@ function Log([string] $koniec) {
     $subor = NajnovsiLog
     Over ($subor.Name -match "^log-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}(-\d+)?\.txt$") "názov záznamu: $($subor.Name)"
     $text = [Text.UTF8Encoding]::new($false, $true).GetString([IO.File]::ReadAllBytes($subor.FullName))
+    foreach ($nazov in 'PC-01', 'SKUPINA', $skupina) { Over (-not $text.Contains($nazov)) "v zázname je názov počítača alebo skupiny: $text" }
     foreach ($tajne in $env:USERNAME, $env:COMPUTERNAME, '\\', $env:USERPROFILE) { Over (-not $text.Contains($tajne, 'OrdinalIgnoreCase')) 'v zázname je meno konta, počítača alebo cesta v sieti' }
     if ($koniec) {
         Over ($text.Contains("`n$koniec`r`n") -and $text.EndsWith("Koniec záznamu.`r`n")) "záznam nekončí „$koniec“: $text"
@@ -107,7 +110,16 @@ try {
     # ---- nastavenie ----
     Spusti
     Over (-not (MaText 'Voľby konta sa nezmenia')) 'okno nebeží ako obyčajne prihlásené konto'
+    Stlac (Tlacidlo '^Sieť')
+    Napis 'Nový názov skupiny' 'SKUPINA'
+    Napis 'Nový názov počítača' 'PC 01'
+    $null = Pockaj 'dôvod pri zlom názve' { MaText '^Medzera v názve byť nemôže' } 10
+    $null = Pockaj 'skupina sa zaškrtne sama' { JeZaskrtnute 'Pracovná skupina' } 10
+    Over (-not (JeZaskrtnute 'Názov počítača') -and -not (Tlacidlo '^Spustiť vybrané$').Current.IsEnabled) 'zlý názov pustí ďalej'
+    Napis 'Nový názov počítača' 'PC-01'
+    $null = Pockaj 'názov sa zaškrtne sám' { JeZaskrtnute 'Názov počítača' } 10
     Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    foreach ($text in $skupina, 'SKUPINA', $pocitac, 'PC-01') { Over ((Texty) -contains $text) "v potvrdení chýba $text" }
     $sucet = MaText '^Zmen(í|ia) sa \d+'
     Over ($sucet -match '^Zmen(?:í|ia) sa (\d+) \w+: (\d+) v počítači, (\d+) v konte\.$' -and [int] $Matches[1] -eq [int] $Matches[2] + [int] $Matches[3] -and [int] $Matches[2] -ge 5) "počty: $sucet"
     Over ([bool] (MaText 'Windows sa pri tom opýta na povolenie')) 'chýba veta o povolení'
@@ -119,7 +131,7 @@ try {
     $suhrn = (Texty | Where-Object { $_ -match '^(Počet volieb|Až po|Keď budeš|Záznam:|Kópia:)' }) -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%' -replace [regex]::Escape($env:COMPUTERNAME), '<PC>' -join ' '
     foreach ($cast in 'zmenené: \d', 'Až po reštarte počítača', 'Záznam: ', 'Kópia: ') { Over ($suhrn -match $cast) "v súhrne chýba ${cast}: $suhrn" }
     $po = StavPocitaca
-    foreach ($riadok in 'pasmo = Central Europe Standard Time', 'sluzba = Disabled Stopped', 'edge pozadie = DWord 0', 'edge start = DWord 0', 'pomoc = DWord 0', 'prehravanie = DWord 255', 'pripony skryte = DWord 0', 'efekty = 0 0 0', 'siet 3c0bc021 \S+ = 900', 'siet 29f6c1db \S+ = 0') {
+    foreach ($riadok in 'pasmo = Central Europe Standard Time', 'sluzba = Disabled Stopped', 'edge pozadie = DWord 0', 'edge start = DWord 0', 'pomoc = DWord 0', 'prehravanie = DWord 255', 'pripony skryte = DWord 0', 'efekty = 0 0 0', 'siet 3c0bc021 \S+ = 900', 'siet 29f6c1db \S+ = 0', 'skupina = SKUPINA', 'nazov novy netbios = String PC-01', 'nazov novy dns = String PC-01', "nazov teraz dns = String $pocitac") {
         Over ($po -match "(?m)^$riadok") "po nastavení neplatí „$riadok“: $po"
     }
     $textNastavenia = Log 'Hotovo'
@@ -139,6 +151,7 @@ try {
     Start-Sleep 2
     Stlac (Tlacidlo '^Spustiť vybrané$')
     Nadpis 'Netreba zmeniť nič' 30
+    Over ([bool] (MaText '^Čaká na reštart')) 'okno nehovorí, že názov čaká na reštart'
     Over (-not (Prvky $druhy::Button | Where-Object { $_.Current.Name -match '^Nastaviť|^Skúsiť|^Spustiť' })) 'druhý beh ponúka zmenu'
     Over ((StavPocitaca) -eq $po) 'druhý beh niečo zmenil'
 
@@ -244,6 +257,11 @@ try {
     exit 1
 } finally {
     if ($politika) { PytajSa $false }
+    # Keby skúška skončila uprostred, stroj nesmie ostať premenovaný.
+    if ((StavPocitaca) -match '(?m)= (String PC-01|SKUPINA)\r?$') {
+        Rename-Computer $pocitac -Force -WarningAction SilentlyContinue
+        $null = Get-CimInstance Win32_ComputerSystem | Invoke-CimMethod -MethodName JoinDomainOrWorkgroup -Arguments @{ Name = $skupina; FJoinOptions = [uint32] 0 }
+    }
 }
 Oznam notice 'Okno nastavuje a vracia' ("celé nastavenie {0:n1} s, vrátenie {1:n1} s`n" -f $nastavenie, $vratenie + ($dobre -join "`n"))
 Oznam notice 'Záznam pre človeka' $textNastavenia
