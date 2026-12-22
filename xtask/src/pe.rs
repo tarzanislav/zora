@@ -24,6 +24,28 @@ const CHARACTERISTICS: &[(u16, &str)] = &[
     (0x0100, "DEP (NXCOMPAT)"),
     (0x4000, "Control Flow Guard (GUARD_CF)"),
 ];
+/// Knižnice, ktoré smie Windows načítať už pri štarte: sú na jeho zozname KnownDLLs, takže sa vždy
+/// berú zo systému aj so svojimi vlastnými, a `comctl32` určuje manifest. Každá iná by si svoje
+/// knižnice hľadala aj vedľa programu, preto patrí medzi oneskorené (`.cargo/config.toml`).
+const SAFE_AT_START: &[&str] = &[
+    "advapi32.dll",
+    "bcryptprimitives.dll",
+    "combase.dll",
+    "comctl32.dll",
+    "gdi32.dll",
+    "imm32.dll",
+    "kernel32.dll",
+    "msvcrt.dll",
+    "ntdll.dll",
+    "ole32.dll",
+    "oleaut32.dll",
+    "shell32.dll",
+    "shlwapi.dll",
+    "user32.dll",
+];
+/// Názvy, ktoré Windows prekladá na svoje knižnice sám, bez hľadania súboru.
+const API_SET: &str = "api-ms-win-";
+
 /// Program je pre CFG preložený a má tabuľku povolených cieľov.
 const GUARD_INSTRUMENTED: u32 = 0x0100;
 const GUARD_TABLE: u32 = 0x0400;
@@ -37,12 +59,17 @@ pub fn check(path: &Path) -> Result<Outcome, String> {
     let bytes = fs::read(path).map_err(|e| format!("súbor sa nedá prečítať: {e}"))?;
     let image = Image::read(&bytes)?;
     notice(&format!(
-        "verify-exe: knižnice programu: {}",
-        image.libraries.join(", ")
+        "verify-exe: knižnice pri štarte: {}; pri prvom použití: {}",
+        image.at_start.join(", "),
+        image.delayed.join(", ")
     ));
     Ok(Outcome {
         findings: image.problems().into_iter().map(Finding::general).collect(),
-        summary: format!("{} bajtov, knižníc {}", bytes.len(), image.libraries.len()),
+        summary: format!(
+            "{} bajtov, knižníc {}",
+            bytes.len(),
+            image.libraries().count()
+        ),
     })
 }
 
@@ -55,8 +82,10 @@ struct Image {
     characteristics: u16,
     /// `DependentLoadFlags` a `GuardFlags`; bez tabuľky Load Config chýbajú.
     load_config: Option<(u16, u32)>,
-    /// Knižnice, ktoré Windows načíta pri štarte alebo pri prvom použití.
-    libraries: Vec<String>,
+    /// Knižnice, ktoré Windows načíta pri štarte.
+    at_start: Vec<String>,
+    /// Knižnice, ktoré sa načítajú až pri prvom použití.
+    delayed: Vec<String>,
 }
 
 impl Image {
@@ -96,11 +125,14 @@ impl Image {
             Some(address) => layout.load_config(address)?,
             None => None,
         };
-        let mut libraries = Vec::new();
+        let (mut at_start, mut delayed) = (Vec::new(), Vec::new());
         // Záznam bežnej knižnice má 20 bajtov a názov na pozícii 12, oneskorenej 32 a 4.
-        for (index, size, name) in [(DIRECTORY_IMPORT, 20, 12), (DIRECTORY_DELAY_IMPORT, 32, 4)] {
+        for (index, size, name, libraries) in [
+            (DIRECTORY_IMPORT, 20, 12, &mut at_start),
+            (DIRECTORY_DELAY_IMPORT, 32, 4, &mut delayed),
+        ] {
             if let Some(address) = directory(index)? {
-                layout.library_names(address, size, name, &mut libraries)?;
+                layout.library_names(address, size, name, libraries)?;
             }
         }
         Ok(Self {
@@ -109,8 +141,13 @@ impl Image {
             subsystem: file.u16(add(optional, 68)?)?,
             characteristics: file.u16(add(optional, 70)?)?,
             load_config,
-            libraries,
+            at_start,
+            delayed,
         })
+    }
+
+    fn libraries(&self) -> impl Iterator<Item = &String> {
+        self.at_start.iter().chain(&self.delayed)
     }
 
     fn problems(&self) -> Vec<String> {
@@ -152,13 +189,24 @@ impl Image {
             }
         }
         require(
-            !self.libraries.is_empty(),
+            self.libraries().next().is_some(),
             "nenašla sa žiadna knižnica, súbor je poškodený alebo zabalený".to_owned(),
         );
-        for library in &self.libraries {
+        for library in self.libraries() {
             require(
                 !is_visual_c_runtime(library),
                 format!("potrebuje {library}, ktorá na čistom Windows chýba"),
+            );
+        }
+        for library in &self.at_start {
+            let name = library.to_ascii_lowercase();
+            require(
+                SAFE_AT_START.contains(&name.as_str())
+                    || name.starts_with(API_SET)
+                    || is_visual_c_runtime(&name),
+                format!(
+                    "{library} sa načíta už pri štarte a mohla by vtiahnuť podstrčenú knižnicu"
+                ),
             );
         }
         problems

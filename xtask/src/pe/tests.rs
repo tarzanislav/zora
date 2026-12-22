@@ -35,7 +35,7 @@ impl Sample {
         s.u32(LOAD_CONFIG + 144, 0x0001_0500);
         s.library(IMPORTS + 12, NAMES, b"KERNEL32.dll\0");
         s.library(IMPORTS + 20 + 12, NAMES + 32, b"msvcrt.dll\0");
-        s.library(DELAYED + 4, NAMES + 64, b"USER32.dll\0");
+        s.library(DELAYED + 4, NAMES + 64, b"POWRPROF.dll\0");
         s
     }
 
@@ -87,10 +87,8 @@ fn good_program_passes() {
     let sample = Sample::good();
     assert_eq!(sample.problems(), Vec::<String>::new());
     let image = Image::read(&sample.0).unwrap();
-    assert_eq!(
-        image.libraries,
-        ["KERNEL32.dll", "msvcrt.dll", "USER32.dll"]
-    );
+    assert_eq!(image.at_start, ["KERNEL32.dll", "msvcrt.dll"]);
+    assert_eq!(image.delayed, ["POWRPROF.dll"]);
     assert_eq!(image.load_config, Some((0x800, 0x0001_0500)));
 }
 
@@ -145,6 +143,23 @@ fn visual_c_libraries_are_found_in_both_lists() {
         Sample::changed(|s| s.text(NAMES, name), "na čistom Windows chýba");
         Sample::changed(|s| s.text(NAMES + 64, name), "na čistom Windows chýba");
     }
+}
+
+#[test]
+fn only_known_libraries_may_load_at_start() {
+    for name in [
+        &b"POWRPROF.dll\0"[..],
+        b"version.dll\0",
+        b"kernel32\0",
+        b"kernel32.dll.x\0",
+    ] {
+        Sample::changed(|s| s.text(NAMES, name), "už pri štarte");
+    }
+    let mut sample = Sample::good();
+    sample.text(NAMES, b"api-ms-win-core-synch-l1-2-0.dll\0");
+    sample.text(NAMES + 40, b"shell32.dll\0");
+    sample.library(IMPORTS + 20 + 12, NAMES + 40, b"shell32.dll\0");
+    assert_eq!(sample.problems(), Vec::<String>::new());
 }
 
 #[test]
