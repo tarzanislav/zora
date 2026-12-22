@@ -1,5 +1,31 @@
-//! Skrytá časť ZORY s právami správcu.
+//! Rozdelenie práce medzi okno a skrytú časť s právami správcu.
 //!
-//! Zatiaľ prázdne. Pôjde o ten istý súbor `Zora.exe`, spustený cez UAC bez okna. Od okna prijme
-//! iba označenia volieb a hodnoty, ktoré overí podľa zabudovaného katalógu – nikdy príkaz ani
-//! cestu.
+//! Okno beží s právami prihláseného konta a samo mení iba nastavenia konta. Keď treba zmeniť
+//! počítač, spustí cez UAC ten istý súbor ešte raz ako skrytú časť bez okna. Tá od okna prijme iba
+//! označenia volieb a nájde si ich vo vlastnom zabudovanom katalógu – nikdy príkaz, cestu, hodnotu
+//! ani záznam. Prečo je to takto, opisuje `docs/bezpecnost.md`.
+//!
+//! - [`Session`] je jediné rozhranie pre okno aj textový režim: voľby rozdelí a výsledky spojí.
+//! - [`serve`] je celá práca skrytej časti.
+//! - `windows` ich spojí so skutočným Windows; ostatné sa dá skúšať na každom systéme.
+
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+pub mod access;
+mod helper;
+mod part;
+pub mod protocol;
+mod session;
+mod store;
+#[cfg(windows)]
+pub mod windows;
+
+pub use helper::serve;
+pub use session::{Last, Session, Undone};
+pub use store::Store;
+
+/// Spojenie s druhou časťou programu.
+pub trait Link: std::io::Read + std::io::Write {
+    /// Odteraz musí všetko čítanie a zápis dokopy skončiť do `time`, inak zlyhá.
+    fn limit(&mut self, time: std::time::Duration);
+}

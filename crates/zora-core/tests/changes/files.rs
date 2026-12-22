@@ -1,7 +1,7 @@
 //! Záznam vrátenia na disku.
 
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 
 use zora_core::record::Record;
 
@@ -33,6 +33,10 @@ impl Drop for Folder {
     }
 }
 
+fn load(path: &Path) -> Result<Record, String> {
+    Record::read(File::open(path).map_err(|error| error.to_string())?)
+}
+
 fn record() -> Record {
     let catalog = real_catalog();
     let setting = find(&catalog, "pocitac.edge-na-pozadi");
@@ -45,7 +49,7 @@ fn saved_record_is_read_back_and_replaces_the_old_one() {
     let path = folder.0.join("zaznam.json");
     Record::default().save(&path).unwrap();
     record().save(&path).unwrap();
-    assert_eq!(Record::load(&path).unwrap(), record());
+    assert_eq!(load(&path).unwrap(), record());
     assert_eq!(folder.files(), ["zaznam.json"]);
 }
 
@@ -56,9 +60,9 @@ fn leftover_after_a_crash_does_not_matter() {
     record().save(&path).unwrap();
     // Pád uprostred zápisu nechá polovičný dočasný súbor, starý záznam ostáva celý.
     fs::write(folder.0.join("zaznam.json.tmp"), "{ \"format\"").unwrap();
-    assert_eq!(Record::load(&path).unwrap(), record());
+    assert_eq!(load(&path).unwrap(), record());
     Record::default().save(&path).unwrap();
-    assert_eq!(Record::load(&path).unwrap(), Record::default());
+    assert_eq!(load(&path).unwrap(), Record::default());
     assert_eq!(folder.files(), ["zaznam.json"]);
 }
 
@@ -77,10 +81,10 @@ fn failed_save_is_reported_and_leaves_nothing_behind() {
 fn huge_broken_or_missing_file_is_refused() {
     let folder = Folder::new("velky");
     let path = folder.0.join("zaznam.json");
-    assert!(Record::load(&path).is_err());
+    assert!(load(&path).is_err());
     fs::write(&path, " ".repeat(5 * 1024 * 1024)).unwrap();
-    let error = Record::load(&path).unwrap_err();
+    let error = load(&path).unwrap_err();
     assert!(error.contains("priveľký"), "{error}");
     fs::write(&path, [0xFF, 0xFE, 0x00]).unwrap();
-    assert!(Record::load(&path).is_err());
+    assert!(load(&path).is_err());
 }

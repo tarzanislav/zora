@@ -5,13 +5,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::fs::File;
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use windows_sys::Win32::System::Registry::{REG_BINARY, REG_DWORD, REG_EXPAND_SZ, REG_SZ};
+use zora_core::Progress;
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{
-    Edition, ExplorerOption, Hive, RegistryData, ServiceStart, Setting, VisualEffect, embedded,
+    Edition, ExplorerOption, Hive, RegistryData, Scope, ServiceStart, Setting, VisualEffect,
+    embedded,
 };
 use zora_core::describe::describe;
 use zora_core::plan::{Status, plan};
@@ -22,6 +25,8 @@ use zora_core::system::{Reading, System, SystemError, Windows};
 
 use crate::ThisComputer;
 use crate::registry::Key;
+
+mod connection;
 
 const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";
 
@@ -361,7 +366,11 @@ impl System for WithEdition {
 fn whole_catalog_is_set_and_reverted_exactly() {
     let _one = permitted();
     let catalog = embedded().unwrap();
-    let all: Vec<&Setting> = catalog.iter().collect();
+    // Každá časť programu zvlášť, tak ako ich potom vykoná skrytá časť a okno.
+    let parts = [Scope::Computer, Scope::Account].map(|scope| {
+        let own = catalog.iter().filter(|setting| setting.scope == scope);
+        (scope, own.collect::<Vec<&Setting>>())
+    });
 
     // 1. Ako je na tom stroj sám od seba, s jeho skutočnou edíciou.
     let windows = ThisComputer.windows().unwrap();
@@ -395,7 +404,11 @@ fn whole_catalog_is_set_and_reverted_exactly() {
         lines.push("Edíciu katalóg nepozná: skúšali sa iba volania Windows.".to_owned());
     }
     let mut errors = Vec::new();
-    for result in apply(&mut system, &all, &mut record, &mut save, &mut |_| {}) {
+    let results = parts.iter().flat_map(|(scope, all)| {
+        let quiet = &mut |_: Progress<'_, _>| {};
+        apply(&mut system, *scope, all, &mut record, &mut save, quiet)
+    });
+    for result in results.collect::<Vec<_>>() {
         let line = format!("{}: {:?}", result.setting.id, result.outcome);
         if result.outcome != Outcome::Changed {
             errors.push(line.clone());
@@ -422,7 +435,18 @@ fn whole_catalog_is_set_and_reverted_exactly() {
 
     // 4. Druhý beh nič nezmení.
     let mut second = Record::default();
-    for result in apply(&mut system, &all, &mut second, &mut |_| Ok(()), &mut |_| {}) {
+    let results = parts.iter().flat_map(|(scope, all)| {
+        let quiet = &mut |_: Progress<'_, _>| {};
+        apply(
+            &mut system,
+            *scope,
+            all,
+            &mut second,
+            &mut |_| Ok(()),
+            quiet,
+        )
+    });
+    for result in results.collect::<Vec<_>>() {
         if result.outcome != Outcome::AlreadySet {
             errors.push(format!(
                 "druhý beh, {}: {:?}",
@@ -432,10 +456,19 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     }
 
     // 5. Vrátenie podľa záznamu z disku. Stav musí byť presne pôvodný.
-    let saved = Record::load(&path).unwrap();
+    let saved = Record::read(File::open(&path).unwrap()).unwrap();
     assert_eq!(saved, record);
-    for result in revert(&mut system, &catalog, &saved, &mut |_| {}) {
-        if result.outcome != RevertOutcome::Restored {
+    for (scope, own) in &parts {
+        for result in revert(&mut system, *scope, &catalog, &saved, &mut |_| {}) {
+            let is_own = own.iter().any(|setting| setting.id == result.setting);
+            let expected = match result.outcome {
+                RevertOutcome::Restored => is_own,
+                RevertOutcome::Rejected(_) => !is_own,
+                _ => false,
+            };
+            if expected {
+                continue;
+            }
             errors.push(format!(
                 "vrátenie, {}: {:?}",
                 result.setting, result.outcome

@@ -1,6 +1,7 @@
 //! ZORA: okno programu.
 //!
 //! Okno beží s právami prihláseného konta. Zatiaľ iba ukáže názov a verziu, nič nenastavuje.
+//! Ten istý súbor spustený cez UAC je skrytá časť s právami správcu, pozri `zora-helper`.
 
 // V hotovom programe sa vedľa okna neotvorí čierne okno príkazového riadka.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -22,6 +23,17 @@ fn app_info() -> AppInfo {
 }
 
 fn main() -> ExitCode {
+    // Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Hodnota žije do konca
+    // programu, dovtedy sa súbor programu nedá vymeniť.
+    #[cfg(windows)]
+    let _window = match zora_helper::windows::start() {
+        Ok(zora_helper::windows::Start::Window(window)) => window,
+        Ok(zora_helper::windows::Start::Helper(code)) => return code,
+        Err(error) => {
+            eprintln!("ZORA: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![app_info])
         .run(tauri::generate_context!());

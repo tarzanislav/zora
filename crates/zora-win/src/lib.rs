@@ -1,7 +1,7 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
-//! efekty, Prieskumník a zistenie verzie.
+//! efekty, Prieskumník, zistenie verzie, práva a spojenie s druhou časťou programu.
 //!
-//! Volajú sa iba zdokumentované funkcie Windows. Žiadny iný program sa nespúšťa.
+//! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA iba samu seba.
 //!
 //! Ostatné časti majú `unsafe` zakázané. Tu je povolené, ale každý blok musí mať komentár
 //! `SAFETY` s dôvodom, prečo je volanie bezpečné; stráži to clippy (pozri `Cargo.toml`).
@@ -13,8 +13,12 @@
 
 mod desktop;
 mod error;
+pub mod files;
+pub mod pipe;
 mod power;
+pub mod process;
 mod registry;
+pub mod security;
 mod service;
 #[cfg(test)]
 mod tests;

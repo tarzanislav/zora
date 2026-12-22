@@ -4,17 +4,45 @@ use std::process::ExitCode;
 
 #[cfg(windows)]
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut computer = zora_win::ThisComputer;
-    let folder = std::path::Path::new(".");
-    match zora_cli::run(&args, &mut computer, folder, &mut std::io::stdout()) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+    match run() {
+        Ok(code) => code,
         Err(reason) => {
             eprintln!("{reason}");
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(windows)]
+fn run() -> Result<ExitCode, String> {
+    use zora_helper::access::FolderAccess;
+    use zora_helper::windows::{Start, start};
+
+    let window = match start()? {
+        Start::Helper(code) => return Ok(code),
+        Start::Window(window) => window,
+    };
+    match window.folder_access() {
+        FolderAccess::OnlyAdministrators | FolderAccess::ThisAccount => {}
+        FolderAccess::Others => {
+            println!("Upozornenie: súbory v priečinku programu môžu meniť aj iné bežné kontá.");
+        }
+        FolderAccess::Unknown(reason) => {
+            println!("Kto môže meniť súbory v priečinku programu, sa nedá zistiť: {reason}.");
+        }
+    }
+    let catalog = zora_core::catalog::embedded().map_err(|problems| {
+        let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
+        format!("Katalóg je chybný:\n{}", lines.join("\n"))
+    })?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut session = window.session(&catalog);
+    let ok = zora_cli::run(&args, &mut session, &mut std::io::stdout())?;
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
 }
 
 #[cfg(not(windows))]

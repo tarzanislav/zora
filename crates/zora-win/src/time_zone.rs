@@ -1,15 +1,15 @@
 //! Časové pásmo a automatický letný čas.
 
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_NO_MORE_ITEMS, ERROR_NOT_ALL_ASSIGNED, HANDLE, LUID, SYSTEMTIME,
+    ERROR_NO_MORE_ITEMS, ERROR_NOT_ALL_ASSIGNED, LUID, SYSTEMTIME,
 };
 use windows_sys::Win32::Security::{
     AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
     SE_TIME_ZONE_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation, GetDynamicTimeZoneInformation,
     SetDynamicTimeZoneInformation, TIME_ZONE_ID_INVALID,
@@ -19,6 +19,7 @@ use zora_core::state::TimeZoneState;
 use zora_core::system::SystemError;
 
 use crate::error::{check, check_bool, error, last_code, wide};
+use crate::process::open_token;
 use crate::registry;
 
 pub(crate) fn read() -> Result<TimeZoneState, SystemError> {
@@ -95,32 +96,15 @@ fn id(zone: &DYNAMIC_TIME_ZONE_INFORMATION) -> String {
     String::from_utf16_lossy(&units[..end.unwrap_or(units.len())])
 }
 
-/// Otvorené oprávnenia programu; zatvoria sa samy.
-struct Token(HANDLE);
-
-impl Drop for Token {
-    fn drop(&mut self) {
-        // SAFETY: otvoril ho OpenProcessToken, patrí iba tejto hodnote a zatvára sa raz.
-        unsafe { CloseHandle(self.0) };
-    }
-}
-
 /// Právo meniť časové pásmo. Je zapnuté, iba kým táto hodnota žije; potom sa vráti pôvodný stav.
 struct TimeZonePrivilege {
-    token: Token,
+    token: OwnedHandle,
     previous: TOKEN_PRIVILEGES,
 }
 
 impl TimeZonePrivilege {
     fn enable() -> Result<Self, SystemError> {
-        // SAFETY: volanie nemá podmienky; vracia stálu značku tohto programu, nezatvára sa.
-        let process = unsafe { GetCurrentProcess() };
-        let mut handle: HANDLE = ptr::null_mut();
-        let access = TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY;
-        // SAFETY: `process` je platný a `handle` je miesto na výsledok.
-        check_bool(unsafe { OpenProcessToken(process, access, &mut handle) })?;
-        let token = Token(handle);
-
+        let token = open_token(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?;
         let mut luid = LUID::default();
         // SAFETY: názov práva je konštanta ukončená nulou, prázdny počítač je tento a `luid` je
         // miesto na výsledok.
@@ -139,7 +123,7 @@ impl TimeZonePrivilege {
         // `PrivilegeCount` a `previous` pojme práve jednu, čo hovorí aj uvedená dĺžka.
         let result = unsafe {
             AdjustTokenPrivileges(
-                token.0,
+                token.as_raw_handle(),
                 0,
                 &wanted,
                 size_of::<TOKEN_PRIVILEGES>() as u32,
@@ -163,7 +147,7 @@ impl Drop for TimeZonePrivilege {
         // byť nulové, lebo pôvodný stav sa už nepýta.
         unsafe {
             AdjustTokenPrivileges(
-                self.token.0,
+                self.token.as_raw_handle(),
                 0,
                 &self.previous,
                 0,

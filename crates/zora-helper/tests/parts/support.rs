@@ -1,0 +1,168 @@
+//! Počítač v pamäti a spojenie bez Windows.
+
+use std::fs::{self, File};
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use zora_core::catalog::{Edition, Setting, embedded};
+use zora_core::state::{Place, State};
+use zora_core::system::{Reading, System, SystemError, Windows};
+use zora_helper::{Link, Store};
+
+/// Voľby počítača, ktoré menia iba register.
+pub const EDGE: &str = "pocitac.edge-na-pozadi";
+pub const HELP: &str = "pocitac.pomoc-na-dialku";
+pub const PLAY: &str = "pocitac.automaticke-prehravanie";
+/// Voľba konta.
+pub const EXTENSIONS: &str = "konto.pripony-suborov";
+
+pub fn catalog() -> Vec<Setting> {
+    embedded().unwrap()
+}
+
+/// Počítač, ktorý pozná register a voľby Prieskumníka. Kópie zdieľajú ten istý stav, rovnako ako
+/// okno a skrytá časť zdieľajú skutočný počítač.
+#[derive(Clone, Default)]
+pub struct Computer {
+    values: Arc<Mutex<Vec<(Place, State)>>>,
+    pub writes: Arc<Mutex<Vec<Place>>>,
+}
+
+impl Computer {
+    pub fn values(&self) -> Vec<(Place, State)> {
+        self.values.lock().unwrap().clone()
+    }
+
+    pub fn write_count(&self) -> usize {
+        self.writes.lock().unwrap().len()
+    }
+}
+
+impl System for Computer {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        Ok(Windows {
+            edition: Some(Edition::Pro),
+            build: 26200,
+        })
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        let values = self.values.lock().unwrap();
+        let found = values.iter().find(|(p, _)| p == place);
+        Ok(match (found, place) {
+            (Some((_, state)), _) => Reading::Found(state.clone()),
+            (None, Place::Registry { .. }) => Reading::Found(State::Registry(None)),
+            (None, Place::Explorer(_)) => Reading::Found(State::Switch(false)),
+            _ => Reading::Absent("nie je to tu".to_owned()),
+        })
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        self.writes.lock().unwrap().push(place.clone());
+        let mut values = self.values.lock().unwrap();
+        values.retain(|(p, _)| p != place);
+        if !matches!(state, State::Registry(None) | State::Switch(false)) {
+            values.push((place.clone(), state.clone()));
+        }
+        Ok(())
+    }
+}
+
+/// Jeden koniec spojenia v pamäti. Časový limit nepotrebuje: keď druhá strana skončí, čítanie aj
+/// zápis zlyhajú.
+pub struct Wire {
+    pub reader: PipeReader,
+    pub writer: PipeWriter,
+}
+
+impl Wire {
+    pub fn pair() -> (Self, Self) {
+        let (reader, other_writer) = io::pipe().unwrap();
+        let (other_reader, writer) = io::pipe().unwrap();
+        let other = Self {
+            reader: other_reader,
+            writer: other_writer,
+        };
+        (Self { reader, writer }, other)
+    }
+}
+
+impl Read for Wire {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.reader.read(buffer)
+    }
+}
+
+impl Write for Wire {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        self.writer.write(buffer)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Link for Wire {
+    fn limit(&mut self, _: Duration) {}
+}
+
+/// Prázdny priečinok iba pre jednu skúšku; na konci sa zmaže.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("zora-cast-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+
+    pub fn store(&self) -> Store {
+        store(&self.0)
+    }
+
+    pub fn count(&self) -> usize {
+        fs::read_dir(&self.0).unwrap().count()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn store(folder: &Path) -> Store {
+    let open = |path: &Path| File::open(path).map_err(|error| error.to_string());
+    Store::new(folder.to_owned(), None, open)
+}
+
+/// Spustí skrytú časť v inom vlákne a vráti druhý koniec spojenia.
+pub fn start_helper(computer: &Computer, folder: &Path) -> (Wire, JoinHandle<io::Result<()>>) {
+    let (window, mut link) = Wire::pair();
+    let (mut computer, folder) = (computer.clone(), folder.to_owned());
+    let thread = thread::spawn(move || {
+        zora_helper::serve(&mut link, &mut computer, &catalog(), &|| Ok(store(&folder)))
+    });
+    (window, thread)
+}
+
+/// Vlastný deterministický generátor (xorshift), aby sa každý beh skúšky dal zopakovať.
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    pub fn below(&mut self, end: usize) -> usize {
+        (self.next() % end as u64) as usize
+    }
+}

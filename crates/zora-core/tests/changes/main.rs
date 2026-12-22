@@ -10,7 +10,7 @@ mod records;
 use std::collections::BTreeMap;
 
 use zora_core::apply::{Applied, Outcome, apply};
-use zora_core::catalog::{ServiceStart, Setting, embedded, load};
+use zora_core::catalog::{Scope, ServiceStart, Setting, embedded, load};
 use zora_core::record::Record;
 use zora_core::revert::{RevertOutcome, revert};
 use zora_core::state::{Place, PowerValues, ServiceState, State};
@@ -76,10 +76,17 @@ fn power(values: &[(&str, u32, Option<u32>)]) -> State {
     State::Power(plans)
 }
 
-/// Vykoná nastavenia a vráti výsledky aj záznam.
+/// Vykoná nastavenia počítača aj konta a vráti výsledky aj záznam.
 fn run<'a>(system: &mut Memory, settings: &[&'a Setting]) -> (Vec<Applied<'a>>, Record) {
     let mut record = Record::default();
-    let results = apply(system, settings, &mut record, &mut |_| Ok(()), &mut |_| {});
+    let results = settings
+        .iter()
+        .flat_map(|setting| {
+            let mut save = |_: &Record| Ok(());
+            let (scope, one) = (setting.scope, &[*setting]);
+            apply(system, scope, one, &mut record, &mut save, &mut |_| {})
+        })
+        .collect();
     (results, record)
 }
 
@@ -88,11 +95,18 @@ fn outcome(system: &mut Memory, setting: &Setting) -> (Outcome, Record) {
     (results.remove(0).outcome, record)
 }
 
+/// Vráti celý záznam, každú položku za tú časť programu, ktorej patrí.
 fn undo(system: &mut Memory, catalog: &[Setting], record: &Record) -> Vec<RevertOutcome> {
-    revert(system, catalog, record, &mut |_| {})
-        .into_iter()
-        .map(|r| r.outcome)
-        .collect()
+    let mut outcomes = Vec::new();
+    for entry in record.entries.iter().rev() {
+        let setting = catalog.iter().find(|s| s.id == entry.setting);
+        let scope = setting.map_or(Scope::Computer, |setting| setting.scope);
+        let mut one = Record::default();
+        one.entries.push(entry.clone());
+        let results = revert(system, scope, catalog, &one, &mut |_| {});
+        outcomes.extend(results.into_iter().map(|r| r.outcome));
+    }
+    outcomes
 }
 
 fn real_catalog() -> Vec<Setting> {

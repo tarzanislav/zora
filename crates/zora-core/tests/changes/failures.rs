@@ -1,11 +1,11 @@
 //! Čo sa stane, keď niečo nevyjde alebo sa voľba počítača netýka.
 
 use zora_core::apply::{Outcome, apply};
-use zora_core::catalog::{Edition, RegistryData, ServiceStart, Setting};
+use zora_core::catalog::{Edition, ExplorerOption, RegistryData, Scope, ServiceStart, Setting};
 use zora_core::plan::{NotApplicable, Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::{RevertOutcome, revert};
-use zora_core::state::State;
+use zora_core::state::{Place, State};
 use zora_core::system::SystemError;
 
 use crate::memory::{Fault, Memory};
@@ -148,14 +148,29 @@ fn original_state_is_saved_before_the_first_write() {
         saved.push(record.clone());
         Ok(())
     };
-    apply(&mut system, &[edge], &mut record, &mut save, &mut |_| {});
+    let computer = Scope::Computer;
+    apply(
+        &mut system,
+        computer,
+        &[edge],
+        &mut record,
+        &mut save,
+        &mut |_| {},
+    );
     assert_eq!(saved, [record]);
 
     // Bez uloženého záznamu sa nezapíše nič.
     let mut system = Memory::new(vec![]);
     let mut record = Record::default();
     let mut save = |_: &Record| Err("disk je plný".to_owned());
-    let results = apply(&mut system, &[edge], &mut record, &mut save, &mut |_| {});
+    let results = apply(
+        &mut system,
+        computer,
+        &[edge],
+        &mut record,
+        &mut save,
+        &mut |_| {},
+    );
     assert!(
         matches!(&results[0].outcome, Outcome::Failed { reason, restored: true }
             if reason.contains("disk je plný"))
@@ -441,6 +456,7 @@ fn progress_announces_start_and_end_of_every_step() {
     let mut seen = Vec::new();
     apply(
         &mut system,
+        Scope::Computer,
         &selected,
         &mut record,
         &mut |_| Ok(()),
@@ -460,7 +476,7 @@ fn progress_announces_start_and_end_of_every_step() {
     let mut system = Memory::new(vec![]);
     let (_, record) = outcome(&mut system, find(&catalog, EDGE));
     let mut order = Vec::new();
-    revert(&mut system, &catalog, &record, &mut |p| {
+    revert(&mut system, Scope::Computer, &catalog, &record, &mut |p| {
         assert_eq!((p.index, p.total), (order.len() / 2, 2));
         order.push(p.result.map(|r| format!("{:?}", r.place)));
     });
@@ -469,5 +485,49 @@ fn progress_announces_start_and_end_of_every_step() {
     for (step, name) in order.chunks(2).zip(names) {
         assert!(step[0].is_none());
         assert!(step[1].as_ref().is_some_and(|place| place.contains(name)));
+    }
+}
+
+#[test]
+fn one_part_never_touches_settings_of_the_other() {
+    let catalog = real_catalog();
+    let settings = [find(&catalog, EDGE), find(&catalog, EXTENSIONS)];
+    let place = Place::Explorer(ExplorerOption::ShowFileExtensions);
+    for (scope, own) in [(Scope::Computer, 0), (Scope::Account, 1)] {
+        let hidden = || Memory::new(vec![(place.clone(), State::Switch(false))]);
+        let mut system = hidden();
+        let mut record = Record::default();
+        let results = apply(
+            &mut system,
+            scope,
+            &settings,
+            &mut record,
+            &mut |_| Ok(()),
+            &mut |_| {},
+        );
+        assert_eq!(results[own].outcome, Outcome::Changed);
+        assert!(
+            matches!(&results[1 - own].outcome, Outcome::Failed { reason, restored: true }
+                if reason.contains("druhej časti"))
+        );
+        assert_eq!(record.entries.len(), 1);
+        assert_eq!(record.entries[0].setting, settings[own].id);
+
+        // Ani podvrhnutý záznam nepresvedčí jednu časť, aby vrátila zmenu druhej.
+        let (_, both) = run(&mut hidden(), &settings);
+        let mut system = hidden();
+        run(&mut system, &settings);
+        for result in revert(&mut system, scope, &catalog, &both, &mut |_| {}) {
+            let is_own = result.setting == settings[own].id;
+            assert_eq!(
+                matches!(result.outcome, RevertOutcome::Restored),
+                is_own,
+                "{result:?}"
+            );
+            assert_eq!(
+                matches!(result.outcome, RevertOutcome::Rejected(_)),
+                !is_own
+            );
+        }
     }
 }

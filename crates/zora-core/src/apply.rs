@@ -1,10 +1,13 @@
 //! Vykonanie: ulož pôvodný stav → zapíš → prečítaj späť a over.
 
 use crate::Progress;
-use crate::catalog::Setting;
+use crate::catalog::{Scope, Setting};
 use crate::plan::{NotApplicable, Status, examine};
 use crate::record::{Change, Entry, Record};
 use crate::system::{Failure, System, change, put_back};
+
+/// Prečo jedna časť programu nevykoná nastavenie druhej.
+pub(crate) const OTHER_PART: &str = "nastavenie patrí druhej časti programu";
 
 /// Ako dopadla jedna voľba.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,11 +42,15 @@ pub enum Outcome {
 
 /// Vykoná vybrané nastavenia. Chyba v jednom nezastaví ostatné.
 ///
+/// `scope` hovorí, ktorá časť programu volá: skrytá časť s právami správcu smie meniť iba počítač,
+/// okno iba konto. Nastavenie druhej časti sa odmietne a nič sa preň ani neprečíta.
+///
 /// Stav sa číta znova tesne pred zápisom, lebo od ukázania plánu sa mohol zmeniť. `save` má záznam
 /// trvalo uložiť a volá sa pred každou zmenou: keby program alebo počítač uprostred spadol,
 /// pôvodný stav je už zapísaný. Ak sa záznam uložiť nedá, voľba sa nevykoná.
 pub fn apply<'a>(
     system: &mut dyn System,
+    scope: Scope,
     settings: &[&'a Setting],
     record: &mut Record,
     save: &mut dyn FnMut(&Record) -> Result<(), String>,
@@ -61,17 +68,28 @@ pub fn apply<'a>(
             });
         };
         report(None);
-        let item = examine(system, &windows, setting);
-        let outcome = match item.status {
-            Status::Change(changes) => perform(system, setting, changes, record, save),
-            Status::AlreadySet => Outcome::AlreadySet,
-            Status::NotApplicable(reason) => Outcome::NotApplicable(reason),
-            Status::Unknown(reason) => Outcome::Unknown(reason),
-        };
-        let applied = Applied {
-            setting,
-            outcome,
-            left_out: item.left_out,
+        let applied = if setting.scope == scope {
+            let item = examine(system, &windows, setting);
+            let outcome = match item.status {
+                Status::Change(changes) => perform(system, setting, changes, record, save),
+                Status::AlreadySet => Outcome::AlreadySet,
+                Status::NotApplicable(reason) => Outcome::NotApplicable(reason),
+                Status::Unknown(reason) => Outcome::Unknown(reason),
+            };
+            Applied {
+                setting,
+                outcome,
+                left_out: item.left_out,
+            }
+        } else {
+            Applied {
+                setting,
+                outcome: Outcome::Failed {
+                    reason: OTHER_PART.to_owned(),
+                    restored: true,
+                },
+                left_out: Vec::new(),
+            }
         };
         report(Some(&applied));
         results.push(applied);

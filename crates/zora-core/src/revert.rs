@@ -4,7 +4,8 @@
 //! musí mať typ a tvar, aký operácia v katalógu pripúšťa.
 
 use crate::Progress;
-use crate::catalog::Setting;
+use crate::apply::OTHER_PART;
+use crate::catalog::{Scope, Setting};
 use crate::record::{Change, Entry, Record};
 use crate::state::{Place, State};
 use crate::system::{System, change, observe};
@@ -40,10 +41,11 @@ pub enum RevertOutcome {
 
 /// Vráti všetky zmeny zo záznamu v opačnom poradí. Chyba v jednej položke nezastaví ostatné.
 ///
-/// `catalog` má obsahovať iba nastavenia, ktoré volajúca časť programu smie meniť: skrytá časť
-/// s právami správcu nastavenia počítača, okno nastavenia konta. Všetko ostatné sa odmietne.
+/// `scope` hovorí, ktorá časť programu volá, rovnako ako pri [`crate::apply::apply`]. Položka druhej
+/// časti sa odmietne.
 pub fn revert<'a>(
     system: &mut dyn System,
+    scope: Scope,
     catalog: &[Setting],
     record: &'a Record,
     progress: &mut dyn FnMut(Progress<'_, Reverted<'a>>),
@@ -65,7 +67,7 @@ pub fn revert<'a>(
             });
         };
         report(None);
-        let outcome = match permitted_place(catalog, entry, step) {
+        let outcome = match permitted_place(scope, catalog, entry, step) {
             Ok(place) => revert_one(system, &place, step),
             Err(reason) => RevertOutcome::Rejected(reason),
         };
@@ -84,6 +86,7 @@ pub fn revert<'a>(
 ///
 /// Nastavená hodnota sa od dnešného katalógu líšiť smie, záznam mohla urobiť staršia ZORA.
 fn permitted_place(
+    scope: Scope,
     catalog: &[Setting],
     entry: &Entry,
     step: &Change,
@@ -92,6 +95,9 @@ fn permitted_place(
         .iter()
         .find(|setting| setting.id == entry.setting)
         .ok_or("také nastavenie v katalógu nie je")?;
+    if setting.scope != scope {
+        return Err(OTHER_PART);
+    }
     if !setting.reversible {
         return Err("toto nastavenie sa vrátiť nedá");
     }

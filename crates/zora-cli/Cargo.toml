@@ -11,9 +11,7 @@ publish.workspace = true
 
 [dependencies]
 zora-core.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-zora-win.workspace = true
+zora-helper.workspace = true
 
 [lints]
 workspace = true

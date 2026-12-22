@@ -102,14 +102,14 @@ impl Record {
         })
     }
 
-    /// Prečíta záznam z disku. Priveľký súbor odmietne skôr, než ho celý načíta.
-    pub fn load(path: &Path) -> Result<Self, String> {
+    /// Prečíta záznam z otvoreného súboru. Priveľký odmietne skôr, než ho celý načíta.
+    pub fn read(file: impl Read) -> Result<Self, String> {
         let mut text = String::new();
-        File::open(path)
-            .and_then(|file| file.take(MAX_FILE + 1).read_to_string(&mut text))
-            .map_err(|error| format!("záznam {} sa nedá prečítať: {error}", path.display()))?;
+        file.take(MAX_FILE + 1)
+            .read_to_string(&mut text)
+            .map_err(|error| format!("záznam sa nedá prečítať: {error}"))?;
         if text.len() as u64 > MAX_FILE {
-            return Err(format!("súbor {} je na záznam priveľký", path.display()));
+            return Err("súbor je na záznam priveľký".to_owned());
         }
         Self::from_json(&text)
     }

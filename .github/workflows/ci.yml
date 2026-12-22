@@ -110,6 +110,12 @@ jobs:
         run: cargo build --release --locked 2>&1 | sed -E -f .github/anotacie.sed
       - name: Ochrany hotového programu
         run: cargo xtask verify-exe target/release/Zora.exe
+      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
+      - name: Hotový program očami útočníka
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./crates/zora-cli/tests/skryta-cast.ps1 -Zora target/release/Zora.exe
       # Zlý manifest alebo chýbajúca knižnica sa ukážu až pri spustení.
       - name: Program sa spustí a zostane otvorený
         run: |
@@ -174,35 +180,12 @@ jobs:
         run: |
           cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
             | sed -E -f .github/anotacie.sed
-      # Celá cesta tak, ako ju spustí človek; výsledok kontrolujú nástroje Windows.
-      - name: Vývojový program zora-cli
+      # Celá cesta tak, ako ju spustí človek, aj očami útočníka; výsledok kontrolujú nástroje
+      # Windows. Stroj je jednorazový, inde sa skúška odmietne spustiť.
+      - name: Okno a skrytá časť s právami správcu
         shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
           cargo build -p zora-cli --locked
-          $cli = "$PWD/target/debug/zora-cli.exe"
-          New-Item -ItemType Directory "$env:RUNNER_TEMP/zora" | Set-Location
-          $volby = 'pocitac.casove-pasmo', 'pocitac.pomoc-na-dialku', 'konto.pripony-suborov'
-          function Stav {
-            $pomoc = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
-            $pripony = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-            "$(tzutil /g), pomoc $((Get-ItemProperty $pomoc).fAllowToGetHelp), skryté $((Get-ItemProperty $pripony).HideFileExt)"
-          }
-          function Over($ma, $kedy) {
-            $je = Stav
-            if ($je -ne $ma) { Write-Output "::error::${kedy}: je „$je“, má byť „$ma“"; exit 1 }
-          }
-          tzutil /s 'Pacific Standard Time'
-          $povodne = Stav
-          & $cli ukaz
-          & $cli nastav @volby
-          Over $povodne 'bez --naozaj'
-          & $cli nastav @volby --naozaj
-          Over 'Central Europe Standard Time, pomoc 0, skryté 0' 'po nastavení'
-          $zaznam = (Get-ChildItem 'zora-zaznam-*.json').FullName
-          & $cli vrat $zaznam
-          Over 'Central Europe Standard Time, pomoc 0, skryté 0' 'vrátenie bez --naozaj'
-          & $cli vrat $zaznam --naozaj
-          Over $povodne 'po vrátení'
-          Write-Output "::notice title=zora-cli::nastavené a vrátené, stav je znova: $povodne"
+          ./crates/zora-cli/tests/skryta-cast.ps1 -Cli target/debug/zora-cli.exe

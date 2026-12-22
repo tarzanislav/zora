@@ -3,35 +3,32 @@
 //! Zatiaľ ho používa iba vývojový program `zora-cli`. Neskôr ho spustí ten istý `Zora.exe`.
 
 use std::io::{self, Write};
-use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use zora_core::apply::{Outcome, apply};
-use zora_core::catalog::{Restart, Setting, embedded};
+use zora_core::catalog::{Restart, Setting};
 use zora_core::describe::describe;
 use zora_core::plan::{Status, plan};
-use zora_core::record::{Change, Record};
-use zora_core::revert::{RevertOutcome, revert};
+use zora_core::record::Change;
 use zora_core::state::State;
 use zora_core::system::System;
+use zora_helper::Session;
+use zora_helper::protocol::{SetReport, UndoReport};
 
 const HELP: &str = "\
 Použitie: zora-cli <príkaz>
 
   ukaz [id…]                  ukáže dnešný stav a čo by sa zmenilo; nič nemení (predvolené)
   nastav <id…> [--naozaj]     nastaví vybrané voľby a uloží záznam na vrátenie
-  vrat <súbor> [--naozaj]     vráti zmeny podľa záznamu
+  vrat [--naozaj]             vráti zmeny posledného behu
 
 Bez --naozaj sa iba ukáže, čo by sa stalo.";
 
 const REALLY: &str = "--naozaj";
 const ONLY_SHOWN: &str = "Nič sa nezmenilo. Ak to chceš naozaj vykonať, pridaj --naozaj.";
 
-/// Vykoná príkaz. `folder` je priečinok na záznamy. Vráti, či sa všetko podarilo.
+/// Vykoná príkaz a vráti, či sa všetko podarilo.
 pub fn run(
     args: &[String],
-    system: &mut dyn System,
-    folder: &Path,
+    session: &mut Session<'_>,
     out: &mut dyn Write,
 ) -> Result<bool, String> {
     let really = args.iter().any(|arg| arg == REALLY);
@@ -43,30 +40,21 @@ pub fn run(
     if let Some(unknown) = args.iter().find(|arg| arg.starts_with('-')) {
         return Err(format!("Neznámy prepínač {unknown}\n\n{HELP}"));
     }
-    let catalog = embedded().map_err(|problems| {
-        let lines: Vec<String> = problems.iter().map(ToString::to_string).collect();
-        format!("Katalóg je chybný:\n{}", lines.join("\n"))
-    })?;
+    let catalog = session.catalog;
     let done = match args[..] {
-        [] | ["ukaz"] if !really => show(system, catalog.iter(), out),
-        ["ukaz", ref ids @ ..] if !really => show(system, select(&catalog, ids)?, out),
+        [] | ["ukaz"] if !really => show(&*session.system, catalog.iter(), out),
+        ["ukaz", ref ids @ ..] if !really => show(&*session.system, select(catalog, ids)?, out),
         ["nastav", ref ids @ ..] if !ids.is_empty() => {
-            let settings = select(&catalog, ids)?;
+            let settings = select(catalog, ids)?;
             if really {
-                set(system, &settings, folder, out)
+                set(session, &settings, out)
             } else {
-                show(system, settings, out)
+                show(&*session.system, settings, out)
                     .and_then(|ok| writeln!(out, "{ONLY_SHOWN}").map(|()| ok))
             }
         }
-        ["vrat", file] => {
-            let record = Record::load(Path::new(file))?;
-            if really {
-                undo(system, &catalog, &record, out)
-            } else {
-                show_undo(&record, out)
-            }
-        }
+        ["vrat"] if really => undo(session, out),
+        ["vrat"] => show_undo(session, out),
         _ => return Err(HELP.to_owned()),
     };
     done.map_err(|error| format!("Výpis sa nepodaril: {error}"))
@@ -111,107 +99,106 @@ fn show<'a>(
     Ok(ok)
 }
 
-fn set(
-    system: &mut dyn System,
-    settings: &[&Setting],
-    folder: &Path,
-    out: &mut dyn Write,
-) -> io::Result<bool> {
-    let seconds = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |time| time.as_secs());
-    let path = folder.join(format!("zora-zaznam-{seconds}.json"));
-    let mut record = Record::default();
-    let mut save = |record: &Record| record.save(&path);
-    let results = apply(system, settings, &mut record, &mut save, &mut |_| {});
+fn set(session: &mut Session<'_>, settings: &[&Setting], out: &mut dyn Write) -> io::Result<bool> {
     let mut ok = true;
-    for result in &results {
-        title(result.setting, out)?;
-        match &result.outcome {
-            Outcome::Changed => {
-                writeln!(out, "  zmenené a overené{}", restart(result.setting))?;
-                let entry = record
-                    .entries
-                    .iter()
-                    .find(|e| e.setting == result.setting.id);
-                for change in entry.iter().flat_map(|entry| &entry.changes) {
+    let mut changed = false;
+    let results = session.set(settings, &mut |_| {});
+    for (setting, result) in settings.iter().zip(&results) {
+        title(setting, out)?;
+        match &result.report {
+            SetReport::Changed(changes) => {
+                changed = true;
+                writeln!(out, "  zmenené a overené{}", restart(setting))?;
+                for change in changes {
                     write_change(change, &change.original, &change.applied, out)?;
                 }
             }
-            Outcome::AlreadySet => writeln!(out, "  už bolo nastavené")?,
-            Outcome::NotApplicable(reason) => writeln!(out, "  netýka sa: {reason}")?,
-            Outcome::Unknown(reason) => {
+            SetReport::AlreadySet => writeln!(out, "  už bolo nastavené")?,
+            SetReport::NotApplicable(reason) => writeln!(out, "  netýka sa: {reason}")?,
+            SetReport::Unknown(reason) => {
                 ok = false;
                 writeln!(out, "  nezmenené, stav sa nedá zistiť: {reason}")?;
             }
-            Outcome::Failed { reason, restored } => {
+            SetReport::Failed { reason, restored } => {
                 ok = false;
+                changed |= !restored;
                 let after = if *restored {
                     "všetko je ako predtým"
                 } else {
-                    "pôvodný stav sa nepodarilo úplne obnoviť, položka ostáva v zázname"
+                    "pôvodný stav nemusí byť úplne obnovený, položka ostáva v zázname"
                 };
                 writeln!(out, "  nepodarilo sa: {reason}; {after}")?;
+            }
+            SetReport::Skipped(reason) => {
+                ok = false;
+                writeln!(out, "  vynechané: {reason}")?;
             }
         }
         write_left_out(&result.left_out, out)?;
     }
-    if record.entries.is_empty() {
-        writeln!(out, "Nič sa nezmenilo, vracať netreba nič.")?;
+    if changed {
+        writeln!(out, "Zmeny vráti príkaz „vrat“.")?;
     } else {
-        writeln!(out, "Záznam na vrátenie: {}", path.display())?;
+        writeln!(out, "Nič sa nezmenilo, vracať netreba nič.")?;
     }
     Ok(ok)
 }
 
-fn show_undo(record: &Record, out: &mut dyn Write) -> io::Result<bool> {
-    for entry in record.entries.iter().rev() {
+fn show_undo(session: &Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
+    let last = session.last();
+    for entry in last
+        .records()
+        .flat_map(|record| record.entries.iter().rev())
+    {
         writeln!(out, "{}", entry.setting)?;
         for change in entry.changes.iter().rev() {
             write_change(change, &change.applied, &change.original, out)?;
         }
     }
+    write_problems(&last.problems, out)?;
     writeln!(out, "{ONLY_SHOWN}")?;
-    Ok(true)
+    Ok(last.problems.is_empty())
 }
 
-fn undo(
-    system: &mut dyn System,
-    catalog: &[Setting],
-    record: &Record,
-    out: &mut dyn Write,
-) -> io::Result<bool> {
-    let mut ok = true;
-    let results = revert(system, catalog, record, &mut |_| {});
-    let changes = record
-        .entries
-        .iter()
-        .rev()
-        .flat_map(|entry| entry.changes.iter().rev());
-    for (result, change) in results.iter().zip(changes) {
+fn undo(session: &mut Session<'_>, out: &mut dyn Write) -> io::Result<bool> {
+    let undone = session.undo(&mut |_| {});
+    let mut ok = undone.problems.is_empty();
+    for result in &undone.results {
+        let change = &result.change;
         writeln!(out, "{}", result.setting)?;
-        match &result.outcome {
-            RevertOutcome::Restored => {
+        match &result.report {
+            UndoReport::Restored => {
                 writeln!(out, "  vrátené a overené")?;
                 write_change(change, &change.applied, &change.original, out)?;
             }
-            RevertOutcome::AlreadyOriginal => writeln!(out, "  pôvodný stav už platil")?,
-            RevertOutcome::ChangedByOther { now } => {
+            UndoReport::AlreadyOriginal => writeln!(out, "  pôvodný stav už platil")?,
+            UndoReport::ChangedByOther(now) => {
                 ok = false;
                 writeln!(out, "  medzitým to zmenil niekto iný, nechávam tak")?;
                 write_change(change, &change.applied, now, out)?;
             }
-            RevertOutcome::Rejected(reason) => {
+            UndoReport::Rejected(reason) => {
                 ok = false;
                 writeln!(out, "  odmietnuté: {reason}")?;
             }
-            RevertOutcome::Failed(reason) => {
+            UndoReport::Failed(reason) => {
                 ok = false;
                 writeln!(out, "  nepodarilo sa: {reason}")?;
             }
         }
     }
+    if undone.results.is_empty() {
+        writeln!(out, "Nič sa nevrátilo.")?;
+    }
+    write_problems(&undone.problems, out)?;
     Ok(ok)
+}
+
+fn write_problems(problems: &[String], out: &mut dyn Write) -> io::Result<()> {
+    for problem in problems {
+        writeln!(out, "Časť sa nedá vrátiť: {problem}")?;
+    }
+    Ok(())
 }
 
 fn title(setting: &Setting, out: &mut dyn Write) -> io::Result<()> {

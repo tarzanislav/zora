@@ -17,6 +17,9 @@ path = "src/main.rs"
 serde.workspace = true
 tauri.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+zora-helper.workspace = true
+
 [build-dependencies]
 tauri-build.workspace = true
 
