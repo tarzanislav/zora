@@ -1,5 +1,27 @@
-//! Jadro ZORY, nezávislé od systému: katalóg nastavení a jeho overenie.
+//! Jadro ZORY, nezávislé od systému: katalóg nastavení, plán zmien, vykonanie, záznam a vrátenie.
 //!
-//! Profily, plán zmien, záznam a vrátenie pribudnú neskôr.
+//! Jadro nevolá Windows. Všetko číta a zapisuje cez [`system::System`], takže sa celé dá odskúšať
+//! na napodobnenom systéme v pamäti.
 
+#![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+pub mod apply;
 pub mod catalog;
+pub mod plan;
+pub mod record;
+pub mod revert;
+pub mod state;
+pub mod system;
+
+/// Správa o priebehu pre okno alebo textový režim.
+#[derive(Debug)]
+pub struct Progress<'a, T> {
+    /// Poradie od nuly.
+    pub index: usize,
+    /// Koľko ich je spolu.
+    pub total: usize,
+    /// Označenie nastavenia.
+    pub setting: &'a str,
+    /// Výsledok; `None` znamená, že sa práve začína.
+    pub result: Option<&'a T>,
+}

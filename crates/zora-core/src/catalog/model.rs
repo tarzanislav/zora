@@ -1,7 +1,9 @@
 //! Tvar údajov v katalógu. Polia sú povinné (okrem `ac` a `dc` pri napájaní) a neznáme pole je
 //! chyba, aby sa preklep v katalógu nikdy nestratil potichu.
 
-use serde::Deserialize;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
 
 /// Jeden súbor katalógu.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -34,8 +36,8 @@ pub struct Setting {
     pub editions: Vec<Edition>,
     /// Najnižšia zostava Windows (napríklad 22631).
     pub min_build: u32,
-    /// Stránka Microsoftu, z ktorej údaje pochádzajú.
-    pub source: String,
+    /// Stránky Microsoftu, z ktorých údaje pochádzajú. Aspoň jedna.
+    pub sources: Vec<String>,
     /// Či Microsoft toto nastavenie opisuje. Nezdokumentované ZORA používateľovi označí.
     pub documented: bool,
     /// Či sa dá pôvodný stav obnoviť.
@@ -86,6 +88,18 @@ pub enum Edition {
     Enterprise,
 }
 
+impl fmt::Display for Edition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Home => "Home",
+            Self::Pro => "Pro",
+            Self::ProEducation => "Pro Education",
+            Self::Education => "Education",
+            Self::Enterprise => "Enterprise",
+        })
+    }
+}
+
 /// Pevná sada operácií. Nič iné ZORA nevie, a teda ani nemôže vykonať.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -94,12 +108,16 @@ pub enum Operation {
     Registry(RegistryOperation),
     /// Politika – hodnota registra v časti vyhradenej pre politiky.
     Policy(RegistryOperation),
-    /// Spôsob spúšťania služby.
+    /// Spúšťanie služby a jej zastavenie.
     Service(ServiceOperation),
     /// Nastavenie napájania.
     Power(PowerOperation),
     /// Časové pásmo.
     TimeZone(TimeZoneOperation),
+    /// Vizuálny efekt prihláseného konta.
+    SystemParameter(SystemParameterOperation),
+    /// Správanie Prieskumníka pre prihlásené konto.
+    Explorer(ExplorerOperation),
     /// Úkon, ktorý má v programe vlastný kód.
     Special(SpecialOperation),
 }
@@ -119,7 +137,7 @@ pub struct RegistryOperation {
 }
 
 /// Koreň registra.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Hive {
     /// `HKEY_LOCAL_MACHINE`, celý počítač.
     #[serde(rename = "HKLM")]
@@ -130,7 +148,7 @@ pub enum Hive {
 }
 
 /// Údaj v registri spolu s typom.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RegistryData {
     /// `REG_DWORD`.
@@ -143,7 +161,7 @@ pub enum RegistryData {
     ExpandString(String),
 }
 
-/// Zmena spúšťania služby.
+/// Zmena služby.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceOperation {
@@ -151,10 +169,12 @@ pub struct ServiceOperation {
     pub name: String,
     /// Nový spôsob spúšťania.
     pub start: ServiceStart,
+    /// Či spustenú službu aj zastaviť. Dá sa iba spolu so zakázaním, inak by sa mohla sama spustiť.
+    pub stop: bool,
 }
 
 /// Spôsob spúšťania služby.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ServiceStart {
     /// Automaticky.
@@ -187,6 +207,63 @@ pub struct PowerOperation {
 pub struct TimeZoneOperation {
     /// Označenie pásma vo Windows, napríklad `Central Europe Standard Time`.
     pub id: String,
+}
+
+/// Zapnutie alebo vypnutie jedného vizuálneho efektu.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SystemParameterOperation {
+    /// Ktorý efekt.
+    pub effect: VisualEffect,
+    /// Či má byť zapnutý.
+    pub enabled: bool,
+}
+
+/// Vizuálne efekty, ktoré Microsoft opisuje pri `SystemParametersInfo`. Čísla konštánt sem
+/// nepatria, pozná ich iba `zora-win`; katalóg si tak nemôže vypýtať iný parameter systému.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum VisualEffect {
+    /// Pohyb okna pri minimalizácii a obnovení.
+    WindowAnimation,
+    /// Pohyb prvkov vnútri okien.
+    ClientAreaAnimation,
+    /// Pohyb ponúk.
+    MenuAnimation,
+    /// Prelínanie ponúk.
+    MenuFade,
+    /// Pohyb rozbaľovacích polí.
+    ComboBoxAnimation,
+    /// Plynulé posúvanie zoznamov.
+    ListBoxSmoothScrolling,
+    /// Miznutie vybranej položky ponuky.
+    SelectionFade,
+    /// Pohyb bublín s nápovedou.
+    TooltipAnimation,
+    /// Tieň ukazovateľa myši.
+    CursorShadow,
+    /// Tieň okien a ponúk.
+    DropShadow,
+    /// Obsah okna pri ťahaní; bez neho vidno iba obrys.
+    DragFullWindows,
+}
+
+/// Zapnutie alebo vypnutie jednej voľby Prieskumníka.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExplorerOperation {
+    /// Ktorá voľba.
+    pub option: ExplorerOption,
+    /// Či má byť zapnutá.
+    pub enabled: bool,
+}
+
+/// Voľby Prieskumníka, ktoré Microsoft opisuje pri `SHGetSetSettings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExplorerOption {
+    /// Zobrazovať prípony súborov známych typov.
+    ShowFileExtensions,
 }
 
 /// Úkony s vlastným kódom, ktoré sa nedajú vyjadriť inou operáciou. Tu je iba ich pevný zoznam;

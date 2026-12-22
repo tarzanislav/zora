@@ -1,0 +1,53 @@
+{
+  "format": 1,
+  "settings": [
+    {
+      "id": "konto.pripony-suborov",
+      "name": "Zobraziť prípony súborov",
+      "description": "Prieskumník ukáže celý názov súboru aj s príponou, napríklad „list.pdf“. Ľahšie tak rozoznáš druh súboru aj program, ktorý sa vydáva za dokument.",
+      "side_effect": "Pri premenovaní možno omylom zmeniť aj príponu. Už otvorené okná Prieskumníka možno treba obnoviť klávesom F5.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetsetsettings",
+        "https://learn.microsoft.com/en-us/windows/win32/shell/ssf-constants"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "explorer": { "option": "show-file-extensions", "enabled": true } }
+      ]
+    },
+    {
+      "id": "konto.bez-animacii",
+      "name": "Bez animácií",
+      "description": "Vypne pohyb a prelínanie okien, ponúk, zoznamov a bublín, tieň ukazovateľa myši a kreslenie obsahu okna pri ťahaní. Prostredie reaguje rýchlejšie, najviac na slabšom počítači a cez vzdialené pripojenie. Vyhladzovanie písma a miniatúry sa nemenia.",
+      "side_effect": "Pri ťahaní okna vidno iba jeho obrys. Animácie panela úloh a tieň okien ostávajú.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "system-parameter": { "effect": "window-animation", "enabled": false } },
+        { "system-parameter": { "effect": "client-area-animation", "enabled": false } },
+        { "system-parameter": { "effect": "menu-animation", "enabled": false } },
+        { "system-parameter": { "effect": "menu-fade", "enabled": false } },
+        { "system-parameter": { "effect": "combo-box-animation", "enabled": false } },
+        { "system-parameter": { "effect": "list-box-smooth-scrolling", "enabled": false } },
+        { "system-parameter": { "effect": "selection-fade", "enabled": false } },
+        { "system-parameter": { "effect": "tooltip-animation", "enabled": false } },
+        { "system-parameter": { "effect": "cursor-shadow", "enabled": false } },
+        { "system-parameter": { "effect": "drag-full-windows", "enabled": false } }
+      ]
+    }
+  ]
+}

@@ -8,10 +8,12 @@ mod model;
 mod validate;
 
 pub use model::{
-    CatalogFile, Edition, Hive, Operation, PowerOperation, RegistryData, RegistryOperation,
-    Restart, Scope, ServiceOperation, ServiceStart, Setting, SpecialOperation, TimeZoneOperation,
+    CatalogFile, Edition, ExplorerOperation, ExplorerOption, Hive, Operation, PowerOperation,
+    RegistryData, RegistryOperation, Restart, Scope, ServiceOperation, ServiceStart, Setting,
+    SpecialOperation, SystemParameterOperation, TimeZoneOperation, VisualEffect,
 };
 pub use validate::{Problem, validate};
+pub(crate) use validate::{is_guid, is_time_zone_id};
 
 /// Podporovaná verzia formátu súborov katalógu.
 pub const FORMAT: u32 = 1;
@@ -19,10 +21,16 @@ pub const FORMAT: u32 = 1;
 /// Súbory katalógu zabudované do programu: cesta v repozitári a obsah.
 ///
 /// Zoznam je zámerne ručný. `cargo xtask catalog` stráži, že zodpovedá priečinku `catalog/`.
-pub const EMBEDDED: &[(&str, &str)] = &[(
-    "catalog/pocitac.json",
-    include_str!("../../../../catalog/pocitac.json"),
-)];
+pub const EMBEDDED: &[(&str, &str)] = &[
+    (
+        "catalog/konto.json",
+        include_str!("../../../../catalog/konto.json"),
+    ),
+    (
+        "catalog/pocitac.json",
+        include_str!("../../../../catalog/pocitac.json"),
+    ),
+];
 
 /// Prečíta jeden súbor katalógu. Neznáme pole, chýbajúce pole aj nesprávny typ sú chyba.
 pub fn parse(file: &str, text: &str) -> Result<CatalogFile, Problem> {

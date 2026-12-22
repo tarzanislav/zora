@@ -4,17 +4,89 @@
     {
       "id": "pocitac.casove-pasmo",
       "name": "Časové pásmo stredoeurópske",
-      "description": "Nastaví počítaču stredoeurópske časové pásmo (Central Europe Standard Time, UTC+01:00). Hodiny, záznamy a úlohy podľa času potom ukazujú správny miestny čas.",
+      "description": "Nastaví počítaču stredoeurópske časové pásmo (Central Europe Standard Time, UTC+01:00) s automatickým letným časom. Hodiny, záznamy a úlohy podľa času potom ukazujú správny miestny čas.",
       "side_effect": "Ak bolo nastavené iné pásmo, zobrazený čas sa hneď posunie. Samotný čas počítača sa nemení.",
       "restart": "none",
       "scope": "computer",
       "editions": ["home", "pro", "pro-education", "education", "enterprise"],
       "min_build": 22000,
-      "source": "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/default-time-zones",
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/default-time-zones",
+        "https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/nf-timezoneapi-setdynamictimezoneinformation"
+      ],
       "documented": true,
       "reversible": true,
       "weakens_security": false,
-      "operations": [{ "time-zone": { "id": "Central Europe Standard Time" } }]
+      "operations": [
+        { "time-zone": { "id": "Central Europe Standard Time" } }
+      ]
+    },
+    {
+      "id": "pocitac.obrazovka-spanok",
+      "name": "Obrazovka a spánok",
+      "description": "Obrazovka sa vypne po 15 minútach nečinnosti. Počítač v sieti sám nezaspí, takže sa nepreruší dlhá práca ani vzdialené pripojenie; na batérii zaspí po 30 minútach, aby sa nevybila. Platí pre všetky plány napájania.",
+      "side_effect": "Počítač v sieti beží stále a spotrebuje viac elektriny.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/windows-hardware/customize/power-settings/display-settings-display-idle-timeout",
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-idle-timeout",
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-unattended-idle-timeout",
+        "https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwriteacvalueindex"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "power": { "subgroup": "7516b95f-f776-4464-8c53-06167f40cc99", "setting": "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e", "ac": 900, "dc": 900 } },
+        { "power": { "subgroup": "238c9fa8-0aad-41ed-83f4-97be242c8f20", "setting": "29f6c1db-86da-48c5-9fdb-f2b67b1f44da", "ac": 0, "dc": 1800 } },
+        { "power": { "subgroup": "238c9fa8-0aad-41ed-83f4-97be242c8f20", "setting": "7bc4a2f9-d8fc-4469-b07b-33eb785aaca0", "ac": 0, "dc": null } }
+      ]
+    },
+    {
+      "id": "pocitac.veko-tlacidlo",
+      "name": "Zatvorenie veka a tlačidlo napájania",
+      "description": "Zatvorenie veka v sieti nič neurobí, takže notebook môže pracovať zatvorený; na batérii ho uspí. Tlačidlo napájania počítač vypne. Platí pre všetky plány napájania.",
+      "side_effect": "Notebook v sieti beží aj so zatvoreným vekom, preto ho pred vložením do tašky treba odpojiť, uspať alebo vypnúť.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/power-button-and-lid-settings-lid-switch-close-action",
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/power-button-and-lid-settings-power-button-action",
+        "https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwriteacvalueindex"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "power": { "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347", "setting": "5ca83367-6e45-459f-a27b-476b1d01c936", "ac": 0, "dc": 1 } },
+        { "power": { "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347", "setting": "7648efa3-dd9c-4e3e-b566-50f929386280", "ac": 3, "dc": 3 } }
+      ]
+    },
+    {
+      "id": "pocitac.edge-na-pozadi",
+      "name": "Edge nebeží na pozadí",
+      "description": "Prehliadač Edge sa po zatvorení naozaj ukončí a nespúšťa sa vopred pri prihlásení. Uvoľní to pamäť a procesor pre ostatné programy.",
+      "side_effect": "Prvé otvorenie Edge môže byť pomalšie. Obe voľby budú v nastaveniach Edge zamknuté a Edge môže ukazovať, že ho spravuje organizácia.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/backgroundmodeenabled",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/startupboostenabled"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "policy": { "hive": "HKLM", "key": "SOFTWARE\\Policies\\Microsoft\\Edge", "value": "BackgroundModeEnabled", "data": { "dword": 0 } } },
+        { "policy": { "hive": "HKLM", "key": "SOFTWARE\\Policies\\Microsoft\\Edge", "value": "StartupBoostEnabled", "data": { "dword": 0 } } }
+      ]
     }
   ]
 }

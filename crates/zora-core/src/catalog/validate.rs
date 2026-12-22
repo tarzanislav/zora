@@ -5,7 +5,7 @@ use std::fmt;
 
 use super::model::{
     CatalogFile, Hive, Operation, PowerOperation, RegistryData, RegistryOperation, Scope,
-    ServiceOperation, Setting, TimeZoneOperation,
+    ServiceOperation, ServiceStart, Setting,
 };
 
 /// Chyba v katalógu.
@@ -115,11 +115,19 @@ fn check_setting(setting: &Setting, out: &mut Vec<String>) {
     check_text("názov", &setting.name, MAX_NAME, out);
     check_text("popis", &setting.description, MAX_TEXT, out);
     check_text("vedľajší účinok", &setting.side_effect, MAX_TEXT, out);
-    if !is_valid_source(&setting.source) {
-        out.push(format!(
-            "zdroj musí byť https stránka na {}",
-            SOURCE_HOSTS.join(" alebo ")
-        ));
+    if setting.sources.is_empty() {
+        out.push("chýba zdroj".to_owned());
+    }
+    for (index, source) in setting.sources.iter().enumerate() {
+        if !is_valid_source(source) {
+            out.push(format!(
+                "zdroj musí byť https stránka na {}",
+                SOURCE_HOSTS.join(" alebo ")
+            ));
+        }
+        if setting.sources[..index].contains(source) {
+            out.push("ten istý zdroj je uvedený dvakrát".to_owned());
+        }
     }
     if setting.editions.is_empty() {
         out.push("chýba edícia Windows".to_owned());
@@ -136,19 +144,37 @@ fn check_setting(setting: &Setting, out: &mut Vec<String>) {
         out.push("chýba operácia".to_owned());
     }
     for (index, operation) in setting.operations.iter().enumerate() {
-        if setting.operations[..index].contains(operation) {
-            out.push("tá istá operácia je uvedená dvakrát".to_owned());
+        // Dve operácie s tým istým miestom by sa navzájom prepisovali a druhý beh by stále niečo
+        // menil.
+        if setting.operations[..index]
+            .iter()
+            .any(|earlier| same_target(earlier, operation))
+        {
+            out.push("dve operácie menia to isté miesto".to_owned());
         }
         check_operation(setting.scope, operation, out);
     }
 }
 
 fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
-    // Služby, napájanie, pásmo aj všetky dnešné zvláštne úkony patria celému počítaču. Konto ich
-    // nemôže meniť, lebo jeho časť beží bez práv správcu.
-    let computer_only = !matches!(operation, Operation::Registry(_) | Operation::Policy(_));
-    if computer_only && scope != Scope::Computer {
-        out.push("túto operáciu možno použiť iba pre počítač, nie pre konto".to_owned());
+    // Časť pre počítač a časť pre konto bežia s inými právami, preto má väčšina operácií pevne
+    // určené, kam patrí. Pri registri to rozhoduje jeho koreň.
+    match (operation, scope) {
+        (Operation::Registry(_) | Operation::Policy(_), _)
+        | (Operation::SystemParameter(_) | Operation::Explorer(_), Scope::Account)
+        | (
+            Operation::Service(_)
+            | Operation::Power(_)
+            | Operation::TimeZone(_)
+            | Operation::Special(_),
+            Scope::Computer,
+        ) => {}
+        (_, Scope::Account) => {
+            out.push("túto operáciu možno použiť iba pre počítač, nie pre konto".to_owned());
+        }
+        (_, Scope::Computer) => {
+            out.push("túto operáciu možno použiť iba pre konto, nie pre počítač".to_owned());
+        }
     }
     match operation {
         Operation::Registry(registry) => check_registry(scope, registry, out),
@@ -160,8 +186,20 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
         }
         Operation::Service(service) => check_service(service, out),
         Operation::Power(power) => check_power(power, out),
-        Operation::TimeZone(zone) => check_time_zone(zone, out),
-        Operation::Special(_) => {}
+        Operation::TimeZone(zone) => {
+            if !is_time_zone_id(&zone.id) {
+                out.push("označenie časového pásma má nesprávny tvar".to_owned());
+            }
+        }
+        // Všetko, čo sa v nich dá uviesť, je pevný zoznam.
+        Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::Special(_) => {}
+    }
+}
+
+fn same_target(a: &Operation, b: &Operation) -> bool {
+    match (a.place(), b.place()) {
+        (Some(a), Some(b)) => a.is_same(&b),
+        _ => a == b,
     }
 }
 
@@ -192,6 +230,14 @@ fn check_registry(scope: Scope, registry: &RegistryOperation, out: &mut Vec<Stri
         RegistryData::String(text) | RegistryData::ExpandString(text) => text.as_str(),
         RegistryData::Dword(_) | RegistryData::Qword(_) => "",
     };
+    // Pôvodná hodnota sa ukladá do záznamu a tam heslo nesmie byť.
+    let is_text = matches!(
+        registry.data,
+        RegistryData::String(_) | RegistryData::ExpandString(_)
+    );
+    if is_text && registry.value.to_ascii_lowercase().contains("password") {
+        out.push("heslo do katalógu ani do záznamu nepatrí".to_owned());
+    }
     if has_control(&registry.value) || has_control(text) {
         out.push("hodnota registra obsahuje riadiaci znak".to_owned());
     }
@@ -217,6 +263,9 @@ fn check_service(service: &ServiceOperation, out: &mut Vec<String>) {
     if !ok {
         out.push("názov služby má nesprávny tvar".to_owned());
     }
+    if service.stop && service.start != ServiceStart::Disabled {
+        out.push("zastaviť sa dá iba služba, ktorá sa zároveň zakáže".to_owned());
+    }
     if touches_webview2(&service.name) {
         out.push(WEBVIEW2_MESSAGE.to_owned());
     }
@@ -231,15 +280,13 @@ fn check_power(power: &PowerOperation, out: &mut Vec<String>) {
     }
 }
 
-fn check_time_zone(zone: &TimeZoneOperation, out: &mut Vec<String>) {
-    let ok = !zone.id.is_empty()
-        && zone.id.trim() == zone.id
-        && zone.id.chars().all(|c| {
+/// Či text môže byť označením časového pásma. Existenciu pásma zistí až Windows.
+pub(crate) fn is_time_zone_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.trim() == id
+        && id.chars().all(|c| {
             c.is_ascii_alphanumeric() || matches!(c, ' ' | '.' | '-' | '+' | '(' | ')' | '_')
-        });
-    if !ok {
-        out.push("označenie časového pásma má nesprávny tvar".to_owned());
-    }
+        })
 }
 
 fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<String>) {
@@ -301,7 +348,7 @@ fn is_under(key: &str, prefix: &str) -> bool {
         .all(|p| parts.next().is_some_and(|k| k.eq_ignore_ascii_case(p)))
 }
 
-fn is_guid(text: &str) -> bool {
+pub(crate) fn is_guid(text: &str) -> bool {
     let parts: Vec<&str> = text.split('-').collect();
     parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12])
         && parts

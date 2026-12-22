@@ -1,6 +1,6 @@
 [package]
 name = "zora-core"
-description = "ZORA: katalóg nastavení a jeho overenie, nezávislé od systému"
+description = "ZORA: katalóg nastavení, plán zmien, vykonanie a vrátenie, nezávislé od systému"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

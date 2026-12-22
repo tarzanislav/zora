@@ -41,7 +41,7 @@ cargo xtask all           súkromie a katalóg
 | Priečinok | Obsah |
 |---|---|
 | `catalog/` | katalóg nastavení |
-| `crates/zora-core` | jadro nezávislé od systému: katalóg a jeho overenie |
+| `crates/zora-core` | jadro nezávislé od systému: katalóg, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows (zatiaľ prázdne) |
 | `crates/zora-helper` | skrytá časť s právami správcu (zatiaľ prázdne) |
 | `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |

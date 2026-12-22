@@ -9,7 +9,7 @@
 | `tauri` | `app` | okno programu cez WebView2, ktorý je súčasťou Windows 11 | MIT alebo Apache-2.0 | Okno, spojenie so stránkou a jej uzavretie do prísnych pravidiel je rozsiahly kód citlivý na bezpečnosť. |
 | `tauri-build` | `app`, iba pri zostavení | oprávnenia okna, ikona a údaje o súbore `Zora.exe` | MIT alebo Apache-2.0 | Patrí k `tauri`, bez nej sa okno nezostaví. |
 | `serde` | `zora-core`, `app` | prevod údajov na typy; neznáme pole je chyba | MIT alebo Apache-2.0 | Bežný základ v Ruste, `tauri` ju používa tiež, takže nič nepribudne. |
-| `serde_json` | `zora-core` | čítanie katalógu vo formáte JSON | MIT alebo Apache-2.0 | Vlastné čítanie JSON by bolo ďalšie miesto na chyby; aj túto používa `tauri`. |
+| `serde_json` | `zora-core` | čítanie katalógu a záznamu vrátenia vo formáte JSON | MIT alebo Apache-2.0 | Vlastné čítanie JSON by bolo ďalšie miesto na chyby; aj túto používa `tauri`. |
 
 Ostatné knižnice v `Cargo.lock` si priniesli tieto štyri.
 
