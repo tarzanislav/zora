@@ -1,0 +1,108 @@
+/* Vzhľad „Obzor“: nad voľbami je obloha a slnko na nej vychádza s prácou. */
+[data-look="horizon"] {
+  --page: light-dark(#eef1fa, #161130);
+  --card: light-dark(#ffffff, #211a45);
+  --ink: light-dark(#221a45, #f2efff);
+  --muted: light-dark(#5a5480, #b9b2dd);
+  --line: light-dark(#d9dced, #382f66);
+  --picked: light-dark(#ffe9d6, #3b2c5e);
+  --accent: light-dark(#c23b2b, #ffb35c);
+  --focus: light-dark(#6a4fd0, #ffd9a8);
+  --on-accent: light-dark(#ffffff, #2a1605);
+  --good: light-dark(#1d7048, #7fdca8);
+  --bad: light-dark(#b0281c, #ff9d8f);
+  --edge: 28px;
+  --gap: 20px;
+  --round: 24px;
+
+  .sky {
+    height: 128px;
+    overflow: hidden;
+    background: #2b2360;
+    color: #fff;
+  }
+
+  .sky svg {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  h1 {
+    font-size: 40px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1.05;
+  }
+
+  .title p {
+    color: #e2dcff;
+  }
+
+  .tools > * {
+    height: 44px;
+    border-color: #8d82cc;
+    background: #2b2360;
+  }
+
+  .tools > :hover {
+    background: #3b3180;
+  }
+
+  .tools > :focus-visible {
+    outline-color: #ffd9a8;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #sun {
+      transition: transform 0.4s ease-out;
+    }
+  }
+
+  #choice {
+    height: 100%;
+    display: grid;
+    grid-template-columns: 236px minmax(0, 1fr) 326px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--gap);
+  }
+
+  /* Menšie okno a väčšie písmo Windows. */
+
+  @media (max-width: 1080px) {
+    --edge: 18px;
+    --gap: 12px;
+
+    #choice {
+      grid-template-columns: 184px minmax(0, 1fr) 280px;
+    }
+
+    #groups button {
+      padding: 4px 10px;
+    }
+  }
+
+  @media (max-height: 640px) {
+    .sky {
+      height: 76px;
+    }
+
+    h1 {
+      font-size: 28px;
+    }
+
+    main {
+      padding-block: 12px;
+    }
+
+    .card {
+      padding-block: 12px;
+    }
+
+    footer {
+      padding-bottom: 12px;
+    }
+  }
+}

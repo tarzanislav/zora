@@ -10,7 +10,6 @@ const byId = (id) => document.getElementById(id);
 /** Označenie voľby → jej údaje, riadok v zozname, zistený stav a či je zaškrtnutá. */
 const settings = new Map();
 const groups = [];
-let group;
 let picked;
 /** Čo okno ukazuje: choice, preview, confirm, confirm-undo, work alebo summary. */
 let mode = "choice";
@@ -58,17 +57,44 @@ const chosen = () => [...settings.values()].filter(isChosen);
 
 // ---- zoznam volieb ----
 
+/**
+ * Skupina má tlačidlo v zozname skupín a vlastný zoznam volieb. Vidno iba zoznam otvorenej skupiny,
+ * v Dlaždiciach všetky naraz.
+ */
 function addGroup({ name, settings: views }) {
-  const amount = element("span", "chosen");
-  const button = element("button", "", element("span", "", name), amount);
+  const amounts = [element("span", "chosen"), element("span", "chosen")];
+  const button = element("button", "", element("span", "", name), amounts[0]);
   button.type = "button";
-  const added = { name, button, amount, settings: views.map(addSetting) };
-  button.addEventListener("click", () => openGroup(added));
+  const title = element("h2", "", name);
+  title.id = `group-${groups.length}`;
+  const whole = element("button", "whole quiet");
+  whole.type = "button";
+  whole.setAttribute("aria-describedby", title.id);
+  const list = element("ul");
+  const heading = element("div", "heading", title, amounts[1], whole);
+  const section = element("section", "group", heading, list);
+  section.setAttribute("aria-labelledby", title.id);
+  // Farba skupiny v Dlaždiciach, po šiestich sa opakujú.
+  section.dataset.tint = groups.length % 6;
+  const added = { button, amounts, whole, section, settings: [] };
+  added.settings = views.map((view) => addSetting(view, added));
+  list.append(...added.settings.map(({ row }) => row));
+  button.addEventListener("click", () => {
+    pick(added.settings[0]);
+    list.scrollTop = 0;
+  });
+  whole.addEventListener("click", () => {
+    const free = added.settings.filter(canChoose);
+    const choose = !free.every(isChosen);
+    for (const setting of free) setting.chosen = choose;
+    refresh();
+  });
   byId("groups").append(button);
+  byId("settings").append(section);
   groups.push(added);
 }
 
-function addSetting(view) {
+function addSetting(view, group) {
   const box = element("input");
   box.type = "checkbox";
   box.setAttribute("aria-label", view.name);
@@ -76,7 +102,10 @@ function addSetting(view) {
   state.id = `state-${view.id}`;
   box.setAttribute("aria-describedby", state.id);
   const row = element("li", "", box, element("span", "name", view.name), state);
-  const setting = { view, row, box, state, chosen: view.recommended };
+  const part = element("i");
+  part.dataset.tint = group.section.dataset.tint;
+  byId("parts").append(part);
+  const setting = { view, group, row, box, state, part, chosen: view.recommended };
   if (view.field) addField(setting);
 
   // Popis sleduje aj klávesnicu, preto sa netýkajúca voľba nevypne úplne, iba sa nedá zaškrtnúť.
@@ -137,22 +166,16 @@ async function judge() {
   drawAbout();
 }
 
-function openGroup(opened) {
-  group = opened;
-  for (const { button } of groups) button.removeAttribute("aria-current");
-  group.button.setAttribute("aria-current", "true");
-  byId("group-name").textContent = group.name;
-  byId("settings").replaceChildren(...group.settings.map(({ row }) => row));
-  byId("settings").scrollTop = 0;
-  pick(group.settings[0]);
-  refresh();
-}
-
+/** Vyberie voľbu a otvorí jej skupinu. */
 function pick(setting) {
   if (picked === setting) return;
   picked?.row.classList.remove("picked");
+  picked?.group.section.classList.remove("open");
+  picked?.group.button.removeAttribute("aria-current");
   picked = setting;
   picked.row.classList.add("picked");
+  picked.group.section.classList.add("open");
+  picked.group.button.setAttribute("aria-current", "true");
   drawAbout();
   byId("about").scrollTop = 0;
 }
@@ -242,7 +265,7 @@ const buttons = {
 
 function setMode(next) {
   const before = mode;
-  mode = next;
+  mode = document.body.dataset.mode = next;
   const choice = mode === "choice";
   byId("choice").hidden = !choice;
   byId("sheet").hidden = choice;
@@ -299,6 +322,7 @@ function sheetRow(finding) {
   cells[0].push(state);
   const row = element("tbody", "", ...cells.map((line) => element("tr", "", ...line)));
   row.dataset.id = view.id;
+  row.dataset.tint = settings.get(view.id)?.part.dataset.tint ?? "";
   return row;
 }
 
@@ -390,6 +414,8 @@ async function work() {
   bar.value = 0;
   byId("step").textContent = "Pripravuje sa…";
   setMode("work");
+  for (const { part } of settings.values()) part.className = "";
+  for (const { id } of rows) mark(id, "waiting");
   const channel = new Channel();
   // Hlásenie môže dobehnúť aj po konci práce, vtedy už súhrn neprekreslí.
   channel.onmessage = (message) => mode === "work" && progress(message);
@@ -407,6 +433,7 @@ async function work() {
   drawSheet(summary.title, [...summary.lines, ...summary.log], BEFORE, summary.rows);
   problem = summary.restart ? "Časť zmien sa prejaví až po ňom." : "";
   raiseSun(1);
+  for (const row of summary.rows) markDone(row);
   setMode("summary");
   byId("retry").hidden = !retry.length;
   byId("show-log").hidden = !summary.log.length;
@@ -427,14 +454,25 @@ function progress(message) {
     if (state) state.textContent = "Pracuje sa…";
     state?.classList.replace("waiting", "change");
     find(message.id)?.scrollIntoView({ block: "nearest" });
+    mark(message.id, "now");
   } else if (message.type === "done") {
     find(message.row.id)?.replaceWith(sheetRow(message.row));
     const part = message.done / message.total;
     byId("progress").value = part;
     byId("count").textContent = `${Math.round(part * 100)} %`;
     raiseSun(part);
+    markDone(message.row);
   }
 }
+
+/** Okno domu a dieliky Dlaždíc: pred prácou ukazujú výber, potom, čo je hotové. */
+function mark(id, state) {
+  const part = settings.get(id)?.part;
+  if (part) part.className = state;
+}
+
+const markDone = ({ id, kind }) =>
+  mark(id, ["failed", "skipped", "unknown"].includes(kind) ? "failed" : "on");
 
 /** Slnko na obzore vychádza s prácou. */
 function raiseSun(part) {
@@ -470,23 +508,24 @@ async function look(choices) {
 function refresh() {
   for (const setting of settings.values()) {
     const { box, state, finding } = setting;
-    box.checked = isChosen(setting);
-    disable(box, !canChoose(setting));
     // Kým sa text posudzuje, ostáva predošlý posudok, aby riadok pri písaní neblikal.
     if (!finding && setting.field && judging) continue;
+    box.checked = isChosen(setting);
+    disable(box, !canChoose(setting));
+    if (!["work", "summary"].includes(mode)) setting.part.className = box.checked ? "on" : "";
     state.textContent = finding?.label ?? waiting();
     state.className = `state ${finding?.kind ?? ""}`;
     if (setting.field && finding) refreshField(setting);
   }
-  for (const { amount, settings: members } of groups) {
-    const spoken = element("span", "spoken", "vybrané ");
-    amount.replaceChildren(spoken, `${members.filter(isChosen).length} z ${members.length}`);
+  for (const { amounts, whole, settings: members } of groups) {
+    for (const amount of amounts) {
+      const spoken = element("span", "spoken", "vybrané ");
+      amount.replaceChildren(spoken, `${members.filter(isChosen).length} z ${members.length}`);
+    }
+    const free = members.filter(canChoose);
+    whole.textContent = free.every(isChosen) ? "Zrušiť celú skupinu" : "Označiť celú skupinu";
+    whole.hidden = !free.length;
   }
-  const free = group.settings.filter(canChoose);
-  byId("whole-group").textContent = free.every(isChosen)
-    ? "Zrušiť celú skupinu"
-    : "Označiť celú skupinu";
-  byId("whole-group").hidden = !free.length;
 
   disable(byId("undo"), busy);
   if (mode === "work") {
@@ -556,19 +595,19 @@ byId("warning-close").addEventListener("click", () => {
   byId("warning").hidden = true;
 });
 
-byId("whole-group").addEventListener("click", () => {
-  const free = group.settings.filter(canChoose);
-  const choose = !free.every(isChosen);
-  for (const setting of free) setting.chosen = choose;
-  refresh();
+// Vzhľad je iba iné CSS, výber, rozpísaný text aj obrazovka preto ostávajú.
+byId("look").addEventListener("change", (event) => {
+  document.documentElement.dataset.look = event.target.value;
+  picked?.row.scrollIntoView({ block: "nearest" });
 });
 
 byId("settings").addEventListener("keydown", (event) => {
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
   // V poli patria šípky textu.
   if (!step || event.target === picked.field) return;
   event.preventDefault();
-  group.settings[group.settings.indexOf(picked) + step]?.box.focus();
+  const near = picked.group.settings;
+  near[near.indexOf(picked) + step]?.box.focus();
 });
 
 byId("again").addEventListener("click", () => {
@@ -624,7 +663,7 @@ invoke("overview")
     byId("warning").hidden = !warnings.length;
     accountProblem = overview.account_problem;
     overview.groups.forEach(addGroup);
-    openGroup(groups[0]);
+    pick(groups[0].settings[0]);
     setMode("choice");
     return inspect([...settings.keys()]);
   })

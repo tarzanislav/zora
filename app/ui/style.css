@@ -1,19 +1,11 @@
-/* Vzhľad „Obzor“: deň a noc podľa Windows, prepínač ich vie zmeniť cez data-theme. */
+/*
+ * Spoločný základ okna. Farby, tvary a rozloženie patria vzhľadom, každý má vlastný súbor
+ * a platí, keď je jeho názov v data-look: horizon.css, windows.css a tiles.css.
+ */
+
+/* Deň a noc podľa Windows, prepínač ich vie zmeniť cez data-theme. */
 :root {
   color-scheme: light dark;
-  --page: light-dark(#eef1fa, #161130);
-  --card: light-dark(#ffffff, #211a45);
-  --ink: light-dark(#221a45, #f2efff);
-  --muted: light-dark(#5a5480, #b9b2dd);
-  --line: light-dark(#d9dced, #382f66);
-  --picked: light-dark(#ffe9d6, #3b2c5e);
-  --accent: light-dark(#c23b2b, #ffb35c);
-  --focus: light-dark(#6a4fd0, #ffd9a8);
-  --on-accent: light-dark(#ffffff, #2a1605);
-  --good: light-dark(#1d7048, #7fdca8);
-  --bad: light-dark(#b0281c, #ff9d8f);
-  --edge: 28px;
-  --gap: 20px;
 }
 
 :root[data-theme="light"] {
@@ -67,6 +59,7 @@ h2 {
 }
 
 button,
+select,
 input {
   font: inherit;
   color: inherit;
@@ -91,59 +84,47 @@ input {
   clip-path: inset(50%);
 }
 
-/* ---- obzor ---- */
+/* ---- hlavička ---- */
 
 .sky {
   position: relative;
   flex: none;
-  height: 128px;
   padding: 0 var(--edge);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--gap);
-  overflow: hidden;
-  background: #2b2360;
-  color: #fff;
 }
 
-.sky svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+/* Slnko, dom a pás dlaždíc ukáže iba ten vzhľad, do ktorého patria. */
+.sky svg,
+#parts {
+  display: none;
 }
 
 .title,
-.sky button {
+.tools {
   position: relative;
 }
 
-h1 {
-  font-size: 40px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1.05;
+.tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.title p {
-  color: #e2dcff;
+.tools > * {
+  height: 40px;
+  padding: 0 14px;
+  border: 1.5px solid var(--muted);
+  border-radius: var(--round);
+  background: var(--page);
+  font-size: 15px;
 }
 
-.sky button {
-  height: 44px;
-  padding: 0 18px;
-  border: 1.5px solid #8d82cc;
-  border-radius: 22px;
-  background: #2b2360;
-}
-
-.sky button:hover {
-  background: #3b3180;
-}
-
-.sky button:focus-visible {
-  outline-color: #ffd9a8;
+.tools > :hover {
+  background: var(--card);
 }
 
 .warning {
@@ -160,26 +141,12 @@ h1 {
   flex: 1;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  #sun {
-    transition: transform 0.4s ease-out;
-  }
-}
-
 /* ---- výber ---- */
 
 main {
   flex: 1;
   min-height: 0;
   padding: 18px var(--edge);
-}
-
-#choice {
-  height: 100%;
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr) 326px;
-  grid-template-rows: minmax(0, 1fr);
-  gap: var(--gap);
 }
 
 #groups {
@@ -227,13 +194,22 @@ main {
   color: inherit;
 }
 
-.card {
+.card,
+.group {
   min-height: 0;
-  padding: 18px 20px;
   display: flex;
   flex-direction: column;
+}
+
+.card {
+  padding: 18px 20px;
   border-radius: 18px;
   background: var(--card);
+}
+
+.group:not(.open),
+.heading .chosen {
+  display: none;
 }
 
 .heading {
@@ -244,11 +220,11 @@ main {
   padding-bottom: 6px;
 }
 
-.heading .quiet {
+.whole {
   padding-right: 0;
 }
 
-#settings {
+.group ul {
   margin: 0 -10px;
   min-height: 0;
   overflow-y: auto;
@@ -467,6 +443,10 @@ th {
   height: 100%;
 }
 
+#sheet h2 {
+  margin-bottom: 5px;
+}
+
 #sheet p {
   padding-bottom: 4px;
   color: var(--muted);
@@ -505,6 +485,17 @@ progress {
 
 ::-webkit-progress-value {
   background: var(--accent);
+}
+
+/* Kde prácu ukazuje dom alebo pás dlaždíc, ostáva pruh iba pre čítačku. */
+@media (forced-colors: none) {
+  [data-look="windows"] progress,
+  [data-look="tiles"] progress {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
 }
 
 .table {
@@ -587,7 +578,7 @@ footer {
   height: 48px;
   padding: 0 24px;
   border: 1.5px solid var(--ink);
-  border-radius: 24px;
+  border-radius: var(--round);
   background: none;
 }
 
@@ -638,45 +629,6 @@ footer {
   text-decoration: none;
 }
 
-/* ---- menšie okno a väčšie písmo Windows ---- */
-
-@media (max-width: 1080px) {
-  :root {
-    --edge: 18px;
-    --gap: 12px;
-  }
-
-  #choice {
-    grid-template-columns: 184px minmax(0, 1fr) 280px;
-  }
-
-  #groups button {
-    padding: 4px 10px;
-  }
-}
-
-@media (max-height: 640px) {
-  .sky {
-    height: 76px;
-  }
-
-  h1 {
-    font-size: 28px;
-  }
-
-  main {
-    padding-block: 12px;
-  }
-
-  .card {
-    padding-block: 12px;
-  }
-
-  footer {
-    padding-bottom: 12px;
-  }
-}
-
 /* Vysoký kontrast Windows farby pozadia zahodí, výber preto ukáže rámik. */
 @media (forced-colors: active) {
   #groups [aria-current],
@@ -687,5 +639,23 @@ footer {
   .card,
   progress {
     border: 1px solid;
+  }
+
+  progress {
+    forced-color-adjust: none;
+    background: Canvas;
+  }
+
+  ::-webkit-progress-bar {
+    background: Canvas;
+  }
+
+  ::-webkit-progress-value {
+    background: Highlight;
+  }
+
+  /* Dom a pás dlaždíc sú iba farby, priebeh tu ukáže obyčajný pruh. */
+  #parts {
+    display: none !important;
   }
 }

@@ -30,6 +30,13 @@ const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
 const SCRIPT: &str = include_str!("../ui/main.js");
+const STYLE: &str = include_str!("../ui/style.css");
+/// Hodnota v prepínači vzhľadu a jeho súbor.
+const LOOKS: [(&str, &str); 3] = [
+    ("horizon", include_str!("../ui/horizon.css")),
+    ("windows", include_str!("../ui/windows.css")),
+    ("tiles", include_str!("../ui/tiles.css")),
+];
 
 #[test]
 fn version_has_a_single_source() {
@@ -79,6 +86,23 @@ fn page_has_no_inline_code_or_remote_content() {
     // údaje sa do stránky vkladajú iba ako text
     for danger in ["HTML", "eval", "http", "setTimeout", "setInterval"] {
         assert!(!SCRIPT.contains(danger), "{danger}");
+    }
+}
+
+#[test]
+fn every_look_is_offered_and_needs_nothing_from_outside() {
+    assert_eq!(PAGE.matches("<option").count(), LOOKS.len());
+    assert!(PAGE.contains(r#"<html lang="sk" data-look="horizon">"#));
+    for (name, style) in LOOKS {
+        assert!(PAGE.contains(&format!(r#"<option value="{name}">"#)));
+        assert!(PAGE.contains(&format!(r#"href="{name}.css""#)));
+        assert!(style.contains(&format!(r#"[data-look="{name}"] {{"#)));
+    }
+    for style in LOOKS.map(|(_, style)| style).into_iter().chain([STYLE]) {
+        // v pokoji sa nič nehýbe a nič sa nesťahuje
+        for danger in ["url(", "@import", "@font-face", "animation", "http"] {
+            assert!(!style.contains(danger), "{danger}");
+        }
     }
 }
 
