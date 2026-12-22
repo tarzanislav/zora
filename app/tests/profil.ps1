@@ -77,7 +77,8 @@ function VratOknom {
     Rovnake $pred (StavPocitaca) 'pôvodný stav po vrátení nie je presný'
 }
 
-function Ponuka { Stlac (Tlacidlo '^Profil(:.*)?$'); $null = Pockaj 'ponuka Profil' { Tlacidlo '^Uložiť$' } 10 }
+# Tlačidlo, ktoré otvára ponuku, sa čítačke hlási ako rozbaľovacie.
+function Ponuka { (Tlacidlo '^Profil(:.*)?$').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); $null = Pockaj 'ponuka Profil' { Tlacidlo '^Uložiť$' } 10 }
 function Ulozene([string] $nazov) { $null = Pockaj "uložený $nazov" { MaText "^Profil „$nazov“ je uložený" } 15 }
 
 # Odteraz sa Windows naozaj pýta a čaká na človeka.
@@ -243,7 +244,7 @@ try {
 } catch {
     $vidno = try { (Texty | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' | ' } catch { 'nič' }
     $vidno = $vidno -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%'
-    Oznam error "Profil: riadok $($_.InvocationInfo.ScriptLineNumber)" "$_`nv okne vidno: $vidno`nprešlo:`n$($dobre -join "`n")"
+    Oznam error "Profil: riadok $(([regex]::Matches($_.ScriptStackTrace, 'profil\.ps1: \w+ (\d+)') | ForEach-Object { $_.Groups[1].Value }) -join ' < ')" "$_`nv okne vidno: $vidno`nprešlo:`n$($dobre -join "`n")"
     if ($proces) { Stop-Process -Id $proces.Id -Force -ErrorAction SilentlyContinue }
     exit 1
 } finally {
