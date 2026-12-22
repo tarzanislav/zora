@@ -40,3 +40,8 @@
 - Pri zvukoch sa mení schéma aj to, čo hrajú jednotlivé udalosti, v zozname zmien je to však jeden riadok. Vlastné, upravené aj neuložené zvuky sa vrátia presne. Budíky, zvonenie hovorov a prihlásenie ostávajú, rovnako ako pri výbere schémy v okne Windows.
 - Zmena ikon sa ukáže hneď, Prieskumník sa nereštartuje. Po vrátení neostanú v registri konta ani prázdne kľúče.
 - Keď sa názov počítača vráti ešte pred reštartom, súhrn už kvôli nemu reštart nežiada.
+- Nová voľba „Sieťový adresár ako disk“: písmeno, cesta, meno a heslo. ZORA sa najprv naozaj pripojí, až potom údaje zapamätá v Správcovi poverení a disk pripojí tak, ako ho po každom prihlásení pripojí Windows. Pri chybe neostane nič a okno povie, čo je zle a čo s tým.
+- Heslo neostane v súbore, v zázname ani v chybe. Z poľa sa vymaže hneď pri spustení, prázdne treba výslovne označiť a okno pred ním varuje. Čo sa zaručiť nedá, je v `docs/bezpecnost.md`.
+- Obsadené písmeno, už pripojený adresár a údaje, ktoré Windows k serveru už má, sa neprepisujú. Vrátenie odpojí iba disk od ZORY a zmaže iba jej údaje.
+- WebView2 beží v súkromnom režime a nedopĺňa polia.
+- `zora-cli` pripojí disk príkazom `nastav konto.sietovy-disk=<písmeno>:<cesta> --meno=<konto>` a heslo si vypýta bez zobrazenia.

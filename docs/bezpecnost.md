@@ -6,7 +6,7 @@
 
 `Zora.exe` je jeden súbor, ktorý sa vie spustiť dvakrát:
 
-- **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta a píše záznam pre človeka.
+- **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta vrátane sieťového disku a píše záznam pre človeka.
 - **Skrytá časť** je ten istý súbor spustený cez UAC so skrytým parametrom. Nemá okno, vykoná jednu žiadosť, zmení iba nastavenia počítača a skončí. Spúšťa sa iba vtedy, keď naozaj je čo meniť.
 
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý.
@@ -19,6 +19,8 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri dvoch z nich 
 2. **Nastavenia počítača:** zmeniť sa smie iba to, čo je v zabudovanom katalógu, a iba na hodnotu z katalógu alebo späť na pôvodnú. Jedinou výnimkou je názov počítača a pracovnej skupiny, ten píše človek.
 3. **Záznam na vrátenie:** nikto bez práv správcu nesmie určiť, čo skrytá časť vráti.
 4. **Nastavenia konta:** patria tomu, kto pri počítači sedí, nie správcovi, ktorý iba potvrdil UAC.
+5. **Heslo k sieťovému disku:** z poľa v okne smie prejsť iba do Windows. Nesmie ostať v súbore, v zázname ani v chybe a nesmie odísť inak než cez SMB.
+6. **Čo konto k serverom už má:** cudzie zapamätané údaje a disky ZORA nemení ani nemaže.
 
 ## Pred kým a ako
 
@@ -32,19 +34,52 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri dvoch z nich 
 | Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“ a „vráť posledné zmeny počítača“, a to raz za jedno potvrdenie UAC. Označenia hľadá vo vlastnom katalógu medzi voľbami počítača. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača a pracovnej skupiny, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
 | Podvrhne, zmení alebo vopred zablokuje záznam počítača | Do `HKLM\SOFTWARE` bežné konto nezapíše a nič v ňom nevytvorí. Záznam iného druhu, poškodený alebo pridlhý sa odmietne s dôvodom. Bez uloženého záznamu sa nič nezmení. Dve ZORY naraz nikdy nedostanú ten istý záznam. |
 | Zmení premenné prostredia konta | Skrytá časť ich nepoužíva: register, systémový priečinok ani knižnice od nich nezávisia. |
+| Podvrhne záznam konta, aby ZORA zmazala cudzie heslo alebo odpojila cudzí disk | Zmaže iba údaje, pri ktorých je v Správcovi poverení značka ZORY a čas zápisu, aký tam zapísal Windows. Odpojí iba sieťový disk s presne tou cestou, akú uvádza záznam; písmeno, server aj cesta musia spĺňať pravidlá. |
 | Dostane do záznamu cudziu hodnotu | Miesto zápisu sa berie z katalógu, zo záznamu iba pôvodná hodnota prípustného typu a tvaru. |
 | Počká, kým niekto zvolí „Spustiť ako správca“ | `Zora.exe` vtedy okno neotvorí a systémovým okienkom vysvetlí, že stačí dvojklik. WebView2 by si totiž dal nastavením konta určiť, odkiaľ načíta prehliadač. Voľby konta sa so zvýšenými právami nemenia nikdy, konto si v registri a priečinkoch môže nastražiť odkaz. |
 | Nechá druhú stranu čakať | Každé čakanie má časový limit. Keď okno zmizne, skrytá časť nezačne ďalšiu voľbu a skončí. |
 
 ## Text od človeka
 
-Názov počítača a pracovnej skupiny sú jediné texty, ktoré prejdú z okna do skrytej časti.
+Názov počítača a pracovnej skupiny sú jediné texty, ktoré prejdú z okna do skrytej časti. Cesta, meno a heslo k sieťovému disku ostávajú v okne, pozri nižšie.
 
 - **Pravidlá sú na jednom mieste**, v `crates/zora-core/src/names.rs`: najviac 15 znakov, písmená bez diakritiky, číslice a pomlčka, v skupine aj podčiarkovník; nie vyhradené slovo, pri počítači nie samé číslice. Skupina a počítač sa nesmú volať rovnako, ani pred reštartom, keď platí ešte starý názov. Okno podľa nich povie, čo je zle, stránka o tom nerozhoduje.
 - **Skrytá časť text overí znova sama** a porovná ho aj s dnešnými názvami. Text pri inej voľbe, chýbajúci, neplatný alebo pridlhý znamená odmietnutie celej žiadosti.
 - **Text ide iba do dvoch volaní Windows**, `NetJoinDomain` a `SetComputerNameExW`. Do cesty ani príkazu ho ZORA nedáva a do registra ho zapíše iba ako údaj v zázname na vrátenie.
 - **Pri vracaní** musí názov, ktorý ZORA nastavila, spĺňať tie isté pravidlá. Pôvodný ich spĺňať nemusí, Windows pustí napríklad skupinu s medzerou. Prijme sa preto všetko okrem toho, čo zakazuje sám Windows: riadiace a zakázané znaky, medzera na kraji a priveľká dĺžka. Názov, ktorý by tým neprešiel, ZORA ani nezmení.
 - **V doméne a v organizácii** (Microsoft Entra) názvy určuje správca, ZORA ich tam nečíta ani nemení. Zisťuje to bez práv správcu cez `NetGetJoinInformation` a `NetGetAadJoinInformation`. Pracovné konto pridané na vlastnom počítači neprekáža. Správu počítača bez takého zaradenia ZORA nezisťuje.
+
+## Sieťový disk a jeho heslo
+
+Voľbu „Sieťový adresár ako disk“ robí iba okno pod prihláseným kontom. Skrytá časť ju odmietne ako každú voľbu konta, jej reč sa nezmenila a heslo by v nej ani nemalo kam ísť.
+
+**Kade ide heslo.** Pole v okne → jediné volanie príkazu `apply` → `Secret` (`crates/zora-core/src/secret.rs`) → `Connector` (`crates/zora-win/src/drive.rs`) → funkcie Windows `WNetAddConnection2W` a `CredWriteW`. Nikam inam.
+
+- `Secret` sa nedá vypísať, skopírovať ani uložiť; kód, ktorý by to skúsil, sa nepreloží. Po zápise do Správcu poverení, po chybe aj vtedy, keď sa disk nepripája, sa prepíše nulami.
+- Pole okna sa vymaže hneď pri spustení práce a znova pri zavretí. Posudzovanie počas písania heslo nedostane, iba to, či nejaké je. Odkryté heslo sa skryje, keď človek z polí odíde.
+- WebView2 beží v súkromnom režime bez dopĺňania polí, stránka nemá formulár ani kontrolu pravopisu, ktorá by odkrytý text mohla poslať preč.
+- `zora-cli` heslo ako parameter neprijme, číta ho zo vstupu a v konzole ho neukáže.
+- Vo Windows ostane v Správcovi poverení ako doménové heslo tohto konta, rovnako ako keď si ho zapamätá Prieskumník. V organizácii s cestovnými profilmi ide s kontom aj na iné jej počítače. Programom ho Windows späť nedáva, ani ZORE.
+
+**Čo sa zaručiť nedá.** Prepísať vieme iba vlastnú kópiu. Ďalšie, ktoré nikto neprepíše, vzniknú v pamäti WebView2 (text poľa a JavaScript), pri prenose do programu (`tauri` prijme celú správu ako JSON) a vo Windows. Zaniknú, až keď pamäť použije niečo iné, najneskôr s koncom programu. Dovtedy ich prečíta program pod tým istým kontom, správca počítača alebo výpis pamäte po páde; časť pamäte môže Windows odložiť aj na disk. Odkryté heslo vidí aj čítačka obrazovky. Kým sa čaká na potvrdenie UAC pre iné voľby, heslo čaká tiež.
+
+**Pravidlá** sú na jednom mieste, v `crates/zora-core/src/drive.rs`, a rovnako prísne sa číta aj záznam:
+
+- Cesta je iba `\\server\adresar`, prípadne s podpriečinkom, najviac 240 znakov. Server je názov bez diakritiky alebo úplná adresa IPv4. Neprejde `\\.\`, `\\?\`, `..`, WebDAV (`@`, `DavWWWRoot`), adresáre pre správcov ako `C$`, znaky, ktoré nevidno, ani bodka či medzera na kraji.
+- Písmeno je voľné, od D po Z.
+- Pripája sa výslovne cez poskytovateľa SMB. Keby si ho vyberal Windows, mohol by skúsiť aj HTTP.
+
+**Postup.** ZORA sa k adresáru najprv naozaj pripojí zadanými údajmi a otvorí ho. Až potom ich uloží, toto pripojenie zruší a disk pripojí natrvalo už iba uloženými údajmi, tak ako Windows po každom prihlásení. Pri chybe v ktoromkoľvek kroku neostane disk ani údaje.
+
+**Ochrany Windows** (podpisovanie SMB, odmietnutie hostí) ZORA nevypína ani neradí vypnúť. Povie, čo zmeniť na serveri.
+
+**Prázdne heslo** treba výslovne označiť a okno pred ním varuje pri poli aj v potvrdení. Súhlas platí na jeden beh.
+
+**Čo už existuje, ostáva.** Obsadené písmeno, ten istý adresár pod iným písmenom a údaje, ktoré už Windows k serveru má, sú chyba s radou; heslo v nich sa prečítať ani vrátiť nedá. Bez mena sa použijú údaje, ktoré Windows už má.
+
+**Vrátenie** odpojí disk, len keď vedie na tú istú cestu, a zmaže iba údaje, ktoré uložila ZORA a nikto ich nezmenil. Pri otvorených súboroch neodpojí nič, ostanú aj údaje a dá sa to skúsiť znova. Čo sa zaručiť nedá: kto ovláda konto, vie do záznamu napísať cestu disku, ktorý si človek pripojil sám, a ZORA ho pri vrátení odpojí. Taký program to však vie urobiť aj bez nej.
+
+**Sieť.** Kto sa v sieti vydáva za server, dostane pri prihlásení odtlačok hesla a krátke heslo z neho môže uhádnuť. To je vlastnosť prihlasovania vo Windows, ZORA ju nemení. Kto ovláda konto Windows, dostane sa po zapamätaní aj k adresáru.
 
 ## Zvuky konta
 
@@ -62,13 +97,13 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
 | `overview` | nič | vráti zoznam volieb |
-| `inspect` | označenia volieb, prípadne napísané názvy | zistí ich stav a názvy posúdi, iba číta |
-| `apply` | označenia volieb, prípadne napísané názvy | nastaví ich |
+| `inspect` | označenia volieb, prípadne napísané názvy a údaje o sieťovom disku bez hesla | zistí ich stav a napísané posúdi, iba číta |
+| `apply` | to isté a heslo k sieťovému disku | nastaví ich |
 | `last` | nič | ukáže, čo by sa vrátilo, iba číta |
 | `undo` | nič | vráti posledný beh; ktorý to je, určuje záznam na počítači |
 | `show_log` | nič | požiada Prieskumníka, aby ukázal posledný záznam; súbor sa neotvorí |
 
-- Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta. Cestu, adresu, príkaz ani inú hodnotu stránka poslať nevie.
+- Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta, a rovnako písmeno, cesta v sieti a meno. Inú cestu, adresu, príkaz ani hodnotu stránka poslať nevie.
 - `apply` a `undo` posielajú priebeh kanálom, ktorý si stránka vytvorí pri volaní. Všeobecné udalosti Tauri povolené nie sú.
 - Naraz beží jedna práca a okno sa počas nej nezavrie. Druhé okno toho istého konta zastaví zámok `praca.lock`; zanikne aj s programom, ktorý spadol.
 - Potvrdenie: zameranie na tlačidle, ktoré mení, nikdy nie je. Prvých 0,7 sekundy a pri dvojkliku neplatí a podržaný Enter sa nepočíta.
@@ -76,11 +111,12 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 
 ## Čo po ZORE ostane
 
-- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinok `logy`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno.
+- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinok `logy`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno. Beží v súkromnom režime, takže texty z okna si neukladá.
+- Ak si pripojil sieťový disk: údaje k serveru v Správcovi poverení s poznámkou „ZORA“ a `HKCU\Network\<písmeno>`. Oboje zmizne po vrátení. Prieskumník si môže disk poznačiť aj sám.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať. Nič iné tam ZORA nedáva.
 
-V záznamoch na vrátenie je pôvodný aj nový názov počítača a pracovnej skupiny, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom; v `logy` je iba druh schémy. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
+V záznamoch na vrátenie je pôvodný aj nový názov počítača a pracovnej skupiny, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom a pri sieťovom disku písmeno, cestu a meno; v `logy` je iba druh schémy, písmeno disku a výsledok. Heslo nie je nikde. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
 
 Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta, počítača a pracovnej skupiny, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Pri zmene názvu je v ňom iba „názov počítača: <pôvodný> → <nový>“. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
 
@@ -96,5 +132,6 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 ## Ako sa to skúša
 
 - Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov a zvuky v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka.
+- Heslo: po celom behu aj po chybe sa hľadá v správach pre okno, v súhrne, v oboch záznamoch a vo výpise `zora-cli`.
 - V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
-- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`).
+- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`). Sieťový disk skúša `app/tests/disk.ps1`: pripojenie, stav po novom prihlásení, chyby a vrátenie. Výsledok porovná s tým, čo urobí `cmdkey` a `net use`. Server je tam ten istý počítač a k nemu sa Windows hlási prihláseným kontom, nech sú údaje zapamätané akokoľvek; či použije tie zapamätané, preto overí vlastný skúšobný server na inom porte, ktorý sa tvári ako iný počítač (`crates/zora-win/src/tests/cudzi-server.rs`). Nakoniec sa hľadá heslo vo všetkých súboroch ZORY, WebView2 aj v dočasných.
