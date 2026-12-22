@@ -87,6 +87,64 @@
         { "policy": { "hive": "HKLM", "key": "SOFTWARE\\Policies\\Microsoft\\Edge", "value": "BackgroundModeEnabled", "data": { "dword": 0 } } },
         { "policy": { "hive": "HKLM", "key": "SOFTWARE\\Policies\\Microsoft\\Edge", "value": "StartupBoostEnabled", "data": { "dword": 0 } } }
       ]
+    },
+    {
+      "id": "pocitac.automaticke-prehravanie",
+      "name": "Vypnúť automatické prehrávanie",
+      "description": "Po vložení USB kľúča, disku alebo pamäťovej karty Windows sám nič nespustí ani neponúkne. Cudzie zariadenie tak nemôže hneď po zasunutí spustiť program. Platí pre všetky druhy jednotiek a pre všetky kontá.",
+      "side_effect": "Obsah vloženého zariadenia treba otvoriť ručne v Prieskumníkovi. Voľba Automatické prehrávanie v Nastaveniach prestane mať účinok.",
+      "restart": "explorer",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-autoplay",
+        "https://learn.microsoft.com/en-us/windows/win32/shell/autoplay-reg"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "policy": { "hive": "HKLM", "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer", "value": "NoDriveTypeAutoRun", "data": { "dword": 255 } } }
+      ]
+    },
+    {
+      "id": "pocitac.pomoc-na-dialku",
+      "name": "Vypnúť Pomoc na diaľku",
+      "description": "Z tohto počítača sa nebude dať požiadať o pomoc cez staršiu funkciu Pomoc na diaľku, pri ktorej druhá osoba vidí obrazovku a môže počítač ovládať. Menej spôsobov prístupu zvonka znamená menšie riziko.",
+      "side_effect": "Pozvánku cez Pomoc na diaľku nebude možné vytvoriť. Vzdialenej pracovnej plochy ani iných programov na vzdialenú správu sa to netýka.",
+      "restart": "computer",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-remoteassistance"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "policy": { "hive": "HKLM", "key": "SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services", "value": "fAllowToGetHelp", "data": { "dword": 0 } } }
+      ]
+    },
+    {
+      "id": "pocitac.vzdialeny-register",
+      "name": "Vypnúť Vzdialený register",
+      "description": "Zakáže a zastaví službu Vzdialený register (RemoteRegistry), cez ktorú možno po sieti čítať a meniť register tohto počítača. Vo Windows 11 býva zakázaná už od začiatku; táto voľba to overí a prípadne napraví.",
+      "side_effect": "Programy na hromadnú správu, ktoré čítajú register po sieti, tento počítač neprečítajú.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-server/security/windows-services/security-guidelines-for-disabling-system-services-in-windows-server"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "service": { "name": "RemoteRegistry", "start": "disabled", "stop": true } }
+      ]
     }
   ]
 }

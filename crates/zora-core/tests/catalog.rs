@@ -73,6 +73,9 @@ fn embedded_catalog_is_valid() {
             "pocitac.obrazovka-spanok",
             "pocitac.veko-tlacidlo",
             "pocitac.edge-na-pozadi",
+            "pocitac.automaticke-prehravanie",
+            "pocitac.pomoc-na-dialku",
+            "pocitac.vzdialeny-register",
         ]
     );
 }
