@@ -48,5 +48,7 @@
 - Skúšky porovnávajú všetky hodnoty registra a služby priamo z katalógu a prepínače v okne Nastavenia.
 - Keď sa názov počítača vráti ešte pred reštartom, súhrn už kvôli nemu reštart nežiada.
 - Okno má tri vzhľady, každý na deň aj na noc: Obzor, Svetlá v oknách a Dlaždice. Prepnutie je okamžité a výber, rozpísaný text ani obrazovka sa ním nestratia. Zatiaľ si ho ZORA nepamätá, vždy začne Obzorom.
+- Vzhľady zvládnu celý katalóg: v Dlaždiciach má každá skupina vlastnú farbu, dom vo Svetlách v oknách má aj pri mnohých voľbách riadne okná a zoznam skupín sa zmestí aj do nízkeho okna.
+- V Dlaždiciach sa popis ukáže, keď na dlaždici zastane myš alebo keď na ňu prejde klávesnica. Výber sa tým nemení, prepne ho iba kliknutie alebo medzerník.
 - Priebeh práce má v každom vzhľade vlastnú podobu: vychádza slnko, rozsvecujú sa okná domu alebo sa zapĺňajú dlaždice. V Dlaždiciach vidno všetky skupiny naraz.
 - Medzi voľbami sa dá chodiť aj šípkami vľavo a vpravo. Vo vysokom kontraste Windows vidno, koľko práce je hotovej.

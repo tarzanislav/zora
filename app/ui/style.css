@@ -18,6 +18,8 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--muted) transparent;
 }
 
 [hidden] {
@@ -158,8 +160,7 @@ main {
 
 #groups button {
   position: relative; /* text pre čítačku sa posúva s ním */
-  flex: none;
-  min-height: 48px;
+  flex: 0 1 48px; /* keď je skupín veľa alebo okno nízke, stlačia sa k sebe */
   padding: 4px 14px;
   display: flex;
   align-items: center;
@@ -168,6 +169,7 @@ main {
   border: 0;
   border-radius: 12px;
   background: none;
+  line-height: 1.2;
   text-align: left;
 }
 
@@ -261,6 +263,7 @@ main {
 /* Pole pod voľbou je zarovnané s jej názvom. */
 .entry {
   flex: 0 0 100%;
+  min-width: 0;
   padding: 0 0 4px 32px;
   display: flex;
   flex-wrap: wrap;
@@ -502,6 +505,7 @@ progress {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  contain: paint; /* pri zväčšení na 125 a 150 % by inak text presvital nad hlavičkou */
 }
 
 .table tr > * {
