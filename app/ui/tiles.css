@@ -18,28 +18,14 @@
   --gap: 20px;
   --round: 6px;
 
-  [data-tint="0"] {
-    --tint: #1f5bd0;
-  }
-
-  [data-tint="1"] {
-    --tint: #b34700;
-  }
-
-  [data-tint="2"] {
-    --tint: #0a7370;
-  }
-
-  [data-tint="3"] {
-    --tint: #b02069;
-  }
-
-  [data-tint="4"] {
-    --tint: #6a3cc2;
-  }
-
-  [data-tint="5"] {
-    --tint: #4b6a12;
+  /*
+   * Farba podľa poradia skupiny. Krok 198° dá susedné skupiny na farebnom kruhu ďaleko od seba
+   * a farby desiatej a ďalších medzi predošlé. Svetlosť je rovnaká, biely text sa číta na každej.
+   */
+  .group,
+  #parts i,
+  #sheet tbody {
+    --tint: oklch(51% 0.15 calc(265deg + var(--group) * 198deg));
   }
 
   /* ---- hlavička a pás ---- */
@@ -198,6 +184,7 @@
 
   #settings li {
     position: relative;
+    scroll-margin: 6px; /* na rámik vybratej */
     min-height: 70px;
     padding: 7px 9px 5px;
     flex-flow: column;
@@ -329,7 +316,7 @@
     padding-left: 24px;
   }
 
-  .table tbody[data-tint]:not([data-tint=""]) th::before {
+  .table tbody th::before {
     content: "";
     position: absolute;
     left: 4px;
@@ -352,11 +339,15 @@
     --gap: 14px;
 
     #choice {
-      grid-template-columns: minmax(0, 1fr) 248px;
+      grid-template-columns: minmax(0, 1fr) 264px;
+    }
+
+    #about {
+      padding-inline: 14px;
     }
 
     .group {
-      grid-template-columns: 104px minmax(0, 1fr);
+      grid-template-columns: 116px minmax(0, 1fr);
     }
   }
 

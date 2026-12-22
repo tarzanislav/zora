@@ -76,11 +76,11 @@
     --gap: 12px;
 
     #choice {
-      grid-template-columns: 184px minmax(0, 1fr) 280px;
+      grid-template-columns: 206px minmax(0, 1fr) 268px;
     }
 
     #groups button {
-      padding: 4px 10px;
+      padding: 4px 8px;
     }
   }
 

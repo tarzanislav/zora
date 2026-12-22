@@ -74,8 +74,7 @@ function addGroup({ name, settings: views }) {
   const heading = element("div", "heading", title, amounts[1], whole);
   const section = element("section", "group", heading, list);
   section.setAttribute("aria-labelledby", title.id);
-  // Farba skupiny v Dlaždiciach, po šiestich sa opakujú.
-  section.dataset.tint = groups.length % 6;
+  paint(section, groups.length);
   const added = { button, amounts, whole, section, settings: [] };
   added.settings = views.map((view) => addSetting(view, added));
   list.append(...added.settings.map(({ row }) => row));
@@ -94,6 +93,9 @@ function addGroup({ name, settings: views }) {
   groups.push(added);
 }
 
+/** Poradie skupiny, z ktorého majú Dlaždice jej farbu. */
+const paint = (part, order) => part.style.setProperty("--group", order);
+
 function addSetting(view, group) {
   const box = element("input");
   box.type = "checkbox";
@@ -103,7 +105,7 @@ function addSetting(view, group) {
   box.setAttribute("aria-describedby", state.id);
   const row = element("li", "", box, element("span", "name", view.name), state);
   const part = element("i");
-  part.dataset.tint = group.section.dataset.tint;
+  paint(part, groups.length);
   byId("parts").append(part);
   const setting = { view, group, row, box, state, part, chosen: view.recommended };
   if (view.field) addField(setting);
@@ -116,6 +118,7 @@ function addSetting(view, group) {
     if (applies(setting)) setting.field.focus();
   });
   box.addEventListener("change", () => {
+    pick(setting);
     setting.chosen = box.checked;
     refresh();
   });
@@ -322,7 +325,8 @@ function sheetRow(finding) {
   cells[0].push(state);
   const row = element("tbody", "", ...cells.map((line) => element("tr", "", ...line)));
   row.dataset.id = view.id;
-  row.dataset.tint = settings.get(view.id)?.part.dataset.tint ?? "";
+  const { group } = settings.get(view.id) ?? {};
+  if (group) paint(row, groups.indexOf(group));
   return row;
 }
 
@@ -607,14 +611,31 @@ function showLook(look) {
 
 byId("look").addEventListener("change", (event) => showLook(event.target.value));
 
+const settingAt = (target) =>
+  [...settings.values()].find(({ row }) => row.contains(target));
+
 byId("settings").addEventListener("keydown", (event) => {
   const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+  const from = settingAt(event.target);
   // V poli patria šípky textu.
-  if (!step || event.target === picked.field) return;
+  if (!step || !from || event.target === from.field) return;
   event.preventDefault();
-  const near = picked.group.settings;
-  near[near.indexOf(picked) + step]?.box.focus();
+  const near = from.group.settings;
+  near[near.indexOf(from) + step]?.box.focus();
 });
+
+// Kliknutie na dlaždicu ju prepne, popis preto ukáže už myš, ktorá na nej zastane. Cestou k popisu
+// sa tak nezmení. Klávesnici ho ukáže zameranie, to tiež nič neprepína. Chvíľu meria prázdna
+// animácia, časovače stránka nepoužíva, lebo vedia spustiť text ako kód.
+let resting;
+byId("settings").addEventListener("pointermove", ({ target }) => {
+  resting?.cancel();
+  const setting = settingAt(target);
+  if (!setting || document.documentElement.dataset.look !== "tiles") return;
+  resting = setting.row.animate([], 150);
+  resting.onfinish = () => pick(setting);
+});
+byId("settings").addEventListener("pointerleave", () => resting?.cancel());
 
 byId("again").addEventListener("click", () => {
   if (!busy) inspect([...settings.keys()]);
