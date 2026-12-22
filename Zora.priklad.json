@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "vzhlad": "horizon",
+  "volby": [
+    {
+      "id": "pocitac.casove-pasmo"
+    },
+    {
+      "id": "pocitac.skupina",
+      "text": "SKUPINA"
+    },
+    {
+      "id": "pocitac.obrazovka-spanok"
+    },
+    {
+      "id": "pocitac.pomoc-na-dialku"
+    },
+    {
+      "id": "konto.pripony-suborov"
+    }
+  ]
+}

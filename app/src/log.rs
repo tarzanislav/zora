@@ -8,6 +8,8 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
+use zora_core::record::replace;
+
 /// Priečinok so záznamami, v profile konta aj vedľa programu.
 const FOLDER: &str = "logy";
 /// Koľko záznamov môže vzniknúť v tej istej sekunde.
@@ -90,9 +92,18 @@ fn without_network_paths(text: &str) -> String {
 
 /// Názov súboru so záznamom.
 pub fn file_name(computer: &str, [year, month, day, hour, minute, second]: [u16; 6]) -> String {
-    let safe = |c: char| if c.is_alphanumeric() { c } else { '-' };
-    let computer: String = computer.chars().take(63).map(safe).collect();
+    let computer = safe(computer);
     format!("log-{computer}-{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}")
+}
+
+/// Názov záznamu posledného behu bez otázok, ktorý nič nezmenil. Každý počítač má jeden.
+pub fn unchanged_name(computer: &str) -> String {
+    format!("log-{}-bez-zmeny", safe(computer))
+}
+
+fn safe(computer: &str) -> String {
+    let safe = |c: char| if c.is_alphanumeric() { c } else { '-' };
+    computer.chars().take(63).map(safe).collect()
 }
 
 /// Rozpísaný záznam.
@@ -100,7 +111,8 @@ pub fn file_name(computer: &str, [year, month, day, hour, minute, second]: [u16;
 pub struct Log {
     name: String,
     text: String,
-    file: Result<(File, PathBuf), String>,
+    /// `None`, keď sa do súborov zapisovať nesmie.
+    file: Option<Result<(File, PathBuf), String>>,
 }
 
 /// Kde záznam je a prečo niekde nie je.
@@ -114,9 +126,9 @@ pub struct Saved {
 
 impl Log {
     /// Začne záznam v priečinku konta. Keď sa to nepodarí, práca pokračuje a skúsi sa to na konci
-    /// aspoň vedľa programu.
-    pub fn start(data: &Path, name: String) -> Self {
-        let file = create(data, &name).map_err(|error| error.to_string());
+    /// aspoň vedľa programu. Bez priečinka konta ostane záznam iba v pamäti.
+    pub fn start(data: Option<&Path>, name: String) -> Self {
+        let file = data.map(|data| create(data, &name).map_err(|error| error.to_string()));
         Self {
             name,
             text: String::new(),
@@ -128,10 +140,10 @@ impl Log {
     pub fn line(&mut self, line: &str) {
         let line = format!("{}\r\n", line.trim_end());
         self.text.push_str(&line);
-        if let Ok((file, _)) = &mut self.file
+        if let Some(Ok((file, _))) = &mut self.file
             && let Err(error) = file.write_all(line.as_bytes())
         {
-            self.file = Err(error.to_string());
+            self.file = Some(Err(error.to_string()));
         }
     }
 
@@ -139,8 +151,9 @@ impl Log {
     pub fn finish(self, beside: Option<&Path>) -> Saved {
         let mut saved = Saved::default();
         match self.file {
-            Ok((_, path)) => saved.files.push(path),
-            Err(reason) => saved.problems.push(format!("v profile konta: {reason}")),
+            None => return saved,
+            Some(Ok((_, path))) => saved.files.push(path),
+            Some(Err(reason)) => saved.problems.push(format!("v profile konta: {reason}")),
         }
         let Some(folder) = beside else {
             return saved;
@@ -155,23 +168,59 @@ impl Log {
         }
         saved
     }
+
+    /// Dokončí záznam behu, ktorý nič nezmenil. Nahradí ním záznam predošlého takého behu, aby sa pri
+    /// opakovanom spúšťaní nehromadili.
+    pub fn finish_unchanged(self, name: &str, data: Option<&Path>, beside: Option<&Path>) {
+        let Some(file) = self.file else {
+            return;
+        };
+        for parent in data.into_iter().chain(beside) {
+            // Kde sa zapisovať nedá, tam záznam nebude; výsledok povie návratový kód.
+            let _ = own_folder(parent, FOLDER).and_then(|(folder, _held)| {
+                replace(&folder.join(format!("{name}.txt")), &self.text)
+            });
+        }
+        if let Ok((file, path)) = file {
+            drop(file);
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// Kým hodnota žije, priečinok nikto odkazom nenahradí. Mimo Windows je prázdna.
+pub type Held = Option<File>;
+
+/// Založí podpriečinok ZORY, ak ešte nie je, a podrží ho. Odkaz inam odmietne.
+pub fn own_folder(parent: &Path, name: &str) -> io::Result<(PathBuf, Held)> {
+    let folder = parent.join(name);
+    match fs::create_dir(&folder) {
+        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
+        _ => {}
+    }
+    let held = hold(&folder)?;
+    if !fs::symlink_metadata(&folder)?.is_dir() {
+        let reason = format!("„{name}“ nie je obyčajný priečinok");
+        return Err(io::Error::new(ErrorKind::NotADirectory, reason));
+    }
+    Ok((folder, held))
+}
+
+/// Podrží priečinok, do ktorého sa ide zapisovať.
+#[cfg(windows)]
+pub fn hold(folder: &Path) -> io::Result<Held> {
+    zora_win::files::hold_folder(folder).map(Some)
+}
+
+#[cfg(not(windows))]
+pub fn hold(_: &Path) -> io::Result<Held> {
+    Ok(None)
 }
 
 /// Vytvorí nový súbor v priečinku záznamov. Existujúci nikdy neprepíše ani neotvorí a cez odkaz,
 /// ktorý by tam mohol nastražiť niekto iný, nezapíše.
 fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
-    let folder = parent.join(FOLDER);
-    match fs::create_dir(&folder) {
-        Err(error) if error.kind() != ErrorKind::AlreadyExists => return Err(error),
-        _ => {}
-    }
-    // Kým je priečinok otvorený, nikto ho odkazom nenahradí.
-    #[cfg(windows)]
-    let _held = zora_win::files::hold_folder(&folder)?;
-    if !fs::symlink_metadata(&folder)?.is_dir() {
-        let reason = format!("„{FOLDER}“ nie je obyčajný priečinok");
-        return Err(io::Error::new(ErrorKind::NotADirectory, reason));
-    }
+    let (folder, _held) = own_folder(parent, FOLDER)?;
     for attempt in 1..=ATTEMPTS {
         let path = folder.join(match attempt {
             1 => format!("{name}.txt"),
@@ -237,7 +286,7 @@ mod tests {
         fs::create_dir(&logs).unwrap();
         fs::write(logs.join("a.txt"), "cudzie").unwrap();
         for expected in ["a-2.txt", "a-3.txt"] {
-            let mut log = Log::start(&test.0, "a".to_owned());
+            let mut log = Log::start(Some(&test.0), "a".to_owned());
             log.line("prvý");
             // už počas práce je na disku
             assert_eq!(fs::read_to_string(logs.join(expected)).unwrap(), "prvý\r\n");
@@ -250,7 +299,7 @@ mod tests {
     #[test]
     fn copy_goes_beside_the_program_even_when_the_first_place_fails() {
         let test = TestFolder::new("zaznam-kopia");
-        let mut log = Log::start(&test.0.join("nie je"), "a".to_owned());
+        let mut log = Log::start(Some(&test.0.join("nie je")), "a".to_owned());
         log.line("text");
         let saved = log.finish(Some(&test.0));
         assert_eq!(saved.files, [test.0.join(FOLDER).join("a.txt")]);

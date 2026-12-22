@@ -753,22 +753,28 @@ function nameTheme() {
   byId("theme").textContent = isNight() ? "Denný režim" : "Nočný režim";
 }
 
+/** „light“, „dark“ alebo nič, potom rozhoduje Windows. */
+function showTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+  nameTheme();
+}
+
 nameTheme();
 night.addEventListener("change", nameTheme);
-byId("theme").addEventListener("click", () => {
-  document.documentElement.dataset.theme = isNight() ? "light" : "dark";
-  nameTheme();
-});
+byId("theme").addEventListener("click", () => showTheme(isNight() ? "light" : "dark"));
 
 byId("warning-close").addEventListener("click", () => {
   byId("warning").hidden = true;
 });
 
 // Vzhľad je iba iné CSS, výber, rozpísaný text aj obrazovka preto ostávajú.
-byId("look").addEventListener("change", (event) => {
-  document.documentElement.dataset.look = event.target.value;
+function showLook(look) {
+  byId("look").value = document.documentElement.dataset.look = look;
   picked?.row.scrollIntoView({ block: "nearest" });
-});
+}
+
+byId("look").addEventListener("change", (event) => showLook(event.target.value));
 
 const settingAt = (target) =>
   [...settings.values()].find(({ row }) => row.contains(target));
@@ -851,7 +857,9 @@ document.addEventListener("keydown", (event) => {
 // Ponuka prehliadača (Späť, Obnoviť, Tlačiť) do programu nepatrí.
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 
-invoke("overview")
+// Odpoveď môže prísť skôr, než sa spustí profile.js; vtedy už bežať musí.
+new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
+  .then(() => invoke("overview"))
   .then((overview) => {
     byId("version").textContent = `· verzia ${overview.version}`;
     const warnings = overview.warnings.map((text) => element("p", "", text));
@@ -861,7 +869,8 @@ invoke("overview")
     overview.groups.forEach(addGroup);
     pick(groups[0].settings[0]);
     setMode("choice");
-    return inspect([...settings.keys()]);
+    // Zora.json vedľa programu zmení predvolený výber ešte pred zistením stavu (profile.js).
+    return startProfile();
   })
   .catch((error) => {
     byId("note").textContent = `Zoznam volieb sa nepodarilo načítať. ${error}`;

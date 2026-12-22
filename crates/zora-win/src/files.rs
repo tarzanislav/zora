@@ -34,3 +34,12 @@ pub fn hold_folder(path: &Path) -> io::Result<File> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(path)
 }
+
+/// Otvorí samotný súbor, nie cieľ odkazu. Kým je otvorený, nedá sa prepísať ani nahradiť odkazom.
+pub fn hold_file(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+}

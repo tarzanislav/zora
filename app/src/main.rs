@@ -9,8 +9,10 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod log;
+mod profiles;
 mod program;
 mod run;
+mod unattended;
 mod view;
 
 use std::path::PathBuf;
@@ -24,6 +26,7 @@ use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
 use zora_core::secret::Secret;
 
+use profiles::{Draft, Listed, Opened, Saved, Shelf};
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
 use view::{Finding, Overview};
@@ -163,6 +166,40 @@ fn show_log(work: State<'_, Work>) -> Result<(), String> {
     show(&file.ok_or("Záznam ešte nie je.")?)
 }
 
+/// Uložené profily vedľa programu a v profile konta.
+#[tauri::command(async)]
+fn profiles(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+) -> Result<Vec<Listed>, String> {
+    program.with(&catalog, 0, |_, host| profiles::list(host))
+}
+
+/// Prečíta profil. Nič nenastaví, výber zmení až stránka.
+#[tauri::command(async)]
+fn load_profile(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    shelf: Shelf,
+    name: String,
+) -> Result<Opened, String> {
+    program.with(&catalog, 0, |_, host| {
+        profiles::load(host, shelf, &name, &catalog.settings)
+    })?
+}
+
+/// Uloží výber do profilu.
+#[tauri::command(async)]
+fn save_profile(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    draft: Draft,
+) -> Result<Saved, String> {
+    program.with(&catalog, 0, |_, host| {
+        profiles::save(host, draft, &catalog.settings)
+    })?
+}
+
 #[cfg(windows)]
 fn show(file: &std::path::Path) -> Result<(), String> {
     zora_win::shell::show_file(file).map_err(|error| error.to_string())
@@ -184,14 +221,15 @@ fn owner(_: &WebviewWindow) -> isize {
     0
 }
 
-/// Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Keď sa okno otvoriť nemá,
-/// vráti kód, s ktorým má program skončiť.
+/// Prvé zo všetkého: skrytá časť sa okna ani jeho knižníc nesmie dotknúť. Keď program pokračovať
+/// nemá, vráti kód, s ktorým má skončiť.
 #[cfg(windows)]
 fn prepare() -> Result<zora_helper::windows::Window, ExitCode> {
     use zora_helper::windows::{Start, start};
 
     let refused = match start() {
         Ok(Start::Helper(code)) => return Err(code),
+        Ok(Start::Window(window)) if unattended::wanted() => return Ok(window),
         Ok(Start::Window(window)) => match window.may_show() {
             Ok(()) => return Ok(window),
             Err(reason) => reason,
@@ -202,10 +240,13 @@ fn prepare() -> Result<zora_helper::windows::Window, ExitCode> {
     Err(ExitCode::FAILURE)
 }
 
-/// Program nemá konzolu, chybu treba ukázať v okienku.
+/// Program nemá konzolu, chybu treba ukázať v okienku. Pri behu bez otázok by naň nemal kto kliknúť,
+/// tam stačí návratový kód.
 #[cfg(windows)]
 fn show_error(text: &str) {
-    zora_helper::windows::show_message(text);
+    if !unattended::wanted() {
+        zora_helper::windows::show_message(text);
+    }
 }
 
 #[cfg(not(windows))]
@@ -232,6 +273,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if unattended::wanted() {
+        return unattended::run(&program, &catalog);
+    }
     let access = program.folder_access();
     let choice = view::overview(&catalog, &access, program.account_problem());
     let result = tauri::Builder::default()
@@ -240,7 +284,15 @@ fn main() -> ExitCode {
         .manage(program)
         .manage(Work::default())
         .invoke_handler(tauri::generate_handler![
-            overview, inspect, apply, last, undo, show_log
+            overview,
+            inspect,
+            apply,
+            last,
+            undo,
+            show_log,
+            profiles,
+            load_profile,
+            save_profile
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event

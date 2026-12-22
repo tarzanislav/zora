@@ -47,7 +47,7 @@
 - Katalóg odmietne politiku konta, bežné konto ju nezapíše. Miniaplikácie ZORA nevypína, Windows ich nastavenie chráni pred zmenou.
 - Skúšky porovnávajú všetky hodnoty registra a služby priamo z katalógu a prepínače v okne Nastavenia.
 - Keď sa názov počítača vráti ešte pred reštartom, súhrn už kvôli nemu reštart nežiada.
-- Okno má tri vzhľady, každý na deň aj na noc: Obzor, Svetlá v oknách a Dlaždice. Prepnutie je okamžité a výber, rozpísaný text ani obrazovka sa ním nestratia. Zatiaľ si ho ZORA nepamätá, vždy začne Obzorom.
+- Okno má tri vzhľady, každý na deň aj na noc: Obzor, Svetlá v oknách a Dlaždice. Prepnutie je okamžité a výber, rozpísaný text ani obrazovka sa ním nestratia. Zapamätá si ho profil.
 - Vzhľady zvládnu celý katalóg: v Dlaždiciach má každá skupina vlastnú farbu, dom vo Svetlách v oknách má aj pri mnohých voľbách riadne okná a zoznam skupín sa zmestí aj do nízkeho okna.
 - V Dlaždiciach sa popis ukáže, keď na dlaždici zastane myš alebo keď na ňu prejde klávesnica. Výber sa tým nemení, prepne ho iba kliknutie alebo medzerník.
 - Priebeh práce má v každom vzhľade vlastnú podobu: vychádza slnko, rozsvecujú sa okná domu alebo sa zapĺňajú dlaždice. V Dlaždiciach vidno všetky skupiny naraz.
@@ -67,3 +67,7 @@
 - Okno sa neotvorí na ploche iného konta, než pod ktorým ZORA beží, a systémovým okienkom vysvetlí prečo. Doteraz ho tam vstavaný správca otvoril aj s právami správcu.
 - Sieťový disk sa pripája ešte pred otázkou Windows na povolenie, takže heslo na odpoveď nečaká v pamäti. „Vrátiť zmeny“ vráti beh celý ako doteraz.
 - Preklep v hesle k sieťovému disku ZORA odhalí aj vtedy, keď k serveru už vedie spojenie pod tým istým menom.
+- Profil: výber volieb s textami, vzhľad a deň alebo noc sa dajú uložiť do čitateľného súboru a znova načítať. `Zora.json` vedľa programu sa načíta sám. Kde sa vedľa programu zapisovať nedá, ZORA ponúkne priečinok v profile konta.
+- Načítanie profilu zmení iba výber a pred stratou neuložených zmien sa opýta. Zlý súbor sa odmietne celý a povie prečo, voľba z novšej ZORY sa vynechá. Názov počítača sa ukladá iba na výslovné želanie, zo sieťového disku písmeno, cesta a meno.
+- Heslo do profilu nepatrí: ZORA ho tam nikdy nezapíše a súbor s poľom na heslo odmietne.
+- Beh bez otázok pre viac počítačov: `Zora.exe --bez-otazok <profil>` a `--iba-ukaz <profil>`, bez okna, s návratovým kódom a záznamom. S právami správcu alebo pod kontom SYSTEM mení iba počítač a namiesto záznamu uloží krátky výsledok do registra. Názov počítača berie iba z profilu, ktorý sa volá rovnako. Opakované behy, ktoré nič nezmenia, záznamy nehromadia. Predtým `Zora.exe` parametre nečítal, teraz pri akomkoľvek parametri okno neotvorí.

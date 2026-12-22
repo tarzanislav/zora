@@ -19,6 +19,12 @@ const VALUE: &str = "Zaznam";
 /// registra.
 const MAX_RECORD: u32 = 1024 * 1024;
 
+/// Hodnota priamo v hlavnom kľúči: ako dopadol posledný beh bez otázok s právami správcu.
+const LAST_RUN: &str = "PoslednyBeh";
+
+/// Najdlhší výsledok behu v znakoch. Je to krátky text pre človeka, nie záznam.
+const MAX_LAST_RUN: usize = 4000;
+
 /// Záznamy zmien počítača.
 #[derive(Debug)]
 pub struct ComputerRecords {
@@ -78,6 +84,14 @@ impl ComputerRecords {
     /// Zmaže kľúč behu; chýbajúci neprekáža.
     pub fn remove(&self, number: u64) -> Result<(), SystemError> {
         delete_key(Hive::LocalMachine, &self.run(number))
+    }
+
+    /// Zapíše krátky výsledok behu. Je iba jeden, predošlý sa nahradí, a pridlhý sa skráti.
+    pub fn write_last_run(&self, text: &str) -> Result<(), SystemError> {
+        let text = text.chars().take(MAX_LAST_RUN).collect();
+        let (kind, bytes) = encode(&RegistryData::String(text))?;
+        let (key, _) = Key::create(Hive::LocalMachine, self.key)?;
+        key.set(LAST_RUN, kind, &bytes)
     }
 
     fn open(&self, number: u64, access: u32) -> Result<Key, SystemError> {

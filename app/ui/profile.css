@@ -1,0 +1,109 @@
+/* Ponuka Profil. Farby má od vzhľadu; kde Windows pozná kotvenie, otvorí sa pod svojím tlačidlom. */
+#profile {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  anchor-name: --profile;
+}
+
+/* Kým sa ukazuje, potvrdzuje alebo pracuje, výber sa meniť nemá. */
+body:not([data-mode="choice"]) #profile {
+  display: none;
+}
+
+#profiles {
+  position-anchor: --profile;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-inline;
+  width: min(440px, 100vw - 24px);
+  max-height: calc(100vh - 100px);
+  margin-block: 8px;
+  padding: 18px 20px;
+  overflow-y: auto;
+  border: 1.5px solid var(--muted);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+:is(#profiles, #profile-ask) > * + * {
+  margin-top: 10px;
+}
+
+#profiles .line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#profiles .button {
+  height: 40px;
+}
+
+#profiles :is(select, [type="text"]) {
+  height: 40px;
+  padding: 0 10px;
+  border: 1.5px solid var(--muted);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+#profiles select {
+  flex: 1;
+  min-width: 0;
+}
+
+#profiles [type="text"] {
+  width: 100%;
+  cursor: text;
+}
+
+#profile-unique {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#profile-unique input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#profile-ask {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--picked);
+}
+
+#profile-text:empty {
+  display: none;
+}
+
+/* Tretie tlačidlo v hlavičke potrebuje miesto. */
+h1 {
+  flex: none;
+  white-space: nowrap;
+}
+
+[data-look="tiles"] .title {
+  min-width: 0;
+
+  p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+[data-look="windows"] {
+  --top: 194px;
+
+  @media (max-width: 1080px) {
+    --top: 228px;
+  }
+}

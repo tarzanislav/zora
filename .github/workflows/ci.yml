@@ -212,3 +212,9 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/disk.ps1 -Zora target/release/Zora.exe -Cli target/debug/zora-cli.exe
+      # Profil z okna vykoná beh bez otázok pod kontom, s právami správcu aj pod kontom SYSTEM.
+      - name: Profil a beh bez otázok
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe

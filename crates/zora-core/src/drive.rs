@@ -386,9 +386,16 @@ impl Form {
             && self.password == Password::Missing
     }
 
-    /// Overí, čo človek vyplnil, samo o sebe aj podľa toho, čo na počítači už je. Medzery na kraji
-    /// a lomka na konci cesty sa odseknú, zvyknú ostať po kopírovaní.
+    /// Overí, čo človek vyplnil, samo o sebe aj podľa toho, čo na počítači už je.
     pub fn check(&self, system: &dyn System) -> Result<Drive, Problem> {
+        let drive = self.parse()?;
+        drive.check(system)?;
+        Ok(drive)
+    }
+
+    /// Overí, čo človek vyplnil, iba samo o sebe. Medzery na kraji a lomka na konci cesty sa
+    /// odseknú, zvyknú ostať po kopírovaní.
+    pub fn parse(&self) -> Result<Drive, Problem> {
         let path = self.path.trim();
         let path = path.strip_suffix('\\').unwrap_or(path).to_owned();
         let path = SharePath::try_from(path).map_err(|why| Problem::new(Field::Path, why))?;
@@ -402,14 +409,12 @@ impl Form {
                 Some(user.map_err(|why| Problem::new(Field::User, why))?)
             }
         };
-        let drive = Drive {
+        Ok(Drive {
             letter,
             path,
             user,
             password: self.password,
-        };
-        drive.check(system)?;
-        Ok(drive)
+        })
     }
 }
 
