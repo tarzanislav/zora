@@ -10,22 +10,39 @@
   --line: light-dark(#d6d9df, #3a3f4b);
   --picked: light-dark(#ffedc2, #3a3f4b);
   --accent: var(--ink);
+  --glow: linear-gradient(var(--ink), var(--ink));
   --focus: var(--ink);
   --on-accent: var(--page);
-  --good: light-dark(#13693f, #86e0ae);
+  --good: light-dark(#08763d, #6fe8a4);
   --bad: light-dark(#b0281c, #ffa596);
   --edge: 24px;
   --gap: 20px;
   --round: 6px;
 
   /*
-   * Farba podľa poradia skupiny. Krok 198° dá susedné skupiny na farebnom kruhu ďaleko od seba
-   * a farby desiatej a ďalších medzi predošlé. Svetlosť je rovnaká, biely text sa číta na každej.
+   * Každá skupina je rodina odtieňov, ktorými jej dlaždice plynule prechádzajú. Párne sú sýte
+   * (modrá, malinová, fialová) s bielym textom, nepárne svieže a svetlé (mätová, tyrkysová, slnečná,
+   * limetková) s tmavým. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek.
    */
   .group,
+  .group li,
   #parts i,
   #sheet tbody {
-    --tint: oklch(51% 0.15 calc(265deg + var(--group) * 198deg));
+    /* 1 pri sýtej skupine, -1 pri svetlej */
+    --deep: cos(var(--group) * 180deg);
+    --wave: sin(var(--group) * 53deg - 30deg);
+    --hue: calc(
+      189deg + 82deg * var(--deep) + (71deg - 9deg * var(--deep)) * var(--wave) + 34deg * var(--place)
+    );
+    --light: calc(69.5% - 16% * var(--deep) + 1.5% * var(--wave) - 3% * var(--deep) * var(--place));
+    --rich: calc(0.145 + 0.02 * var(--deep));
+    --tint: oklch(var(--light) var(--rich) var(--hue));
+    --fill: linear-gradient(
+      100deg,
+      var(--tint),
+      oklch(var(--light) var(--rich) calc(var(--hue) + 10deg))
+    );
+    --on-tint: oklch(calc(60% + 40% * var(--deep)) 0.03 270);
   }
 
   /* ---- hlavička a pás ---- */
@@ -86,7 +103,7 @@
 
   #parts .on {
     border: 0;
-    background: var(--tint);
+    background: var(--fill);
   }
 
   #parts .now {
@@ -140,8 +157,8 @@
     justify-content: flex-start;
     gap: 0;
     border-radius: 6px;
-    background: var(--tint);
-    color: #fff;
+    background: var(--fill);
+    color: var(--on-tint);
   }
 
   .heading h2 {
@@ -171,7 +188,7 @@
   }
 
   .whole:focus-visible {
-    outline-color: #fff;
+    outline-color: currentColor;
   }
 
   .group ul {
@@ -208,9 +225,9 @@
   }
 
   #settings li:has(> :checked) {
-    border: 2px solid var(--tint);
-    background: var(--tint);
-    color: #fff;
+    border: 2px solid transparent; /* vo vysokom kontraste ho Windows ukáže */
+    background: var(--fill) border-box;
+    color: var(--on-tint);
   }
 
   /* Tejto sa počítač netýka, nie je teda ani farebná, ani prázdna. */
