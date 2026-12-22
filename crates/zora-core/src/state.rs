@@ -5,10 +5,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::catalog::{
-    ExplorerOption, Hive, Operation, RegistryData, ServiceStart, VisualEffect, is_guid,
-    is_time_zone_id,
+    ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, VisualEffect,
+    is_guid, is_time_zone_id,
 };
 use crate::names::Name;
+use crate::sounds::Sounds;
 
 /// Najdlhší text z registra, ktorý ZORA uloží do záznamu (v bajtoch).
 const MAX_REGISTRY_TEXT: usize = 32 * 1024;
@@ -41,6 +42,8 @@ pub enum Place {
     SystemParameter(VisualEffect),
     /// Voľba Prieskumníka.
     Explorer(ExplorerOption),
+    /// Zvuky udalostí Windows a programov.
+    Sounds,
     /// Pracovná skupina.
     Workgroup,
     /// Názov počítača, ktorý platí po najbližšom reštarte.
@@ -85,6 +88,8 @@ pub enum State {
     Switch(bool),
     /// Názov počítača alebo pracovnej skupiny.
     Name(Name),
+    /// Zvuková schéma a zvuky udalostí.
+    Sounds(Sounds),
 }
 
 /// Stav služby.
@@ -145,6 +150,7 @@ impl State {
                 values.dc = shape.dc.and(values.dc);
                 true
             }),
+            (Self::Sounds(sounds), Self::Sounds(shape)) => sounds.retain(shape),
             _ => {}
         }
         self
@@ -164,6 +170,9 @@ impl State {
             (Self::Service(now), Self::Service(original), Self::Service(applied)) => {
                 [original.start, applied.start].contains(&now.start)
                     && [original.running, applied.running].contains(&now.running)
+            }
+            (Self::Sounds(now), Self::Sounds(original), Self::Sounds(applied)) => {
+                now.is_made_of(original, applied)
             }
             _ => self == original || self == applied,
         }
@@ -186,6 +195,7 @@ impl State {
             }
             Self::Power(plans) => plans.keys().all(|plan| is_guid(plan)),
             Self::TimeZone(zone) => is_time_zone_id(&zone.id),
+            Self::Sounds(sounds) => sounds.is_well_formed(),
             Self::Registry(_) | Self::Service(_) | Self::Switch(_) | Self::Name(_) => true,
         }
     }
@@ -208,6 +218,7 @@ impl Operation {
             Self::TimeZone(_) => Place::TimeZone,
             Self::SystemParameter(parameter) => Place::SystemParameter(parameter.effect),
             Self::Explorer(explorer) => Place::Explorer(explorer.option),
+            Self::SoundScheme(_) => Place::Sounds,
             Self::Text(field) => field.name.place(),
             Self::Special(_) => return None,
         })
@@ -244,6 +255,9 @@ impl Operation {
                 State::Switch(parameter.enabled)
             }
             (Self::Explorer(explorer), State::Switch(_)) => State::Switch(explorer.enabled),
+            (Self::SoundScheme(SoundScheme::None), State::Sounds(now)) => {
+                State::Sounds(now.silenced())
+            }
             // Bez textu ostáva dnešný názov.
             (Self::Text(field), State::Name(now)) if field.name.may_exist(now) => {
                 State::Name(field.text.clone().map_or_else(|| now.clone(), Name))
@@ -258,6 +272,7 @@ impl Operation {
         self.goal(applied).is_some()
             && match (self, applied) {
                 (Self::Text(field), State::Name(name)) => field.name.check(&name.0).is_ok(),
+                (_, State::Sounds(sounds)) => sounds.is_silenced(),
                 _ => *applied != State::Registry(None),
             }
     }

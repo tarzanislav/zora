@@ -7,6 +7,7 @@ mod files;
 mod memory;
 mod names;
 mod records;
+mod sounds;
 
 use std::collections::BTreeMap;
 

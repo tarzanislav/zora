@@ -59,6 +59,7 @@ pub fn technical(operation: &Operation) -> Option<String> {
         Operation::Service(service) => format!("služba {}", service.name),
         Operation::Power(power) => format!("napájanie {} / {}", power.subgroup, power.setting),
         Operation::TimeZone(zone) => format!("časové pásmo {}", zone.id),
+        Operation::SoundScheme(_) => r"zvuky v HKCU\AppEvents\Schemes".to_owned(),
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::Text(_)
@@ -154,7 +155,7 @@ impl Words<'_> {
                     switch(zone.automatic_daylight_saving).to_owned(),
                 ),
             ],
-            State::Registry(_) | State::Switch(_) | State::Name(_) => {
+            State::Registry(_) | State::Switch(_) | State::Name(_) | State::Sounds(_) => {
                 vec![(name, simple(state, operation))]
             }
         }
@@ -219,6 +220,7 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
             VisualEffect::DragFullWindows => "obsah okna pri ťahaní",
         },
         Place::Explorer(ExplorerOption::ShowFileExtensions) => "prípony súborov",
+        Place::Sounds => "zvuky Windows",
         Place::Workgroup => "pracovná skupina",
         Place::ComputerName => "názov počítača",
     };
@@ -307,6 +309,7 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
         State::Registry(data) => registry(data.as_ref(), operation),
         State::Switch(enabled) => switch(*enabled).to_owned(),
         State::Name(name) => short(&name.0),
+        State::Sounds(sounds) => sounds.name().to_owned(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
     }

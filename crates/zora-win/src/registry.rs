@@ -9,7 +9,8 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY,
     REG_CREATED_NEW_KEY, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD,
     REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW,
-    RegDeleteValueW, RegEnumKeyExW, RegFlushKey, RegOpenKeyExW, RegQueryValueExW, RegSetValueExW,
+    RegDeleteValueW, RegEnumKeyExW, RegFlushKey, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
+    RegSetValueExW,
 };
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::system::SystemError;
@@ -198,7 +199,31 @@ impl Key {
         check(unsafe { RegFlushKey(self.0) })
     }
 
-    fn delete(&self, value: &str) -> Result<(), SystemError> {
+    /// Či kľúč nemá podkľúče ani hodnoty.
+    fn is_empty(&self) -> Result<bool, SystemError> {
+        let (mut keys, mut values) = (0, 0);
+        // SAFETY: kľúč je otvorený, `keys` a `values` sú miesta na výsledok; ostatné údaje netreba,
+        // tie ukazovatele smú byť nulové.
+        check(unsafe {
+            RegQueryInfoKeyW(
+                self.0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null(),
+                &mut keys,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut values,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })?;
+        Ok(keys == 0 && values == 0)
+    }
+
+    pub(crate) fn delete(&self, value: &str) -> Result<(), SystemError> {
         let name = wide(value)?;
         // SAFETY: kľúč je otvorený a `name` je ukončený nulou.
         match unsafe { RegDeleteValueW(self.0, name.as_ptr()) } {
@@ -215,6 +240,14 @@ pub(crate) fn delete_key(hive: Hive, key: &str) -> Result<(), SystemError> {
     match unsafe { RegDeleteKeyExW(root(hive), path.as_ptr(), KEY_WOW64_64KEY, 0) } {
         ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(()),
         code => check(code),
+    }
+}
+
+/// Zmaže kľúč, ak v ňom nič nie je.
+pub(crate) fn delete_empty(hive: Hive, key: &str) -> Result<(), SystemError> {
+    match Key::open(hive, key, KEY_QUERY_VALUE)? {
+        Some(open) if open.is_empty()? => delete_key(hive, key),
+        _ => Ok(()),
     }
 }
 

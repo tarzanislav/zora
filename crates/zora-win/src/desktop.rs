@@ -3,7 +3,10 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use windows_sys::Win32::UI::Shell::{SHELLSTATEA, SHGetSetSettings, SSF_MASK, SSF_SHOWEXTENSIONS};
+use windows_sys::Win32::UI::Shell::{
+    SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify, SHELLSTATEA, SHGetSetSettings, SSF_MASK,
+    SSF_SHOWEXTENSIONS,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ANIMATIONINFO, SPI_GETANIMATION, SPI_GETCLIENTAREAANIMATION, SPI_GETCOMBOBOXANIMATION,
     SPI_GETCURSORSHADOW, SPI_GETDRAGFULLWINDOWS, SPI_GETDROPSHADOW, SPI_GETLISTBOXSMOOTHSCROLLING,
@@ -14,10 +17,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     SPIF_UPDATEINIFILE, SYSTEM_PARAMETERS_INFO_ACTION, SystemParametersInfoW,
 };
 use windows_sys::core::BOOL;
-use zora_core::catalog::{ExplorerOption, VisualEffect};
+use zora_core::catalog::{ExplorerOption, Hive, VisualEffect};
 use zora_core::system::SystemError;
 
 use crate::error::check_bool;
+use crate::registry::delete_empty;
 
 const ANIMATION_SIZE: u32 = size_of::<ANIMATIONINFO>() as u32;
 
@@ -108,4 +112,31 @@ pub(crate) fn write_explorer(option: ExplorerOption, enabled: bool) {
     };
     // SAFETY: `state` volanie prežije; `mask` obmedzí zápis na jedinú voľbu.
     unsafe { SHGetSetSettings(&mut state, mask, 1) };
+}
+
+/// Kľúče, v ktorých má konto viditeľnosť ikon na ploche. Na čistom konte neexistuje ani jeden.
+const ICONS: [&str; 2] = [
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel",
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons",
+];
+
+/// Ak zápis do registra zmenil ikony na ploche, oznámi to Prieskumníkovi; bez toho by plocha ostala,
+/// aká bola. Kľúče, ktoré po vrátení ostali prázdne, zmaže.
+pub(crate) fn icons_changed(hive: Hive, key: &str) -> Result<(), SystemError> {
+    if hive != Hive::CurrentUser || !key.eq_ignore_ascii_case(ICONS[0]) {
+        return Ok(());
+    }
+    for key in ICONS {
+        delete_empty(hive, key)?;
+    }
+    // SAFETY: táto správa nemá údaje, oba ukazovatele majú byť nulové.
+    unsafe {
+        SHChangeNotify(
+            SHCNE_ASSOCCHANGED as i32,
+            SHCNF_IDLIST,
+            ptr::null(),
+            ptr::null(),
+        )
+    };
+    Ok(())
 }

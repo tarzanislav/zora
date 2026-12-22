@@ -59,6 +59,21 @@ Hodnota 'prehravanie' $prehravanie 'NoDriveTypeAutoRun'
 $susedia = Get-Item $prehravanie -ErrorAction SilentlyContinue | ForEach-Object { $_.GetValueNames() }
 "prehravanie susedia = $(@($susedia) -ne 'NoDriveTypeAutoRun' -join ',')"
 
+$okna = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion'
+Hodnota 'zvuk pri spusteni' "$okna\Authentication\LogonUI\BootAnimation" 'DisableStartupSound'
+Hodnota 'zvuk pri spusteni v okne' "$okna\EditionOverrides" 'UserSetting_DisableStartupSound'
+
+# Celá vetva registra konta: každý kľúč aj každá hodnota, tak ako sú uložené.
+function Vetva($nazov, $kluc) {
+    $koren = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($kluc)
+    if (-not $koren) { return "$nazov = nie je" }
+    "$nazov = kluc"
+    foreach ($h in $koren.GetValueNames() | Sort-Object) { "$nazov [$h] = $($koren.GetValueKind($h)) $($koren.GetValue($h, $null, 'DoNotExpandEnvironmentNames'))" }
+    foreach ($p in $koren.GetSubKeyNames() | Sort-Object) { Vetva "$nazov\$p" "$kluc\$p" }
+}
+Vetva 'ikony' 'Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons'
+Vetva 'zvuky' 'AppEvents'
+
 Hodnota 'pripony skryte' 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'HideFileExt'
 $plocha = 'HKCU:\Control Panel\Desktop'
 Hodnota 'obsah pri tahani' $plocha 'DragFullWindows'

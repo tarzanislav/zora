@@ -85,8 +85,11 @@ fn embedded_catalog_is_valid() {
             "pocitac.automaticke-prehravanie",
             "pocitac.pomoc-na-dialku",
             "pocitac.vzdialeny-register",
+            "pocitac.bez-zvuku-pri-spusteni",
             "konto.pripony-suborov",
             "konto.bez-animacii",
+            "konto.ikony-na-ploche",
+            "konto.bez-zvukov",
         ]
     );
 }
@@ -103,11 +106,12 @@ fn embedded_settings_are_grouped_and_recommended() {
             "Sieť",
             "Napájanie",
             "Plocha a Prieskumník",
+            "Zvuky",
             "Edge"
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [4, 2, 2, 2, 1]);
+    assert_eq!(counts, [4, 2, 2, 3, 2, 1]);
     // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať.
     let mut settings = catalog.settings.iter();
     assert!(settings.all(|s| s.recommended == s.field().is_none()));
@@ -443,7 +447,7 @@ fn operations_keep_to_their_scope() {
     ] {
         rejected(&one("account", operation), "iba pre počítač");
     }
-    for operation in [EFFECT, EXTENSIONS] {
+    for operation in [EFFECT, EXTENSIONS, r#"{ "sound-scheme": "none" }"#] {
         rejected(&one("computer", operation), "iba pre konto");
     }
 }

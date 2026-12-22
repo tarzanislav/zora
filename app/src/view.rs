@@ -504,6 +504,7 @@ mod tests {
                 Place::Power { .. } => Reading::Absent("nie sú tu plány napájania".to_owned()),
                 Place::SystemParameter(_) => Reading::Found(State::Switch(true)),
                 Place::Explorer(_) => return Err(SystemError::Denied),
+                Place::Sounds => Reading::Absent("konto nemá zvukové schémy".to_owned()),
                 Place::Workgroup => name("WORKGROUP"),
                 Place::ComputerName => name("PC-01"),
             })

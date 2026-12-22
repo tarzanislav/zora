@@ -25,6 +25,7 @@ use zora_core::names::{Name, Named};
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::{RevertOutcome, revert};
+use zora_core::sounds::Sounds;
 use zora_core::state::{Place, PowerValues, ServiceState, State, TimeZoneState};
 use zora_core::system::{Reading, System, SystemError, Windows};
 
@@ -163,6 +164,17 @@ fn name_with_a_nul_is_refused() {
     ] {
         assert!(ThisComputer.read(&place).is_err(), "{place:?}");
     }
+}
+
+#[test]
+fn sounds_are_read_without_alarms_and_logon() {
+    let State::Sounds(sounds) = found(&Place::Sounds) else {
+        panic!("zvuky sú iného druhu");
+    };
+    let events = &sounds.programs[".Default"];
+    assert!(sounds.scheme.is_some() && events.contains_key("SystemHand"));
+    assert!(!events.contains_key("WindowsLogon"));
+    assert!(events.keys().all(|event| !event.contains("Looping")));
 }
 
 // ---- skúšky, ktoré počítač menia ----
@@ -424,6 +436,13 @@ const EXPECTED: &[(&str, &str)] = &[
     ("nazov novy", "String PC-01"),
     ("minimalizacia", "String 0"),
     ("efekty", "0 0 0"),
+    (r"ikony\NewStartPanel [", "DWord 0"),
+    (r"zvuky\Schemes []", "String .None"),
+    (
+        r"zvuky\Schemes\Apps\.Default\SystemHand\.Current []",
+        "String",
+    ),
+    ("zvuk pri spusteni", "DWord 1"),
 ];
 
 /// Tento počítač s inou edíciou. Windows Server katalóg nepozná, takže by sa na ňom nevyskúšalo
@@ -577,12 +596,22 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     }
     message("notice", "Voľby na tomto stroji", &lines);
 
-    // 2. Ťažšie východisko: vypnutý letný čas a bežiaca služba.
+    // 2. Ťažšie východisko: vypnutý letný čas, bežiaca služba, ikona skrytá v okne Windows a vlastná
+    //    zvuková schéma.
     powershell(&[
         "-Command",
         "$ErrorActionPreference = 'Stop';
          tzutil /s 'Central Europe Standard Time_dstoff';
-         Set-Service RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry",
+         Set-Service RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry;
+         $ikony = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons';
+         foreach ($kluc in 'NewStartPanel', 'ClassicStartMenu') {
+             New-Item $ikony\\$kluc -Force | Out-Null;
+             Set-ItemProperty $ikony\\$kluc '{20D04FE0-3AEA-1069-A2D8-08002B30309D}' 1 -Type DWord
+         }
+         Set-Item HKCU:\\AppEvents\\Schemes 'Moja 0';
+         Set-Item HKCU:\\AppEvents\\Schemes\\Apps\\.Default\\SystemHand\\.Current '%SystemRoot%\\moje.wav' -Type ExpandString;
+         Set-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation DisableStartupSound 0 -Type DWord",
+
     ]);
     let before = independent_state();
 
@@ -689,4 +718,38 @@ fn whole_catalog_is_set_and_reverted_exactly() {
         before.len()
     );
     message("notice", "Stav po vrátení je presne pôvodný", &[summary]);
+}
+
+/// Zvuk sa zapíše iba do kľúča, ktorý už existuje, a s pôvodným typom.
+#[test]
+#[ignore = "mení zvuky"]
+fn sounds_never_create_a_key() {
+    let _one = permitted();
+    let before = independent_state();
+    let State::Sounds(original) = found(&Place::Sounds) else {
+        panic!("zvuky sú iného druhu");
+    };
+    let only = |program: &str, event: &str, scheme| {
+        let sound = RegistryData::ExpandString(r"%SystemRoot%\skuska.wav".to_owned());
+        let events = [(event.to_owned(), sound)].into();
+        State::Sounds(Sounds {
+            scheme,
+            programs: [(program.to_owned(), events)].into(),
+        })
+    };
+    for (program, event) in [("ZoraNieJe", "SystemHand"), (".Default", "ZoraNieJe")] {
+        let new = only(program, event, None);
+        assert!(ThisComputer.write(&Place::Sounds, &new).is_err());
+        assert_eq!(independent_state(), before);
+    }
+    let write = |state: &State| ThisComputer.write(&Place::Sounds, state);
+    write(&only(".Default", "SystemHand", None)).unwrap();
+    let State::Sounds(now) = found(&Place::Sounds) else {
+        panic!("zvuky sú iného druhu");
+    };
+    assert_eq!(now.scheme, None);
+    let sound = &now.programs[".Default"]["SystemHand"];
+    assert!(matches!(sound, RegistryData::ExpandString(text) if text.ends_with("skuska.wav")));
+    write(&State::Sounds(original)).unwrap();
+    assert_eq!(independent_state(), before);
 }

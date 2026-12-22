@@ -9,6 +9,7 @@ use zora_core::revert::RevertOutcome;
 use zora_core::state::{Place, State, TimeZoneState};
 
 use crate::memory::Memory;
+use crate::sounds::sounds;
 use crate::{BALANCED, SAVER, outcome, places, power, real_catalog, run, service, undo};
 
 /// Východiská jedného miesta; prvé je vždy už nastavený stav.
@@ -52,6 +53,12 @@ fn starts(operation: &Operation) -> Vec<State> {
         ],
         Operation::SystemParameter(p) => vec![State::Switch(p.enabled), State::Switch(!p.enabled)],
         Operation::Explorer(e) => vec![State::Switch(e.enabled), State::Switch(!e.enabled)],
+        Operation::SoundScheme(_) => vec![
+            sounds(Some(".None"), ["", ""]),
+            sounds(Some(".Default"), ["C:\\a.wav", ""]),
+            sounds(None, ["", ""]),
+            sounds(Some(".None"), ["", "nove.wav"]),
+        ],
         Operation::Text(field) => {
             let names = [field.example.as_str(), "WORKGROUP", "STARY", "Pôvodný_1"];
             names

@@ -5,6 +5,7 @@
     { "id": "siet", "name": "Sieť" },
     { "id": "napajanie", "name": "Napájanie" },
     { "id": "plocha", "name": "Plocha a Prieskumník" },
+    { "id": "zvuky", "name": "Zvuky" },
     { "id": "edge", "name": "Edge" }
   ],
   "settings": [
@@ -270,6 +271,44 @@
       "weakens_security": false,
       "operations": [
         { "service": { "label": "Vzdialený register", "name": "RemoteRegistry", "start": "disabled", "stop": true } }
+      ]
+    },
+    {
+      "id": "pocitac.bez-zvuku-pri-spusteni",
+      "group": "zvuky",
+      "recommended": true,
+      "name": "Bez zvuku pri spustení",
+      "description": "Windows pri spustení počítača nezahrá zvuk. Platí to pre celý počítač, teda pre všetky kontá, od najbližšieho spustenia.",
+      "side_effect": "Žiadny. Ostatných zvukov Windows sa to netýka.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-authentication-authui-disablestartupsound"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "registry": {
+          "label": "zvuk pri spustení",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation",
+          "value": "DisableStartupSound",
+          "data": { "dword": 1 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "zapnutý" }, { "data": { "dword": 1 }, "text": "vypnutý" }]
+        } },
+        { "registry": {
+          "label": "zvuk pri spustení v okne Zvuk",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\EditionOverrides",
+          "value": "UserSetting_DisableStartupSound",
+          "data": { "dword": 1 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "zapnutý" }, { "data": { "dword": 1 }, "text": "vypnutý" }]
+        } }
       ]
     }
   ]

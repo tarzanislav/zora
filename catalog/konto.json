@@ -53,6 +53,92 @@
         { "system-parameter": { "effect": "cursor-shadow", "enabled": false } },
         { "system-parameter": { "effect": "drag-full-windows", "enabled": false } }
       ]
+    },
+    {
+      "id": "konto.ikony-na-ploche",
+      "group": "plocha",
+      "recommended": true,
+      "name": "Ikony na ploche",
+      "description": "Ukáže na ploche ikony Tento počítač, Súbory používateľa, Sieť, Ovládací panel a Kôš. Vo Windows 11 je tam na začiatku iba Kôš a ostatné treba hľadať.",
+      "side_effect": "Na ploche pribudnú najviac štyri ikony a ostatné sa môžu posunúť. Obrazovka pritom môže krátko bliknúť.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shchangenotify"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "registry": {
+          "label": "ikona Tento počítač",
+          "hive": "HKCU",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "value": "{20D04FE0-3AEA-1069-A2D8-08002B30309D}",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "viditeľná" }, { "data": { "dword": 1 }, "text": "skrytá" }]
+        } },
+        { "registry": {
+          "label": "ikona Súbory používateľa",
+          "hive": "HKCU",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "value": "{59031a47-3f72-44a7-89c5-5595fe6b30ee}",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "viditeľná" }, { "data": { "dword": 1 }, "text": "skrytá" }]
+        } },
+        { "registry": {
+          "label": "ikona Sieť",
+          "hive": "HKCU",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "value": "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "viditeľná" }, { "data": { "dword": 1 }, "text": "skrytá" }]
+        } },
+        { "registry": {
+          "label": "ikona Ovládací panel",
+          "hive": "HKCU",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "value": "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "viditeľná" }, { "data": { "dword": 1 }, "text": "skrytá" }]
+        } },
+        { "registry": {
+          "label": "ikona Kôš",
+          "hive": "HKCU",
+          "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+          "value": "{645FF040-5081-101B-9F08-00AA002F954E}",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje Windows",
+          "states": [{ "data": { "dword": 0 }, "text": "viditeľná" }, { "data": { "dword": 1 }, "text": "skrytá" }]
+        } }
+      ]
+    },
+    {
+      "id": "konto.bez-zvukov",
+      "group": "zvuky",
+      "recommended": true,
+      "name": "Bez zvukov Windows",
+      "description": "Vyberie zvukovú schému Bez zvukov, takže Windows a programy nepípajú pri upozorneniach, chybách a pripojení zariadení. Tvoje vlastné zvuky sa uložia do záznamu a dajú sa vrátiť.",
+      "side_effect": "Nepočuť ani upozornenia na chyby a slabú batériu, treba si ich všimnúť na obrazovke. Hudba a video hrajú ďalej. Budíky a zvonenie hovorov schéma nemení.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/previous-versions/dd743680(v=vs.85)"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "sound-scheme": "none" }
+      ]
     }
   ]
 }

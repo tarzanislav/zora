@@ -13,6 +13,7 @@ pub mod names;
 pub mod plan;
 pub mod record;
 pub mod revert;
+pub mod sounds;
 pub mod state;
 pub mod system;
 

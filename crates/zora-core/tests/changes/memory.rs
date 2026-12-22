@@ -16,7 +16,7 @@ pub enum Fault {
     DenyWritesAfter(u32),
     /// Zápis ohlási úspech, ale nič nezmení.
     IgnoreWrites,
-    /// Prvý zápis zmení iba časť (prvý plán napájania, spúšťanie služby) a skončí chybou.
+    /// Prvý zápis zmení iba časť (prvý plán napájania, spúšťanie služby, zvuky bez schémy) a skončí chybou.
     BreakFirstWrite,
 }
 
@@ -137,7 +137,21 @@ impl System for Memory {
                     now.dc = new.dc.or(now.dc);
                 }
             }
-            (None, State::Service(_) | State::Power(_)) => {
+            (Some(State::Sounds(now)), State::Sounds(new)) => {
+                for (program, events) in &new.programs {
+                    for (event, sound) in events {
+                        let place = now.programs.get_mut(program).and_then(|p| p.get_mut(event));
+                        let Some(place) = place else {
+                            return Err(SystemError::Other("zvuk zmizol".to_owned()));
+                        };
+                        *place = sound.clone();
+                    }
+                }
+                if !broken {
+                    now.scheme = new.scheme.clone();
+                }
+            }
+            (None, State::Service(_) | State::Power(_) | State::Sounds(_)) => {
                 return Err(SystemError::Other("na tomto počítači to nie je".to_owned()));
             }
             _ => now = Some(state.clone()),

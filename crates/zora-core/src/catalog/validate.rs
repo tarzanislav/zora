@@ -204,7 +204,10 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
     // určené, kam patrí. Pri registri to rozhoduje jeho koreň.
     match (operation, scope) {
         (Operation::Registry(_) | Operation::Policy(_), _)
-        | (Operation::SystemParameter(_) | Operation::Explorer(_), Scope::Account)
+        | (
+            Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::SoundScheme(_),
+            Scope::Account,
+        )
         | (
             Operation::Service(_)
             | Operation::Power(_)
@@ -243,7 +246,10 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
             }
         }
         // Všetko, čo sa v nich dá uviesť, je pevný zoznam.
-        Operation::SystemParameter(_) | Operation::Explorer(_) | Operation::Special(_) => {}
+        Operation::SystemParameter(_)
+        | Operation::Explorer(_)
+        | Operation::SoundScheme(_)
+        | Operation::Special(_) => {}
     }
 }
 

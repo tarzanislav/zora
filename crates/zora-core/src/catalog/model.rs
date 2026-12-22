@@ -145,6 +145,8 @@ pub enum Operation {
     SystemParameter(SystemParameterOperation),
     /// Správanie Prieskumníka pre prihlásené konto.
     Explorer(ExplorerOperation),
+    /// Zvuky udalostí Windows a programov pre prihlásené konto.
+    SoundScheme(SoundScheme),
     /// Názov, ktorý napíše človek.
     Text(TextOperation),
     /// Úkon, ktorý má v programe vlastný kód.
@@ -311,6 +313,14 @@ pub struct ExplorerOperation {
 pub enum ExplorerOption {
     /// Zobrazovať prípony súborov známych typov.
     ShowFileExtensions,
+}
+
+/// Zvuková schéma. Inú než ZORA nenastavuje, človek by o svoje zvuky prišiel bez dôvodu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SoundScheme {
+    /// Bez zvukov.
+    None,
 }
 
 /// Pole, do ktorého človek napíše nový názov. Katalóg pole iba opisuje, hodnotu určiť nemôže.
