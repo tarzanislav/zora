@@ -91,6 +91,10 @@ impl Key {
         }
     }
 
+    pub(crate) fn exists(hive: Hive, key: &str) -> Result<bool, SystemError> {
+        Self::open(hive, key, KEY_QUERY_VALUE).map(|key| key.is_some())
+    }
+
     /// Otvorí kľúč na zápis hodnôt, a ak neexistuje, vytvorí ho. Povie aj, či vznikol až teraz.
     pub(crate) fn create(hive: Hive, key: &str) -> Result<(Self, bool), SystemError> {
         let path = wide(key)?;

@@ -10,7 +10,7 @@ use crate::error::{check_bool, error, last_code, wide};
 
 /// Koreň disku s Windows, napríklad `C:\`, ukončený nulou. Určuje ho Windows, nie premenné
 /// prostredia ani okno.
-fn root() -> Result<[u16; 4], SystemError> {
+pub(crate) fn root() -> Result<[u16; 4], SystemError> {
     let mut path = [0; 261];
     // SAFETY: `path` je miesto na výsledok a číslo je jeho skutočná dĺžka.
     if unsafe { GetSystemWindowsDirectoryW(path.as_mut_ptr(), path.len() as u32) } == 0 {

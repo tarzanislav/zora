@@ -5,20 +5,24 @@ use std::ptr;
 
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NO_MORE_ITEMS, LocalFree};
 use windows_sys::Win32::System::Power::{
-    ACCESS_SCHEME, GetSystemPowerStatus, PowerEnumerate, PowerGetActiveScheme,
-    PowerReadACValueIndex, PowerReadDCValueIndex, PowerSetActiveScheme, PowerWriteACValueIndex,
-    PowerWriteDCValueIndex, SYSTEM_POWER_STATUS,
+    ACCESS_SCHEME, GetPwrCapabilities, GetSystemPowerStatus, POWER_PLATFORM_ROLE_V2,
+    PlatformRoleDesktop, PlatformRoleMobile, PlatformRoleSlate, PlatformRoleWorkstation,
+    PowerDeterminePlatformRoleEx, PowerEnumerate, PowerGetActiveScheme, PowerReadACValueIndex,
+    PowerReadDCValueIndex, PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteDCValueIndex,
+    SYSTEM_POWER_CAPABILITIES, SYSTEM_POWER_STATUS,
 };
 use windows_sys::Win32::System::Registry::HKEY;
 use windows_sys::core::GUID;
+use zora_core::computer::Battery;
 use zora_core::state::{PowerValues, State};
 use zora_core::system::{Reading, SystemError};
 
 use crate::error::{check, check_bool, error};
 
-/// `BatteryFlag`: počítač batériu nemá. Hodnota 255 znamená, že sa to nevie, a vtedy sa hodnoty
-/// na batérii berú do úvahy.
+/// `BatteryFlag`: počítač batériu nemá.
 const NO_BATTERY: u8 = 128;
+/// `BatteryFlag`: nevie sa. Hodnoty napájania na batérii sa vtedy berú do úvahy.
+const UNKNOWN_BATTERY: u8 = 255;
 
 type ReadValue =
     unsafe extern "system" fn(HKEY, *const GUID, *const GUID, *const GUID, *mut u32) -> u32;
@@ -141,11 +145,48 @@ fn active_plan() -> Result<GUID, SystemError> {
     Ok(active)
 }
 
-fn has_battery() -> Result<bool, SystemError> {
+fn status() -> Result<SYSTEM_POWER_STATUS, SystemError> {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: `status` je miesto na výsledok.
     check_bool(unsafe { GetSystemPowerStatus(&mut status) })?;
-    Ok(status.BatteryFlag != NO_BATTERY)
+    Ok(status)
+}
+
+fn has_battery() -> Result<bool, SystemError> {
+    Ok(status()?.BatteryFlag != NO_BATTERY)
+}
+
+/// Batéria pre prehľad počítača; `None`, keď sa nevie, či nejaká je.
+pub(crate) fn battery() -> Option<Battery> {
+    let status = status().ok()?;
+    match status.BatteryFlag {
+        NO_BATTERY => Some(Battery::Missing),
+        UNKNOWN_BATTERY => None,
+        _ => {
+            let percent = status.BatteryLifePercent;
+            Some(Battery::Present((percent <= 100).then_some(percent)))
+        }
+    }
+}
+
+/// Či je to podľa výrobcu notebook alebo tablet; `None` pri serveri a keď to výrobca nepovedal.
+#[allow(non_upper_case_globals)] // názvy určil Microsoft
+pub(crate) fn is_portable() -> Option<bool> {
+    // SAFETY: volanie nemá podmienky, iba vráti číslo.
+    let role = unsafe { PowerDeterminePlatformRoleEx(POWER_PLATFORM_ROLE_V2) };
+    match role {
+        PlatformRoleMobile | PlatformRoleSlate => Some(true),
+        PlatformRoleDesktop | PlatformRoleWorkstation => Some(false),
+        _ => None,
+    }
+}
+
+/// Či počítač spí v režime Modern Standby (S0).
+pub(crate) fn has_modern_standby() -> Option<bool> {
+    let mut capabilities = SYSTEM_POWER_CAPABILITIES::default();
+    // SAFETY: `capabilities` je miesto na výsledok.
+    let known = unsafe { GetPwrCapabilities(&mut capabilities) };
+    known.then_some(capabilities.AoAc)
 }
 
 /// GUID v tvare `381b4222-f694-41f0-9685-ff5bb260df2e`.

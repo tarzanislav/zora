@@ -47,6 +47,16 @@ pub fn takes_effect(restart: Restart) -> Option<&'static str> {
     }
 }
 
+/// Počet so slovom v správnom tvare: pre jednu, dve až štyri a ostatné.
+pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
+    let word = match n {
+        1 => one,
+        2..=4 => few,
+        _ => many,
+    };
+    format!("{n} {word}")
+}
+
 /// Technický názov toho, čo operácia mení, na dohľadanie mimo ZORY. Efekty a voľby Prieskumníka
 /// taký nemajú, menia sa volaním Windows.
 pub fn technical(operation: &Operation) -> Option<String> {

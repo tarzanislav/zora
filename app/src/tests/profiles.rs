@@ -129,18 +129,18 @@ fn network_drive_is_saved_without_a_password() {
     wanted.drive = Some(Address {
         letter: "S".to_owned(),
         path: r"\\server\adresar\".to_owned(),
-        user: "Dana".to_owned(),
+        user: "meno-konta".to_owned(),
     });
     assert_eq!(bench.save(wanted), Ok(done(&[])));
     let text = fs::read_to_string(bench.beside.0.join("Zora.json")).unwrap();
     assert!(
-        text.contains(r#""cesta": "\\\\server\\adresar","#) && text.contains(r#""meno": "Dana""#)
+        text.contains(r#""cesta": "\\\\server\\adresar","#) && text.contains(r#""meno": "meno-konta""#)
     );
     assert!(!text.to_lowercase().contains("hesl") && !text.to_lowercase().contains("passw"));
     let opened = load(&bench.host(), Shelf::Program, "Zora", &bench.catalog).unwrap();
     let opened = format!("{opened:?}");
     assert!(
-        opened.contains("Dana") && opened.contains("dopíš heslo"),
+        opened.contains("meno-konta") && opened.contains("dopíš heslo"),
         "{opened}"
     );
     // bez písmena a cesty by sa nedal ani načítať
@@ -150,7 +150,7 @@ fn network_drive_is_saved_without_a_password() {
             .is_err()
     );
 
-    let address = r#""letter":"S","path":"\\\\server\\adresar","user":"Dana""#;
+    let address = r#""letter":"S","path":"\\\\server\\adresar","user":"meno-konta""#;
     let read = |more: &str| serde_json::from_str::<Address>(&format!("{{{address}{more}}}"));
     assert!(read("").is_ok());
     for field in ["password", "secret", "heslo"] {

@@ -1,6 +1,6 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
 //! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, sieťové
-//! disky a údaje k nim, zistenie verzie, práva a spojenie s druhou časťou programu.
+//! disky a údaje k nim, prehľad počítača, reštart, práva a spojenie s druhou časťou programu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA iba samu seba; Prieskumníka vie
 //! požiadať, aby ukázal súbor, ten sa však pritom neotvorí.
@@ -13,6 +13,7 @@
 #![cfg(windows)]
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+pub mod computer;
 pub mod console;
 mod desktop;
 mod drive;
@@ -22,6 +23,7 @@ pub mod names;
 mod network;
 pub mod pipe;
 mod power;
+mod privilege;
 pub mod process;
 pub mod records;
 mod registry;
@@ -29,6 +31,7 @@ pub mod screen;
 pub mod security;
 mod service;
 pub mod shell;
+pub mod shutdown;
 mod sounds;
 mod sticky_keys;
 #[cfg(test)]

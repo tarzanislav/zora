@@ -8,6 +8,7 @@
 pub mod apply;
 pub mod catalog;
 pub mod choice;
+pub mod computer;
 pub mod describe;
 pub mod drive;
 pub mod names;

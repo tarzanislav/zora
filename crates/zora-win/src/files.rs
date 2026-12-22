@@ -17,6 +17,15 @@ pub fn lock_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
+/// Otvorí disk s týmto písmenom iba na otázky o ňom. Obsah sa takto čítať nedá, preto netreba práva
+/// správcu.
+pub(crate) fn open_volume(letter: char) -> io::Result<File> {
+    OpenOptions::new()
+        .access_mode(0)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .open(format!(r"\\.\{letter}:"))
+}
+
 /// Otvorí priečinok, aby sa dali prečítať jeho práva.
 pub fn open_folder(path: &Path) -> io::Result<File> {
     OpenOptions::new()

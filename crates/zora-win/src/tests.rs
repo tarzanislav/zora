@@ -34,6 +34,7 @@ use crate::network;
 use crate::records::ComputerRecords;
 use crate::registry::Key;
 
+mod computer;
 mod connection;
 mod drive;
 

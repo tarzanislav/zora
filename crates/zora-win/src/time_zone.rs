@@ -1,15 +1,7 @@
 //! Časové pásmo a automatický letný čas.
 
-use std::os::windows::io::{AsRawHandle, OwnedHandle};
-use std::ptr;
-
-use windows_sys::Win32::Foundation::{
-    ERROR_NO_MORE_ITEMS, ERROR_NOT_ALL_ASSIGNED, LUID, SYSTEMTIME,
-};
-use windows_sys::Win32::Security::{
-    AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
-    SE_TIME_ZONE_NAME, TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
-};
+use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, SYSTEMTIME};
+use windows_sys::Win32::Security::SE_TIME_ZONE_NAME;
 use windows_sys::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, EnumDynamicTimeZoneInformation, GetDynamicTimeZoneInformation,
     SetDynamicTimeZoneInformation, TIME_ZONE_ID_INVALID,
@@ -19,7 +11,7 @@ use zora_core::state::TimeZoneState;
 use zora_core::system::SystemError;
 
 use crate::error::{check, check_bool, error, last_code, wide};
-use crate::process::open_token;
+use crate::privilege::Privilege;
 use crate::registry;
 
 pub(crate) fn read() -> Result<TimeZoneState, SystemError> {
@@ -53,7 +45,7 @@ pub(crate) fn write(wanted: &TimeZoneState) -> Result<(), SystemError> {
         zone.StandardDate = SYSTEMTIME::default();
         zone.DaylightDate = SYSTEMTIME::default();
     }
-    let _privilege = TimeZonePrivilege::enable()?;
+    let _privilege = Privilege::enable(SE_TIME_ZONE_NAME)?;
     // SAFETY: `zone` je úplná štruktúra, ktorú vyplnil Windows, a volanie prežije.
     check_bool(unsafe { SetDynamicTimeZoneInformation(&zone) })
 }
@@ -108,66 +100,4 @@ fn id(zone: &DYNAMIC_TIME_ZONE_INFORMATION) -> String {
     let units = zone.TimeZoneKeyName;
     let end = units.iter().position(|unit| *unit == 0);
     String::from_utf16_lossy(&units[..end.unwrap_or(units.len())])
-}
-
-/// Právo meniť časové pásmo. Je zapnuté, iba kým táto hodnota žije; potom sa vráti pôvodný stav.
-struct TimeZonePrivilege {
-    token: OwnedHandle,
-    previous: TOKEN_PRIVILEGES,
-}
-
-impl TimeZonePrivilege {
-    fn enable() -> Result<Self, SystemError> {
-        let token = open_token(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?;
-        let mut luid = LUID::default();
-        // SAFETY: názov práva je konštanta ukončená nulou, prázdny počítač je tento a `luid` je
-        // miesto na výsledok.
-        check_bool(unsafe { LookupPrivilegeValueW(ptr::null(), SE_TIME_ZONE_NAME, &mut luid) })?;
-
-        let wanted = TOKEN_PRIVILEGES {
-            PrivilegeCount: 1,
-            Privileges: [LUID_AND_ATTRIBUTES {
-                Luid: luid,
-                Attributes: SE_PRIVILEGE_ENABLED,
-            }],
-        };
-        let mut previous = TOKEN_PRIVILEGES::default();
-        let mut needed = 0;
-        // SAFETY: token je otvorený s právom na zmenu, `wanted` má jednu položku podľa
-        // `PrivilegeCount` a `previous` pojme práve jednu, čo hovorí aj uvedená dĺžka.
-        let result = unsafe {
-            AdjustTokenPrivileges(
-                token.as_raw_handle(),
-                0,
-                &wanted,
-                size_of::<TOKEN_PRIVILEGES>() as u32,
-                &mut previous,
-                &mut needed,
-            )
-        };
-        // Funkcia ohlási úspech, aj keď konto právo nemá; prezradí to až kód.
-        let code = last_code();
-        if result == 0 || code == ERROR_NOT_ALL_ASSIGNED {
-            return Err(error(code));
-        }
-        Ok(Self { token, previous })
-    }
-}
-
-impl Drop for TimeZonePrivilege {
-    fn drop(&mut self) {
-        // Ak bolo právo zapnuté už predtým, `previous` je prázdny a nič sa nezmení.
-        // SAFETY: token je ešte otvorený, `previous` vyplnil Windows a ostatné ukazovatele smú
-        // byť nulové, lebo pôvodný stav sa už nepýta.
-        unsafe {
-            AdjustTokenPrivileges(
-                self.token.as_raw_handle(),
-                0,
-                &self.previous,
-                0,
-                ptr::null_mut(),
-                ptr::null_mut(),
-            )
-        };
-    }
 }

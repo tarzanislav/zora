@@ -257,10 +257,10 @@ try {
     $dobre.Add("úloha konta na pozadí sa Windows nepýta: kód 5 za $sekund s")
 
     # ---- sieťový disk sa bez otázok nepripája ----
-    Set-Content "$vedla\Disk.json" '{ "format": 1, "volby": [{ "id": "konto.sietovy-disk", "pismeno": "S", "cesta": "\\\\server\\adresar", "meno": "Dana" }, { "id": "pocitac.pomoc-na-dialku" }] }'
+    Set-Content "$vedla\Disk.json" '{ "format": 1, "volby": [{ "id": "konto.sietovy-disk", "pismeno": "S", "cesta": "\\\\server\\adresar", "meno": "meno-konta" }, { "id": "pocitac.pomoc-na-dialku" }] }'
     $kod = BezOtazok '--iba-ukaz Disk'
     $text = Zaznam $profil
-    Over ($kod -eq '2' -and $text -match 'Sieťový disk sa bez otázok nepripája' -and $text -notmatch 'Dana|adresar') "profil so sieťovým diskom: kód $kod, $text"
+    Over ($kod -eq '2' -and $text -match 'Sieťový disk sa bez otázok nepripája' -and $text -notmatch 'meno-konta|adresar') "profil so sieťovým diskom: kód $kod, $text"
     $dobre.Add('sieťový disk v profile: vynechaný s vysvetlením, cesta ani meno v zázname nie sú')
 
     # ---- zlý profil a zlé zadanie ----
