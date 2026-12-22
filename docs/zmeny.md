@@ -52,3 +52,8 @@
 - V Dlaždiciach sa popis ukáže, keď na dlaždici zastane myš alebo keď na ňu prejde klávesnica. Výber sa tým nemení, prepne ho iba kliknutie alebo medzerník.
 - Priebeh práce má v každom vzhľade vlastnú podobu: vychádza slnko, rozsvecujú sa okná domu alebo sa zapĺňajú dlaždice. V Dlaždiciach vidno všetky skupiny naraz.
 - Medzi voľbami sa dá chodiť aj šípkami vľavo a vpravo. Vo vysokom kontraste Windows vidno, koľko práce je hotovej.
+- Nová voľba „Sieťový adresár ako disk“: písmeno, cesta, meno a heslo. ZORA sa najprv naozaj pripojí, až potom údaje zapamätá v Správcovi poverení a disk pripojí tak, ako ho po každom prihlásení pripojí Windows. Pri chybe neostane nič a okno povie, čo je zle a čo s tým.
+- Heslo neostane v súbore, v zázname ani v chybe. Z poľa sa vymaže hneď pri spustení, prázdne treba výslovne označiť a okno pred ním varuje. Čo sa zaručiť nedá, je v `docs/bezpecnost.md`.
+- Obsadené písmeno, už pripojený adresár a údaje, ktoré Windows k serveru už má, sa neprepisujú. Vrátenie odpojí iba disk od ZORY a zmaže iba jej údaje.
+- WebView2 beží v súkromnom režime a nedopĺňa polia.
+- `zora-cli` pripojí disk príkazom `nastav konto.sietovy-disk=<písmeno>:<cesta> --meno=<konto>` a heslo si vypýta bez zobrazenia.
