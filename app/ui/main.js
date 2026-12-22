@@ -81,9 +81,9 @@ function addGroup({ name, settings: views }) {
   const heading = element("div", "heading", title, amounts[1], whole);
   const section = element("section", "group", heading, list);
   section.setAttribute("aria-labelledby", title.id);
-  paint(section, groups.length);
+  paint(section, groups.length, 0);
   const added = { button, amounts, whole, section, settings: [] };
-  added.settings = views.map((view) => addSetting(view, added));
+  added.settings = views.map((view, order) => addSetting(view, added, order / views.length));
   list.append(...added.settings.map(({ row }) => row));
   button.addEventListener("click", () => {
     pick(added.settings[0]);
@@ -100,10 +100,13 @@ function addGroup({ name, settings: views }) {
   groups.push(added);
 }
 
-/** Poradie skupiny, z ktorého majú Dlaždice jej farbu. */
-const paint = (part, order) => part.style.setProperty("--group", order);
+/** Poradie skupiny a miesto voľby v nej (od 0 do 1). Z nich si vzhľady vypočítajú odtieň. */
+function paint(part, group, place) {
+  part.style.setProperty("--group", group);
+  part.style.setProperty("--place", place);
+}
 
-function addSetting(view, group) {
+function addSetting(view, group, place) {
   const box = element("input");
   box.type = "checkbox";
   box.setAttribute("aria-label", view.name);
@@ -112,9 +115,9 @@ function addSetting(view, group) {
   box.setAttribute("aria-describedby", state.id);
   const row = element("li", "", box, element("span", "name", view.name), state);
   const part = element("i");
-  paint(part, groups.length);
+  for (const painted of [row, part]) paint(painted, groups.length, place);
   byId("parts").append(part);
-  const setting = { view, group, row, box, state, part, chosen: view.recommended };
+  const setting = { view, group, place, row, box, state, part, chosen: view.recommended };
   if (view.field) addField(setting);
   if (view.drive) addDrive(setting);
 
@@ -435,8 +438,8 @@ function sheetRow(finding) {
   cells[0].push(state);
   const row = element("tbody", "", ...cells.map((line) => element("tr", "", ...line)));
   row.dataset.id = view.id;
-  const { group } = settings.get(view.id) ?? {};
-  if (group) paint(row, groups.indexOf(group));
+  const { group, place } = settings.get(view.id) ?? {};
+  if (group) paint(row, groups.indexOf(group), place);
   return row;
 }
 

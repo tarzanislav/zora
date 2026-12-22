@@ -9,16 +9,30 @@
   --accent: light-dark(#c23b2b, #ffb35c);
   --focus: light-dark(#6a4fd0, #ffd9a8);
   --on-accent: light-dark(#ffffff, #2a1605);
-  --good: light-dark(#1d7048, #7fdca8);
+  --good: light-dark(#08703a, #6fe8a4);
   --bad: light-dark(#b0281c, #ff9d8f);
+  --glow: linear-gradient(100deg, light-dark(#c8402a, #ffc470), light-dark(#b93268, #ff9c66));
   --edge: 28px;
   --gap: 20px;
   --round: 24px;
 
+  /* Celé okno je pod tou istou oblohou: od fialovej po jej oranžový okraj. */
+  body {
+    background: linear-gradient(165deg, var(--page), light-dark(#fdeee9, #22123a));
+  }
+
+  #groups [aria-current] {
+    background: linear-gradient(100deg, var(--ink), light-dark(#5a318c, #dccfff));
+  }
+
+  #settings li.picked {
+    background: linear-gradient(100deg, var(--picked), light-dark(#fde1ec, #502d60));
+  }
+
   .sky {
     height: 128px;
     overflow: hidden;
-    background: #2b2360;
+    background: linear-gradient(100deg, #2b2360, #43297a 55%, #5d2c78);
     color: #fff;
   }
 
