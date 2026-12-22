@@ -68,8 +68,12 @@ fn powershell(args: &[&str]) -> String {
 
 /// Stav počítača odčítaný nástrojmi Windows, nezávisle od ZORY.
 fn independent_state() -> Vec<String> {
+    state_script(&[])
+}
+
+fn state_script(more: &[&str]) -> Vec<String> {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/stav.ps1");
-    powershell(&["-File", script])
+    powershell(&[&["-File", script], more].concat())
         .lines()
         .map(|line| line.trim_end().to_owned())
         .collect()
@@ -416,6 +420,77 @@ fn every_switch_goes_both_ways() {
     assert_eq!(after, before);
 }
 
+#[test]
+#[ignore = "mení názov disku"]
+fn volume_label_is_exact_up_to_32_characters() {
+    let _one = permitted();
+    let original = found(&Place::VolumeLabel);
+    let label = |text: &str| State::Label(text.to_owned());
+    // Prázdny názov, najdlhší dovolený, aj to, čo ZORA nepustí, no pôvodný názov to mať môže.
+    for text in ["", "WIN11", "win11", &"ž".repeat(32), " a*b? ", "😀"] {
+        put(&Place::VolumeLabel, &label(text));
+    }
+    let long = label(&"a".repeat(33));
+    assert!(ThisComputer.write(&Place::VolumeLabel, &long).is_err());
+    assert_eq!(found(&Place::VolumeLabel), label("😀"));
+    put(&Place::VolumeLabel, &original);
+}
+
+/// Prepínač, ktorý používa nastavenie Windows: zapne alebo vypne samotné Lepkavé klávesy.
+fn sticky_keys(flags: Option<u32>) -> u32 {
+    use windows_sys::Win32::UI::Accessibility::STICKYKEYS;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETSTICKYKEYS, SPI_SETSTICKYKEYS, SPIF_UPDATEINIFILE, SystemParametersInfoW,
+    };
+    let size = size_of::<STICKYKEYS>() as u32;
+    let mut keys = STICKYKEYS {
+        cbSize: size,
+        dwFlags: flags.unwrap_or_default(),
+    };
+    let (action, save) = match flags {
+        Some(_) => (SPI_SETSTICKYKEYS, SPIF_UPDATEINIFILE),
+        None => (SPI_GETSTICKYKEYS, 0),
+    };
+    // SAFETY: obe otázky pracujú so štruktúrou STICKYKEYS, ktorej dĺžka sedí a volanie prežije.
+    let done = unsafe { SystemParametersInfoW(action, size, (&raw mut keys).cast(), save) };
+    assert_ne!(done, 0);
+    keys.dwFlags
+}
+
+#[test]
+#[ignore = "mení Lepkavé klávesy"]
+fn sticky_keys_shortcut_changes_alone_and_never_when_in_use() {
+    let _one = permitted();
+    let (on, shortcut) = (0x1, 0x4);
+    let place = Place::StickyKeysShortcut;
+    let original = sticky_keys(None);
+    sticky_keys(Some(original | shortcut));
+    let flags = sticky_keys(None);
+    put(&place, &State::Switch(false));
+    assert_eq!(sticky_keys(None), flags & !shortcut);
+    put(&place, &State::Switch(true));
+    assert_eq!(sticky_keys(None), flags);
+
+    // Človek funkciu používa: voľba sa ho netýka a nezapíše sa nič, ani pri vrátení.
+    sticky_keys(Some(flags | on));
+    let catalog = embedded().unwrap().settings;
+    let setting = catalog.iter().find(|s| s.id == "konto.lepkave-klavesy");
+    let status = plan(&ThisComputer, setting).remove(0).status;
+    assert!(matches!(ThisComputer.read(&place), Ok(Reading::Absent(_))));
+    if ThisComputer.windows().unwrap().edition.is_some() {
+        let Status::NotApplicable(reason) = status else {
+            panic!("{status:?}");
+        };
+        assert!(reason.to_string().contains("sú zapnuté"), "{reason}");
+    }
+    for enabled in [false, true] {
+        assert!(ThisComputer.write(&place, &State::Switch(enabled)).is_err());
+    }
+    assert_eq!(sticky_keys(None), flags | on);
+    sticky_keys(Some(original));
+    assert_eq!(sticky_keys(None), original);
+}
+
 /// Čo má po nastavení celého katalógu ukázať Windows: začiatok názvu riadku a hodnota.
 const EXPECTED: &[(&str, &str)] = &[
     ("pasmo =", "Central Europe Standard Time"),
@@ -443,6 +518,8 @@ const EXPECTED: &[(&str, &str)] = &[
         "String",
     ),
     ("zvuk pri spusteni", "DWord 1"),
+    ("disk", "WIN11"),
+    ("lepkave", "String 506"),
 ];
 
 /// Tento počítač s inou edíciou. Windows Server katalóg nepozná, takže by sa na ňom nevyskúšalo
@@ -597,11 +674,20 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     message("notice", "Voľby na tomto stroji", &lines);
 
     // 2. Ťažšie východisko: vypnutý letný čas, bežiaca služba, ikona skrytá v okne Windows a vlastná
-    //    zvuková schéma.
+    //    zvuková schéma. Politiky a služby, ktoré už stroj má nastavené, by nebolo čo meniť, preto sa
+    //    vrátia na začiatok; jedna politika má inú hodnotu a jedna služba beží.
     powershell(&[
         "-Command",
         "$ErrorActionPreference = 'Stop';
          tzutil /s 'Central Europe Standard Time_dstoff';
+         label $env:SystemDrive 'Môj disk';
+         foreach ($s in 'MapsBroker', 'RetailDemo', 'WalletService', 'Fax', 'AJRouter', 'icssvc', 'PhoneSvc', 'SmsRouter', 'XblGameSave', 'XblAuthManager', 'XboxNetApiSvc', 'XboxGipSvc') {
+             if (Get-Service $s -ErrorAction SilentlyContinue) { Set-Service $s -StartupType Manual }
+         }
+         if (Get-Service PhoneSvc -ErrorAction SilentlyContinue) { Start-Service PhoneSvc -ErrorAction SilentlyContinue }
+         foreach ($h in 'Disabled', 'DontShowUI') { Remove-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting' $h -ErrorAction SilentlyContinue }
+         $data = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection';
+         New-Item $data -Force | Out-Null; Set-ItemProperty $data AllowTelemetry 3 -Type DWord;
          Set-Service RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry;
          $ikony = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons';
          foreach ($kluc in 'NewStartPanel', 'ClassicStartMenu') {
@@ -631,7 +717,11 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     });
     for result in results.collect::<Vec<_>>() {
         let line = format!("{}: {:?}", result.setting.id, result.outcome);
-        if result.outcome != Outcome::Changed {
+        // Server nemá všetky služby; voľba, ktorej nezostala žiadna, sa ho netýka.
+        let absent = matches!(result.outcome, Outcome::NotApplicable(_))
+            && windows.edition.is_none()
+            && result.setting.group == "sluzby";
+        if result.outcome != Outcome::Changed && !absent {
             errors.push(line.clone());
         }
         lines.push(line);
@@ -653,6 +743,16 @@ fn whole_catalog_is_set_and_reverted_exactly() {
             errors.push(format!("má byť {name} {wanted}, je {values:?}"));
         }
     }
+    let goal = state_script(&["-Ciel"]);
+    let goal: Vec<_> = goal.iter().filter(|l| l.starts_with("katalog ")).collect();
+    assert!(goal.len() > 40, "{goal:?}");
+    for line in goal {
+        // Služba, ktorú tento Windows nemá, sa vynechá.
+        let missing = line.replace("Disabled Stopped", "nie je");
+        if !set.contains(line) && !set.contains(&missing) {
+            errors.push(format!("neplatí {line}"));
+        }
+    }
 
     // 4. Druhý beh nič nezmení.
     let mut second = Record::default();
@@ -668,7 +768,10 @@ fn whole_catalog_is_set_and_reverted_exactly() {
         )
     });
     for result in results.collect::<Vec<_>>() {
-        if result.outcome != Outcome::AlreadySet {
+        let absent = matches!(result.outcome, Outcome::NotApplicable(_))
+            && windows.edition.is_none()
+            && result.setting.group == "sluzby";
+        if result.outcome != Outcome::AlreadySet && !absent {
             errors.push(format!(
                 "druhý beh, {}: {:?}",
                 result.setting.id, result.outcome

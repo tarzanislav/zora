@@ -299,9 +299,9 @@ function IbaSystemove([string] $subor) {
     Over ($script:nacitala.Count -gt 5 -and -not $cudzie) "na konci práce má načítané: $($cudzie -join ', ')"
 }
 
-$vsetky = 'casove-pasmo', 'obrazovka-spanok', 'veko-tlacidlo', 'edge-na-pozadi', 'automaticke-prehravanie', 'pomoc-na-dialku', 'vzdialeny-register', 'bez-zvuku-pri-spusteni'
-$nove = '{"id":"pocitac.skupina","text":"SKUPINA"},{"id":"pocitac.nazov","text":"PC-01"}'
-$vsetky = '{"set":[' + (($vsetky | ForEach-Object { '{"id":"pocitac.' + $_ + '","text":null}' }) -join ',') + ",$nove]}"
+$katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings }
+$texty = @{ 'pocitac.skupina' = 'SKUPINA'; 'pocitac.nazov' = 'PC-01'; 'pocitac.nazov-disku' = 'WIN11' }
+$vsetky = @{ set = @($katalog | Where-Object scope -EQ 'computer' | ForEach-Object { [ordered]@{ id = $_.id; text = $texty[$_.id] } }) } | ConvertTo-Json -Depth 4 -Compress
 
 # ---- Zora.exe ----
 
@@ -345,7 +345,7 @@ if ($Zora) {
     }
     Skuska 'Zora.exe: skrytá časť má na konci práce iba knižnice zo System32' {
         $spravy = Rozhovor "$okno\Zora.exe" $vsetky
-        Over (($spravy | Where-Object set).Count -eq 10) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
+        Over (($spravy | Where-Object set).Count -eq @($katalog | Where-Object scope -EQ 'computer').Count) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$okno\Zora.exe"
         "$($script:nacitala.Count) modulov"
     }
@@ -572,10 +572,27 @@ if ($Cli) {
         Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json")) 'záznam ostal'
         "$(($pred -split "`n" -match '^(ikony|zvuky)').Count) riadkov registra konta"
     }
+    Skuska 'celý katalóg naraz: nastavenie, nezávislé overenie, druhý beh a presné vrátenie' {
+        $prikaz = "& $program\zora-cli.exe nastav $(($katalog.id | ForEach-Object { if ($texty[$_]) { "$_=$($texty[$_])" } else { $_ } }) -join ' ') --naozaj"
+        $vsetko = { @(& pwsh -NoProfile -File $stav) }
+        $pred = & $vsetko
+        $text = AkoKonto (Prihlaseny) $prikaz
+        $po = & $vsetko
+        $ciel = @(& pwsh -NoProfile -File $stav -Ciel | Where-Object { $_ -match '^katalog ' }) + 'disk = WIN11', 'lepkave = String 506', 'skupina = SKUPINA'
+        $chyba = $ciel | Where-Object { $_ -notin $po -and $_.Replace('Disabled Stopped', 'nie je') -notin $po }
+        Over ($ciel.Count -gt 40 -and -not $chyba) "neplatí $($chyba -join '; '): $text"
+        Obsahuje (AkoKonto (Prihlaseny) $prikaz) 'vracať netreba nič'
+        Over (-not (Compare-Object $po (& $vsetko))) 'druhý beh niečo zmenil'
+        $text = AkoKonto (Prihlaseny) "& $program\zora-cli.exe vrat --naozaj"
+        $rozdiel = Compare-Object $pred (& $vsetko) | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+        Over (-not $rozdiel) "po vrátení: $($rozdiel -join '; '): $text"
+        Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json")) 'záznam ostal'
+        "$($katalog.Count) volieb, overených riadkov $($ciel.Count), porovnaných $($pred.Count)"
+    }
     Skuska 'skrytá časť zlý, chýbajúci ani cudzí text neprijme a nezmení nič' {
         $skupina = (Get-CimInstance Win32_ComputerSystem).Workgroup
         $zle = '"pocitac.nazov","text":"PC 01"', '"pocitac.nazov","text":null', '"pocitac.nazov","text":"1234567890123456"', '"pocitac.pomoc-na-dialku","text":"PC-01"',
-            "`"pocitac.nazov`",`"text`":`"$skupina`"", "`"pocitac.skupina`",`"text`":`"$env:COMPUTERNAME`""
+            '"pocitac.nazov-disku","text":"C:"', '"pocitac.nazov-disku","text":"a\u202eb"', "`"pocitac.nazov`",`"text`":`"$skupina`"", "`"pocitac.skupina`",`"text`":`"$env:COMPUTERNAME`""
         foreach ($text in $zle) {
             $odpoved = try { Rozhovor "$program\zora-cli.exe" "{`"set`":[{`"id`":`"pocitac.edge-na-pozadi`",`"text`":null},{`"id`":$text}]}" | Out-String } catch { "$_" }
             Over ($odpoved -match 'skončila predčasne') "$text prešlo: $odpoved"
@@ -630,7 +647,7 @@ if ($Cli) {
     }
     Skuska 'skrytá časť má na konci práce so všetkými voľbami iba knižnice zo System32' {
         $spravy = Rozhovor "$program\zora-cli.exe" $vsetky
-        Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 9) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
+        Over (($spravy | Where-Object { $_.set.report.changed }).Count -ge 20) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"
         IbaSystemove "$program\zora-cli.exe"
         $nastavilo = $script:nacitala.Count
         $null = Rozhovor "$program\zora-cli.exe" '"undo"'
