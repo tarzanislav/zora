@@ -59,3 +59,4 @@
 - Čo na počítači medzitým zaniklo, napríklad odstránená služba, sa pri vrátení počíta ako vybavené a ZORA to povie.
 - Beh, z ktorého sa niečo vrátiť nepodarilo, sa dá uzavrieť. Okno najprv ukáže, čo ostane zmenené a aký bol pôvodný stav, potom sa dostane na skorší beh. V `zora-cli` je na to príkaz `uzavri`.
 - Služba, ktorá sa pri vrátení nespustí, už neostane zakázaná: jej spôsob spúšťania sa vráti a súhrn povie, že nebeží a prečo.
+- Okno sa neotvorí na ploche iného konta, než pod ktorým ZORA beží, a systémovým okienkom vysvetlí prečo. Doteraz ho tam vstavaný správca otvoril aj s právami správcu.

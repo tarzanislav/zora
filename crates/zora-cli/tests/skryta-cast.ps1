@@ -343,6 +343,28 @@ if ($Zora) {
         NicNenacitane
         "$(Zostava); $poznamka"
     }
+    Skuska 'Zora.exe: so stálymi právami správcu na ploche iného konta okno neotvorí' {
+        $sam = "$praca\cudzia"
+        New-Item -ItemType Directory $sam | Out-Null
+        Copy-Item $Zora "$sam\Zora.exe"
+        $relacia = (Get-Process -Id $PID).SessionId
+        $prikaz = "-NoProfile -NonInteractive -Command `"& '$PSScriptRoot\cudzia-plocha.ps1' '$sam\Zora.exe' $relacia *> '$sam\ako.txt'`""
+        $akcia = New-ScheduledTaskAction -Execute (Get-Command pwsh).Source -Argument $prikaz
+        Register-ScheduledTask zora-skuska -Action $akcia -User SYSTEM -RunLevel Highest | Out-Null
+        [Diagnostics.Process]::EnterDebugMode() # inak sa do procesu konta SYSTEM nedá pozrieť
+        try {
+            Start-ScheduledTask zora-skuska
+            for ($i = 0; $i -lt 60 -and -not ($proces = Get-Process Zora -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+            Over ([bool] $proces) "program sa nespustil: $(Get-Content "$sam\ako.txt" -ErrorAction SilentlyContinue)"
+            $majitel = (Get-CimInstance Win32_Process -Filter "ProcessId=$($proces.Id)" | Invoke-CimMethod -MethodName GetOwner).User
+            Over ($majitel -eq 'SYSTEM' -and $proces.SessionId -eq $relacia) "beží pod $majitel v relácii $($proces.SessionId)"
+            Okienko $proces
+        } finally {
+            Get-Process Zora -ErrorAction SilentlyContinue | Stop-Process -Force
+            [Diagnostics.Process]::LeaveDebugMode()
+            Unregister-ScheduledTask zora-skuska -Confirm:$false
+        }
+    }
     Skuska 'Zora.exe: skrytá časť má na konci práce iba knižnice zo System32' {
         $spravy = Rozhovor "$okno\Zora.exe" $vsetky
         Over (($spravy | Where-Object set).Count -eq @($katalog | Where-Object scope -EQ 'computer').Count) "správy: $($spravy | ConvertTo-Json -Depth 9 -Compress)"

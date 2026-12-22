@@ -34,6 +34,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri troch z nich 
 | Zmení premenné prostredia konta | Skrytá časť ich nepoužíva: register, systémový priečinok ani knižnice od nich nezávisia. |
 | Dostane do záznamu cudziu hodnotu | Miesto zápisu sa berie z katalógu, zo záznamu iba pôvodná hodnota prípustného typu a tvaru. |
 | Počká, kým niekto zvolí „Spustiť ako správca“ | `Zora.exe` vtedy okno neotvorí a systémovým okienkom vysvetlí, že stačí dvojklik. WebView2 by si totiž dal nastavením konta určiť, odkiaľ načíta prehliadač. Voľby konta sa so zvýšenými právami nemenia nikdy, konto si v registri a priečinkoch môže nastražiť odkaz. |
+| Počká, kým správca spustí `Zora.exe` na jeho ploche pod svojím kontom | Keď sa konto programu líši od konta prihláseného pri obrazovke, okno sa neotvorí nikdy, ani keď to konto má práva správcu stále (vstavaný správca, vypnuté UAC). Vysvetlí to rovnaké systémové okienko. Keď sa prihlásené konto zistiť nedá, okno sa neotvorí tiež. |
 | Nechá druhú stranu čakať | Každé čakanie má časový limit. Keď okno zmizne, skrytá časť nezačne ďalšiu voľbu a skončí. |
 
 ## Text od človeka
@@ -108,7 +109,8 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 - **Program, ktorý už beží pod kontom používateľa.** Môže zmeniť, čo okno ukazuje, alebo spustiť pravú ZORU a poslať skrytej časti vlastnú žiadosť. Človek uvidí bežnú otázku UAC pre ZORU. Ak ju potvrdí, takýto program dosiahne nanajvýš to, že sa vykonajú voľby počítača z katalógu, počítač alebo skupina dostanú iný povolený názov alebo sa vrátia posledné zmeny. Preto do katalógu nepatrí nič, čo by sa takto dalo zneužiť na získanie práv.
 - **Vymenený súbor ešte pred spustením.** Kto môže zapisovať do priečinka s programom, môže doň dať iný `Zora.exe`. ZORA na taký priečinok upozorní, podvrhnutý program však neupozorní na nič. Kým nie je vydanie podpísané, UAC ukazuje neznámeho vydavateľa a pomôže iba porovnať SHA-256.
-- **Správcu počítača** a kohokoľvek, kto jeho práva už má. Patrí sem aj konto, ktoré ich má stále (vypnuté UAC, vstavaný správca): okno sa mu otvorí s nimi a program pod tým istým kontom ho môže ovládnuť.
+- **Správcu počítača** a kohokoľvek, kto jeho práva už má. Patrí sem aj konto, ktoré ich má stále (vypnuté UAC, vstavaný správca): na vlastnej ploche sa mu okno otvorí s nimi a program pod tým istým kontom ho môže ovládnuť.
+- **Rovnaké meno konta v dvoch doménach.** Či program beží pod prihláseným kontom, sa pozná iba podľa mena.
 - **Iné konto s právami počas toho istého času.** „Posledné zmeny počítača“ sú spoločné: ak medzitým nastavil počítač niekto iný, ponúkne sa jeho beh. Pred vrátením to vidno. Keby taký beh pribudol počas otázky UAC, skrytá časť vrátenie odmietne.
 
 ## Ako sa to skúša
