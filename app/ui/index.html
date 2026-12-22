@@ -1,10 +1,13 @@
 <!doctype html>
-<html lang="sk">
+<html lang="sk" data-look="horizon">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>ZORA</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="horizon.css">
+    <link rel="stylesheet" href="windows.css">
+    <link rel="stylesheet" href="tiles.css">
     <script src="main.js" defer></script>
   </head>
   <body>
@@ -23,8 +26,16 @@
         <h1>ZORA</h1>
         <p>Nastavenie tohto počítača <span id="version"></span></p>
       </div>
-      <button type="button" id="theme">Nočný režim</button>
+      <div class="tools">
+        <select id="look" aria-label="Vzhľad okna">
+          <option value="horizon">Obzor</option>
+          <option value="windows">Svetlá v oknách</option>
+          <option value="tiles">Dlaždice</option>
+        </select>
+        <button type="button" id="theme">Nočný režim</button>
+      </div>
     </header>
+    <div id="parts" aria-hidden="true"></div>
 
     <div id="warning" class="warning" hidden>
       <div id="warning-text"></div>
@@ -34,13 +45,7 @@
     <main>
       <div id="choice">
         <nav id="groups" aria-label="Skupiny volieb"></nav>
-        <section class="card" aria-labelledby="group-name">
-          <div class="heading">
-            <h2 id="group-name">Voľby</h2>
-            <button type="button" id="whole-group" class="quiet"></button>
-          </div>
-          <ul id="settings"></ul>
-        </section>
+        <div id="settings" class="card"></div>
         <section id="about" class="card" aria-labelledby="about-name" tabindex="0"></section>
       </div>
       <section id="sheet" class="card" aria-labelledby="sheet-name" hidden>
