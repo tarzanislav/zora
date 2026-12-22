@@ -18,12 +18,12 @@ use zora_core::Progress;
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{
     Edition, ExplorerOption, Hive, RegistryData, Scope, ServiceStart, Setting, VisualEffect,
-    embedded,
+    embedded, load,
 };
 use zora_core::describe::Words;
 use zora_core::names::{Name, Named};
 use zora_core::plan::{Status, plan};
-use zora_core::record::Record;
+use zora_core::record::{Change, Entry, Record};
 use zora_core::revert::{RevertOutcome, revert};
 use zora_core::sounds::Sounds;
 use zora_core::state::{Place, PowerValues, ServiceState, State, TimeZoneState};
@@ -336,6 +336,63 @@ fn service_changes_start_and_really_stops() {
     assert_eq!(ThisComputer.write(&place, &only_start), Ok(()));
     assert_eq!(found(&place), state(ServiceStart::Manual, false));
     put(&place, &original);
+}
+
+#[test]
+#[ignore = "zakladá a maže službu"]
+fn service_that_cannot_start_or_vanished_does_not_block_the_return() {
+    let _one = permitted();
+    let name = "ZoraSkuska";
+    let create =
+        format!(r"New-Service {name} C:\nie-je\sluzba.exe -StartupType Disabled | Out-Null");
+    powershell(&["-Command", &create]);
+    let setting = format!(
+        r#"{{ "format": 1,
+        "groups": [{{ "id": "vymyslena", "name": "Vymyslená" }}], "settings": [{{
+        "id": "skuska.prva", "group": "vymyslena", "recommended": true, "name": "Vymyslené", "description": "Iba na skúšku.",
+        "side_effect": "Žiadny.", "restart": "none", "scope": "computer",
+        "editions": ["education"], "min_build": 22000,
+        "sources": ["https://learn.microsoft.com/en-us/windows/priklad"],
+        "documented": true, "reversible": true, "weakens_security": false,
+        "operations": [{{ "service": {{ "label": "Vymyslená", "name": "{name}", "start": "disabled", "stop": true }} }}] }}] }}"#
+    );
+    let settings = load([("skuska.json", setting.as_str())]).unwrap().settings;
+    let state = |start, running| {
+        State::Service(ServiceState {
+            start,
+            running: Some(running),
+        })
+    };
+    let place = Place::Service(name.to_owned());
+    let mut record = Record::default();
+    record.entries.push(Entry {
+        setting: "skuska.prva".to_owned(),
+        changes: vec![Change {
+            place: place.clone(),
+            original: state(ServiceStart::Manual, true),
+            applied: state(ServiceStart::Disabled, false),
+        }],
+    });
+    let undo = || {
+        let computer = Scope::Computer;
+        let mut results = revert(&mut ThisComputer, computer, &settings, &record, &mut |_| {});
+        results.remove(0).outcome
+    };
+    let refused = undo();
+    let after = found(&place);
+    powershell(&["-Command", &format!("Remove-Service {name}")]);
+    let vanished = undo();
+    assert!(
+        matches!(refused, RevertOutcome::NotStarted(_)),
+        "{refused:?}"
+    );
+    assert_eq!(after, state(ServiceStart::Manual, false));
+    assert!(matches!(vanished, RevertOutcome::Absent(_)), "{vanished:?}");
+    message(
+        "notice",
+        "Služba, ktorá sa nespustí",
+        &[format!("{refused:?}"), format!("{vanished:?}")],
+    );
 }
 
 #[test]

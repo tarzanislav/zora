@@ -532,6 +532,39 @@ fn one_part_never_touches_settings_of_the_other() {
     }
 }
 
+/// Služba, ktorá sa už nespustí, nesmie ostať zakázaná.
+#[test]
+fn start_mode_returns_even_when_the_service_does_not_start() {
+    let setting = invented_service(true);
+    let place = &places(&setting)[0];
+    let original = service(ServiceStart::Manual, true);
+    let mut system = Memory::new(vec![(place.clone(), original.clone())]);
+    let (_, record) = outcome(&mut system, &setting);
+    let disabled = system.get(place).cloned();
+
+    // Keď sa nedá vrátiť ani spôsob spúšťania, nie je hotové nič.
+    let mut system = system.with_fault(place, Fault::DenyWritesAfter(0));
+    let undone = undo(&mut system, std::slice::from_ref(&setting), &record);
+    assert!(matches!(undone[..], [RevertOutcome::Failed(_)]));
+    assert_eq!(system.get(place), disabled.as_ref());
+
+    system.repair();
+    let mut system = system.with_fault(place, Fault::NeverStarts);
+    for _ in 0..2 {
+        let undone = undo(&mut system, std::slice::from_ref(&setting), &record);
+        assert!(
+            matches!(&undone[..], [RevertOutcome::NotStarted(reason)] if reason.contains("prerušilo")),
+            "{undone:?}"
+        );
+        let stopped = service(ServiceStart::Manual, false);
+        assert_eq!(system.get(place), Some(&stopped));
+    }
+    system.repair();
+    let undone = undo(&mut system, &[setting], &record);
+    assert_eq!(undone, [RevertOutcome::Restored]);
+    assert_eq!(system.get(place), Some(&original));
+}
+
 /// Čo z počítača medzitým zmizlo, vracať netreba, a to platí nabudúce rovnako.
 #[test]
 fn vanished_place_needs_no_return() {

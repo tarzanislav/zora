@@ -548,11 +548,13 @@ fn summarize(mut rows: Vec<Finding>, undo: bool, words: Words<'_>) -> Summary {
     let amount = |kind| rows.iter().filter(|row| row.kind == kind).count();
     let changed = amount(Kind::Changed);
     let missed = amount(Kind::Failed) + amount(Kind::Skipped) + amount(Kind::Unknown);
-    let title = match (changed, missed) {
-        (0, 0) if undo => NOTHING_UNDONE,
-        (0, 0) => NOTHING_SET,
-        (_, 0) => DONE,
-        (0, _) => FAILED,
+    // Aj z voľby, ktorá sa nepodarila celá, sa mohla časť vrátiť.
+    let some = changed > 0 || rows.iter().any(|row| !row.changes.is_empty());
+    let title = match (some, missed) {
+        (false, 0) if undo => NOTHING_UNDONE,
+        (false, 0) => NOTHING_SET,
+        (true, 0) => DONE,
+        (false, _) => FAILED,
         _ => PARTLY,
     };
     let already = if undo {

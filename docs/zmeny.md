@@ -63,3 +63,4 @@
 - Keď pri vrátení chýba povolenie, konto sa vráti hneď a nabudúce ostane na vrátenie iba počítač.
 - Čo na počítači medzitým zaniklo, napríklad odstránená služba, sa pri vrátení počíta ako vybavené a ZORA to povie.
 - Beh, z ktorého sa niečo vrátiť nepodarilo, sa dá uzavrieť. Okno najprv ukáže, čo ostane zmenené a aký bol pôvodný stav, potom sa dostane na skorší beh. V `zora-cli` je na to príkaz `uzavri`.
+- Služba, ktorá sa pri vrátení nespustí, už neostane zakázaná: jej spôsob spúšťania sa vráti a súhrn povie, že nebeží a prečo.

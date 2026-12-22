@@ -102,6 +102,7 @@ Voľba „Bez zvukov Windows“ je jediná, pri ktorej názvy kľúčov registra
 Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skoršie.
 
 - **Čo na počítači už nie je**, napríklad služba, ktorú Windows odstránil, alebo čo teraz určuje niekto iný, napríklad správca domény, sa počíta ako vybavené. ZORA to povie aj s dôvodom.
+- **Službe** sa spôsob spúšťania vráti vždy, aj keď sa ju potom nepodarí spustiť. ZORA to povie ako čiastočný výsledok; službu, ktorá sa nespustí, nenechá zakázanú.
 - **Neúspech a odmietnutá položka**, napríklad voľba, ktorú novšia ZORA nepozná, v zázname ostávajú a vrátenie sa dá skúsiť znova.
 - **Uzavrieť beh** smie iba človek, a to až po neúspechu. Okno predtým ukáže, čo ostane zmenené a aký bol pôvodný stav. Aj uzavretie sa začne pokusom o vrátenie, takže zahodiť záznam bez neho nevie ani ten, kto ovládne okno. Záznam počítača zmaže iba skrytá časť, teda po potvrdení UAC.
 - **Poškodený záznam** sa uzavrieť nedá, lebo sa nedá povedať, čo by ostalo zmenené.

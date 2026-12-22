@@ -93,6 +93,7 @@ pub(crate) fn preview_undo(
 fn undo_report(outcome: &RevertOutcome) -> UndoReport {
     match outcome {
         RevertOutcome::Restored => UndoReport::Restored,
+        RevertOutcome::NotStarted(reason) => UndoReport::NotStarted(reason.clone()),
         RevertOutcome::AlreadyOriginal => UndoReport::AlreadyOriginal,
         RevertOutcome::ChangedByOther { now } => UndoReport::ChangedByOther(now.clone()),
         RevertOutcome::Absent(reason) => UndoReport::Absent(reason.clone()),

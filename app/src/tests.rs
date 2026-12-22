@@ -2,17 +2,18 @@
 
 use std::cell::RefCell;
 use std::fs;
+use std::time::Duration;
 
 use tauri::ipc::Channel;
-use zora_core::catalog::{ExplorerOption, Hive, RegistryData, Setting};
+use zora_core::catalog::{ExplorerOption, Hive, RegistryData, ServiceStart, Setting};
 use zora_core::choice::{Choice, choose};
 use zora_core::describe::Words;
 use zora_core::drive::{Drive, Form, Password, fill};
-use zora_core::record::Change;
+use zora_core::record::{Change, Entry, Record};
 use zora_core::secret::Secret;
-use zora_core::state::{Place, State};
+use zora_core::state::{Place, ServiceState, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
-use zora_helper::protocol::{SetReport, SetResult};
+use zora_helper::protocol::{Reply, SetReport, SetResult, UndoReport, UndoResult, send};
 use zora_helper::{Records, Session};
 
 use crate::Work;
@@ -671,6 +672,59 @@ fn original_name_that_did_not_return_stays_out_of_the_log() {
     let text = bench.log(&summary);
     without_names(&text, &["Dielna-7", "POVODNA", "ZOR-22"]);
     assert!(text.contains("pôvodný stav bol „<skupina>“"), "{text}");
+}
+
+#[test]
+fn service_that_did_not_start_makes_the_result_partial() {
+    let bench = Bench::new("sluzba");
+    let service = |start, running| {
+        State::Service(ServiceState {
+            start,
+            running: Some(running),
+        })
+    };
+    let change = Change {
+        place: Place::Service("RemoteRegistry".to_owned()),
+        original: service(ServiceStart::Manual, true),
+        applied: service(ServiceStart::Disabled, false),
+    };
+    let mut record = Record::default();
+    record.entries.push(Entry {
+        setting: "pocitac.vzdialeny-register".to_owned(),
+        changes: vec![change.clone()],
+    });
+    bench.shared.records().save(7, &record).unwrap();
+    let mut session = bench.session();
+    session.helper = Box::new(|| {
+        let (window, mut link) = support::Wire::pair();
+        let result = UndoResult {
+            setting: "pocitac.vzdialeny-register".to_owned(),
+            change: change.clone(),
+            report: UndoReport::NotStarted("dôvod".to_owned()),
+        };
+        for reply in [Reply::Ready, Reply::Undone(result), Reply::Finished] {
+            send(&mut link, Duration::from_secs(5), &reply).unwrap();
+        }
+        // Okno ešte pošle žiadosť, spojenie preto musí ostať otvorené.
+        std::thread::spawn(move || std::io::copy(&mut link, &mut std::io::sink()));
+        Ok(Box::new(window))
+    });
+    let summary = bench.undo(session);
+    assert_eq!(summary.title, "Hotovo iba čiastočne");
+    assert!(summary.close.is_empty(), "niet čo uzavrieť");
+    let row = &summary.rows[0];
+    assert_eq!((row.kind, row.label), (Kind::Failed, "Vrátené čiastočne"));
+    let name = "služba Vzdialený register";
+    assert_eq!(
+        (
+            &*row.changes[0].name,
+            &*row.changes[0].to,
+            row.changes.len()
+        ),
+        (&*format!("{name}, spúšťanie"), "ručne", 1)
+    );
+    let note = format!("{name}, beh: nepodarilo sa ju spustiť (dôvod)");
+    assert_eq!(row.notes, [note]);
 }
 
 #[test]
