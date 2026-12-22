@@ -40,7 +40,7 @@
       "recommended": false,
       "name": "Názov disku s Windows",
       "description": "Dá disku, na ktorom je Windows (zvyčajne C:), názov, ktorý napíšeš. V Prieskumníkovi ho potom ľahko rozoznáš od ostatných diskov. Písmeno disku ani súbory sa nemenia. Ak je pole prázdne, názov ostane, aký je.",
-      "side_effect": "Žiadny. Mení sa iba meno, pod ktorým disk vidíš.",
+      "side_effect": "Zmení sa iba meno, pod ktorým disk vidíš.",
       "restart": "none",
       "scope": "computer",
       "editions": ["home", "pro", "pro-education", "education", "enterprise"],

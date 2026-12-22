@@ -78,7 +78,7 @@ Hodnota 'zvuk pri spusteni v okne' "$okna\EditionOverrides" 'UserSetting_Disable
 
 foreach ($r in $register) { Hodnota "katalog $($r.hive)\$($r.key)\$($r.value)" "$($r.hive):\$($r.key)" $r.value }
 # Všetko, čo je v dotknutých kľúčoch politík; zápis vedľa by sa tu ukázal.
-foreach ($kluc in $register | Where-Object { $_.hive -eq 'HKLM' -and $_.key -match '\\Policies' } | ForEach-Object key | Sort-Object -Unique) {
+foreach ($kluc in $register | Where-Object { $_.hive -eq 'HKLM' -and $_.key -like 'SOFTWARE\Policies\*' } | ForEach-Object key | Sort-Object -Unique) {
     $k = Get-Item -LiteralPath "HKLM:\$kluc" -ErrorAction SilentlyContinue
     if ($k) { foreach ($h in $k.GetValueNames() | Sort-Object) { "politiky $kluc [$h] = $($k.GetValueKind($h)) $($k.GetValue($h))" } }
 }

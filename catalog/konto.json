@@ -165,7 +165,7 @@
       "recommended": false,
       "name": "Bez priehľadnosti",
       "description": "Panel úloh, Štart a okná budú mať plnú farbu namiesto priesvitnej. Text sa lepšie číta a slabšia grafická karta má menej práce.",
-      "side_effect": "Windows vyzerá jednoduchšie.",
+      "side_effect": "Windows vyzerá jednoduchšie. Čo sa nezmení hneď, zmení sa po odhlásení a prihlásení.",
       "restart": "none",
       "scope": "account",
       "editions": ["home", "pro", "pro-education", "education", "enterprise"],
