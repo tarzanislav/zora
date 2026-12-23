@@ -18,7 +18,8 @@ Ostatné knižnice v `Cargo.lock` si priniesli tieto.
 
 - kontrola súkromia vrátane hľadania adries, ciest a hesiel (bez knižnice na regulárne výrazy);
 - čítanie formátu PE pri kontrole `Zora.exe`;
-- overenie katalógu;
+- overenie katalógu a zoznamu programov;
+- sťahovanie, odtlačky a inštalácia programov nad funkciami Windows (WinHTTP, CNG, úlohy a plochy);
 - spojenie okna so skrytou časťou, ich reč a posudzovanie práv priečinkov;
 - všetko okolo volaní Windows: práva, čakanie, preklad chýb a zatváranie toho, čo sa otvorilo;
 - ikona a skript, ktorý ju kreslí.
