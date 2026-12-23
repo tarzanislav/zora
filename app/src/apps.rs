@@ -46,7 +46,7 @@ fn view(app: &App) -> SettingView {
         side_effect: app.loses.clone(),
         notes: Vec::new(),
         facts: vec![
-            ("Dá sa vrátiť", "aplikácia áno, jej údaje nie".to_owned()),
+            ("Dá sa vrátiť", "áno, bez údajov".to_owned()),
             ("Miesto na disku", "spravidla sa neuvoľní".to_owned()),
             ("Práva správcu", "nie".to_owned()),
         ],

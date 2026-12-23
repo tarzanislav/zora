@@ -138,6 +138,8 @@ fn text_is_judged_again_and_one_mistake_refuses_everything() {
         (NAME, Some("12345")),
         (NAME, Some("PČ-01")),
         (NAME, Some(&long)),
+        // aplikácie konta odoberá iba okno, skrytá časť ich nepozná
+        ("aplikacia.solitaire", None),
         // rovnako ako dnešný počítač a dnešná skupina
         (GROUP, Some("stary-pc")),
         (NAME, Some("Workgroup")),
