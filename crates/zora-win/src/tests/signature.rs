@@ -160,7 +160,7 @@ const CLEAN: &str = r"
     }
     Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -in 'CN=ZORA-zalozny', 'CN=Cudzi', 'CN=Vytiahnuty' | ForEach-Object {
         $cesta = $_.PSPath
-        try { Remove-Item $cesta -DeleteKey } catch { Remove-Item $cesta }
+        try { Remove-Item $cesta -DeleteKey } catch { if (Test-Path $cesta) { Remove-Item $cesta } }
     }
 ";
 
