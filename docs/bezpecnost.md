@@ -6,7 +6,7 @@
 
 `Zora.exe` je jeden súbor, ktorý sa vie spustiť dvakrát:
 
-- **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta vrátane sieťového disku a jeho aplikácií, sťahuje programy a píše záznam pre človeka.
+- **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta vrátane sieťového disku a jeho aplikácií, sťahuje programy, zisťuje novú verziu ZORY a píše záznam pre človeka.
 - **Skrytá časť** je ten istý súbor spustený cez UAC so skrytým parametrom. Nemá okno, vykoná jednu žiadosť, zmení iba nastavenia počítača a programy a skončí. Pred programami ukáže malé okienko s otázkou. Na sieť nechodí. Spúšťa sa iba vtedy, keď naozaj je čo meniť.
 
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý. Záznam konta si pamätá číslo posledného záznamu počítača a či patrí k tomu istému behu. Poradie behov sa pri vrátení pozná podľa toho, hodiny o ňom nerozhodujú. Záznam počítača bez záznamu konta sa vráti ako samostatný beh.
@@ -128,7 +128,7 @@ Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skorš
 
 ## Čo smie stránka okna
 
-Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto dvadsaťštyri príkazov, iné povolenie nemá:
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto dvadsaťdeväť príkazov, iné povolenie nemá:
 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
@@ -156,6 +156,11 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `clear_diaries` | nič | zmaže denníky tohto počítača; ktoré to sú, určuje program |
 | `preview_report` | poznámku človeka | zloží správu pre vývojára a vráti jej text, neuloží nič |
 | `save_report` | poznámku a či ju človek prezeral | uloží ju ako nový súbor do `logy` a vráti, kde je |
+| `check_version` | či si to človek vypýtal | zistí novú verziu ZORY, inak najviac raz za deň |
+| `fetch_version` | nič | stiahne ju, overí a ukáže v Prieskumníkovi; ktorá to je, určuje podpísaný zoznam |
+| `skip_version` | nič | oznámenú verziu už nepripomenie |
+| `keep_checking` | áno alebo nie | zapne alebo vypne zisťovanie pre konto |
+| `show_release` | nič | otvorí v prehliadači stránku posledného vydania; adresu má program napevno |
 
 - Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta, a rovnako písmeno, cesta v sieti a meno. Inú cestu, adresu, príkaz ani hodnotu stránka poslať nevie.
 - `apply`, `undo`, `uninstall` a `restore` posielajú priebeh kanálom, ktorý si stránka vytvorí pri volaní. Všeobecné udalosti Tauri povolené nie sú.
@@ -235,6 +240,7 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 - **Heslo:** formát preň nemá miesto. Zo sieťového disku sa uloží iba písmeno, cesta a meno; heslo stránka pri ukladaní ani neposiela a program by také pole odmietol. Súbor s poľom, ktorého názov hovorí o hesle, sa odmietne celý, aj keby bol inak v poriadku. Heslo zapísané pod iným názvom alebo ako názov skupiny ZORA rozpoznať nevie.
 - Voľba, ktorú táto verzia nepozná, sa vynechá a povie sa to.
 - Pole `dennik` hovorí, či si ZORA má písať podrobný denník. ZORA ho zapíše, iba keď je denník vypnutý; taký profil má verziu formátu 2. Staršie profily platia bez zmeny.
+- Pole `nova_verzia` vie zisťovanie novej verzie iba zakázať: čo si konto vyplo, cudzí profil nezapne. ZORA ho zapíše, len keď je zisťovanie vypnuté; taký profil má verziu formátu 3. Zákaz platí pre spustenie s týmto profilom a okno ho povie.
 - Program po štarte je v profile iba ako miesto a názov. Použije sa, len keď na počítači taký je, a chránený sa nevypne ani z profilu.
 - Stránka posiela iba názov: písmená latinky, číslice, medzera, pomlčka a podčiarkovník, najviac 40 znakov, nie vyhradené meno Windows. Cestu z neho zloží program, a to iba vedľa seba alebo do `%LOCALAPPDATA%\Zora\profily`.
 - Odkaz namiesto súboru sa neprečíta a cez odkaz sa nezapíše. Ukladá sa cez dočasný súbor a premenovanie.
@@ -250,7 +256,7 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 - S týmito právami ZORA nezapíše do profilu konta ani vedľa programu nič, ani záznam a denník: bežné konto by tam mohlo nastražiť odkaz. Z priečinka programu číta jedine zvolený profil. Krátky výsledok posledného behu (najviac 4000 znakov, bez mien) je v `HKLM\SOFTWARE\Zora`, hodnota `PoslednyBeh`; prečíta ho každý, zapíše iba správca.
 - **Voľby konta** sa s právami správcu vynechajú vždy, aj vstavanému správcovi a pri vypnutom UAC. Povie to kód 6 (pri inej chybe 2 alebo 3) aj výsledok.
 - **Názov počítača** sa nastaví iba z profilu, ktorý sa volá rovnako, napríklad `PC-01.json`. Zo spoločného profilu sa vynechá, inak by ho dostalo viac počítačov.
-- **Sieťový disk** sa vynechá, aj keď v profile je: heslo k nemu tam nikdy nie je a pýtať sa niet koho. **Programy** a **odobratie aplikácií** tiež, nemá ich kto potvrdiť.
+- **Sieťový disk** sa vynechá, aj keď v profile je: heslo k nemu tam nikdy nie je a pýtať sa niet koho. **Programy** a **odobratie aplikácií** tiež, nemá ich kto potvrdiť. **Novú verziu** beh bez otázok nezisťuje.
 - **Opakované spúšťanie** nič nehromadí: keď niet čo meniť, nevznikne záznam na vrátenie a textový záznam nahradí predošlý taký (`log-<počítač>-bez-zmeny.txt`).
 - **Vrátenie:** beh s právami správcu nemá záznam konta. „Vrátiť zmeny“ v okne ho ponúkne podľa záznamu v `HKLM`. Vráti sa sám, skorší beh konta príde na rad až po ňom.
 - Otázku UAC, na ktorú nikto neodpovie, zavrie Windows. Celý beh má navyše strop 30 minút.
@@ -292,6 +298,8 @@ Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kó
 - Ak ZORA pridala program: `HKLM\SOFTWARE\Zora\Programy\<označenie>` s názvom, verziou a miestom v zozname nainštalovaných. Zmizne po odinštalovaní cez ZORU. Po výpadku počas inštalácie aj priečinok `Program Files\Zora-<číslice>`, uprace ho ďalšia inštalácia alebo odinštalovanie.
 - Prázdny kľúč v `…\Explorer\StartupApproved`, ak pred vypnutím programu nebol. Keď program po vypnutí odinštaluješ, ostane po ňom aj poznámka Windows, rovnako ako po Správcovi úloh.
 - Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
+- `%LOCALAPPDATA%\Zora\nova-verzia.json`: či smie ZORA zisťovať novú verziu, kedy to skúsila a kedy sa jej to podarilo, akú najvyššiu videla a ktorú si človek odložil. Prázdny súbor `caka-na-restart` vznikne po behu, ktorý potrebuje reštart, a zmizne po ňom.
+- Nová verzia `Zora-1.2.3.exe` vedľa programu alebo v Stiahnutých, ak si ju človek dal stiahnuť. Keby ZORU niekto ukončil uprostred, ostane tam nedokončený súbor s príponou `.cast`; ďalšie stiahnutie ho zmaže.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať, a profily, ktoré si tam človek uložil. Nič iné tam ZORA nedáva.
 
 V záznamoch na vrátenie je pôvodný aj nový názov počítača, pracovnej skupiny a disku, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom a pri sieťovom disku písmeno, cestu a meno; v `logy` je iba druh schémy, písmeno disku a výsledok. Heslo nie je nikde. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
@@ -304,15 +312,44 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 ## Podpísané vydanie
 
-Základ budúcej aktualizácie. Okno ho zatiaľ nepoužíva a nič sa nesťahuje.
-
-- **Vydanie opisuje `zora-vydanie.json`**: druh zoznamu, poradie, verzia a pri každom súbore procesor, veľkosť a SHA-256. V `zora-vydanie.podpis` je na riadku odtlačok verejného kľúča a podpis ECDSA P-256 zo surových bajtov zoznamu. Počíta ho Windows (CNG), rozhoduje `crates/zora-core/src/signed.rs` a `release.rs`.
-- **Poradie je pevné:** veľkosť (najviac 16 KB) → podpis → až potom JSON → druh → formát → vyššia verzia → poradie, ktoré neklesá → veľkosť a odtlačok súboru. Neznáme, opakované alebo chýbajúce pole je chyba. Novší formát znamená „stiahni ručne“.
+- **Vydanie opisuje `zora-vydanie.json`**: druh zoznamu, deň, verzia a pri každom súbore procesor, veľkosť a SHA-256. V `zora-vydanie.podpis` je na riadku odtlačok verejného kľúča a podpis ECDSA P-256 zo surových bajtov zoznamu. Počíta ho Windows (CNG), rozhoduje `crates/zora-core/src/signed.rs` a `release.rs`.
+- **Overuje sa v pevnom poradí:** veľkosť (najviac 16 KB) → podpis → až potom JSON → druh → formát → verzia vyššia než tá, ktorá beží, a nie nižšia než najvyššia, akú už ZORA videla → veľkosť a odtlačok súboru. Neznáme, opakované alebo chýbajúce pole je chyba. Novší formát znamená „stiahni ručne“. Poradie zoznamov určuje verzia, hodiny vlastníka o ničom nerozhodujú.
 - **Dva kľúče**, hlavný a záložný, stačí podpis jedného. Verejné sú v `nastroje/verejne-kluce.txt` a zabudujú sa do programu. Kým nie sú nastavené oba, neplatí žiadny podpis a vydanie sa nedá zostaviť.
 - **Súkromné kľúče** má iba vlastník v dvoch zariadeniach. Nie sú na GitHube, v repozitári ani v skriptoch; skúšobný vznikne pri každej skúške nanovo na jednorazovom stroji.
-- **Kto ovládne GitHub**, môže zverejniť hocičo, ZORA to však bez podpisu neprijme. Vlastník preto podpisuje iba súbor, ktorý sám vyskúšal. Skript mu ukáže verziu a commit, ktoré prečíta z programu, a odmietne program s inými kľúčmi.
+- **Pečiatka v programe** hovorí verziu, commit, značku vydania, adresu vydaní a oba kľúče. Značku dostane iba zostava z `vydanie.yml`. Vývojovú ani skúšobnú zostavu skript vlastníka nepodpíše a `xtask verify-exe` stráži, že bežný program nehľadá nové verzie inde než na stránke projektu.
 - **Vydanie sa zostavuje iba zo značky** v hlavnej vetve, bez medzipamäte. Právo zapisovať má jediná úloha, v ktorej nie je kód z repozitára ani cudzia akcia, a výsledkom je koncept.
-- **Čo to nezaručí:** podpis nehovorí, že program nemá chybu. Commit v programe napísala zostava na GitHube, kto by ju ovládol, napísal by hocijaký. Uniknutému kľúču verí staršia ZORA, kým ju človek nevymení. Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
+
+| Kto a čo skúsi | Čo tomu bráni |
+|---|---|
+| Ovládne GitHub a zverejní vlastný program | ZORA ho bez podpisu vlastníka neprijme. Vlastník podpisuje iba súbor, ktorý sám vyskúšal; skript mu ukáže verziu a commit. |
+| Zapíše do repozitára a vymení jeden z verejných kľúčov, aby sa ním dalo podpísať až ďalšie vydanie | Skripty porovnajú oba kľúče v programe s vlastníkovou kópiou mimo repozitára a pri rozdiele sa zastavia. Zmenu oproti predošlej značke ohlási aj `xtask release`. |
+| Zmení v repozitári samotné skripty | Vlastník spúšťa svoju kópiu; spustené odinakiaľ sa samy zastavia. |
+| Omylom sa vymenia oba kľúče naraz | `over-vydanie.ps1` overí podpis aj kľúčmi z predošlého `Zora.exe` a `xtask` kľúčmi z predošlej značky. Vydanie, ktoré by staršie ZORY neprijali, neprejde. |
+| Zverejní sa iný súbor než ten, ktorý sa podpísal | Úloha „Overenie vydania“ po zverejnení stiahne súbory z tej istej adresy ako ZORA a overí ich jej kódom. |
+
+**Čo to nezaručí:** podpis nehovorí, že program nemá chybu. Commit a značku v programe napísala zostava na GitHube; kto by ju ovládol, napísal by hocijaké, preto vlastník skúša práve ten súbor, ktorý podpisuje. Uniknutému kľúču verí staršia ZORA, kým ju človek nevymení. Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
+
+## Nová verzia
+
+Okno novú verziu iba oznámi, na požiadanie stiahne a overí. **Súbor vymení človek**, bežiaci `Zora.exe` ZORA nikdy nemení. Rozhoduje `crates/zora-update`, kedy sa to smie, stráži `app/src/updates.rs`.
+
+- **Kedy sa pripojí:** po otvorení okna a zistení stavu volieb, najviac raz za deň, alebo keď človek stlačí „Zistiť teraz“ či „Stiahnuť a overiť“. Pokus si zapíše vopred; keď sa zapísať nedá, nepripojí sa.
+- **Kedy nikdy:** bez nastavených podpisových kľúčov, s právami správcu, v behu bez otázok, v skrytej časti, kým sa nastavuje, vracia, inštaluje alebo sa čaká na reštart, ani v inom okne toho istého konta. Keď práca v tom istom okne začne počas sťahovania, sťahovanie sa zastaví.
+- **Kam:** iba na `https://github.com/tarzanislav/zora/releases`, adresa je v programe napevno. GitHub presmeruje na svoje úložisko, to smie byť iba na https. Inú adresu má len skúšobná zostava, a tú spozná jej pečiatka.
+- **Čo sa server dozvie:** adresu počítača v sieti ako pri každom spojení, názov ZORA a jej verziu. Nič o počítači ani o konte, žiadne cookies ani prihlásenie.
+- **Vypnúť** sa to dá v Nastaveniach a v profile. Poškodená pamäť konta znamená vypnuté.
+- **Kam sa uloží:** vedľa programu, a kde sa zapisovať nedá, do Stiahnutých, pod názvom `Zora-1.2.3.exe`. Existujúci súbor sa nikdy neprepíše. Kým sa sťahuje, má inú príponu; `.exe` dostane až po overení veľkosti a odtlačku a overí sa ešte raz. Čo nesedí, to sa zmaže.
+
+| Kto a čo skúsi | Čo tomu bráni |
+|---|---|
+| Ovládne GitHub alebo účet projektu | Bez kľúča vlastníka nevyrobí zoznam, ktorému ZORA uverí. Stránka „Čo je nové“ podpísaná nie je, tam vie napísať čokoľvek. |
+| Podvrhne odpoveď v sieti, pošle iný, skrátený alebo nekonečný súbor | Spojenie musí mať dôveryhodný certifikát. Zoznam má najviac 16 KB, podpisy 2 KB a každý z nich polminúty; program má presnú dĺžku a odtlačok z podpísaného zoznamu. |
+| Podsunie starý, riadne podpísaný zoznam s verziou, ktorá má známu chybu | Verzia musí byť vyššia než tá, ktorá beží, a nie nižšia než najvyššia, akú už konto videlo. |
+| Zablokuje sieť alebo stále posiela posledný zoznam, ktorý ZORA pozná | Zabrániť sa tomu nedá. Výpadok ZORA nehlási, aby nevyrušovala; kedy sa jej to naposledy podarilo, je v Nastaveniach. |
+| Ovládne stránku okna | Vie spustiť zisťovanie, stiahnutie podpísanej verzie, vypnúť zisťovanie a otvoriť jednu pevnú adresu. Verziu, adresu ani priečinok neurčí. |
+| Má bežné konto a mení jeho súbory | Pamäť konta vie prepísať, a tak oznámenie potlačiť alebo falošne ukázať; stiahnuť sa dá aj tak iba podpísaná verzia. Stiahnutý súbor pod tým istým kontom vie vymeniť, ako každý iný. |
+
+Stiahnutý súbor nemá značku pôvodu z internetu, takže SmartScreen sa naň nepýta; o pôvode rozhodol podpis vlastníka. Antivírus ho kontroluje ako každý iný. Práca v inom okne, ktorá začne až počas sťahovania, ho nezastaví.
 
 ## Prehľad počítača a návrh
 
@@ -336,7 +373,8 @@ Základ budúcej aktualizácie. Okno ho zatiaľ nepoužíva a nič sa nesťahuje
 ## Ako sa to skúša
 
 - Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov a zvuky v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka, zlé, poškodené a náhodné profily, návratové kódy behu bez otázok.
-- Podpísaný zoznam: každý zmenený, chýbajúci aj pridaný bajt, cudzí kľúč, nenastavené kľúče, iný druh, staršia verzia, nižšie poradie, opakované a neznáme polia. Na Windows to isté so skutočným podpisom, ktorý vytvorili skripty vlastníka vo Windows PowerShell 5.1 aj v 7; ten istý priečinok overí aj `over-vydanie.ps1`, cez .NET a vlastným výpočtom.
+- Podpísaný zoznam: každý zmenený, chýbajúci aj pridaný bajt, cudzí kľúč, nenastavené kľúče, iný druh, staršia verzia, starší zoznam, opakované a neznáme polia. Na Windows to isté so skutočným podpisom, ktorý vytvorili skripty vlastníka vo Windows PowerShell 5.1 aj v 7; ten istý priečinok overí aj `over-vydanie.ps1`, cez .NET a vlastným výpočtom. Hardvérový kľúč v nich zastupuje kľúč, ktorý má Windows na disku. Skripty musia odmietnuť podstrčený kľúč, vývojovú aj skúšobnú zostavu, vydanie, ktoré by predošlá verzia neprijala, a nezasunutý kľúč.
+- Nová verzia na každom systéme: raz za deň, vypnuté, chýbajúce kľúče, poškodená pamäť, práca v tomto aj inom okne, čakanie na reštart, staršia, rovnaká a odložená verzia, zlý podpis, skrátený a vymenený súbor, existujúci súbor. Na jednorazovom Windows 11 `app/tests/novinka.ps1`: vydanie podpíšu skripty, overí `xtask signed` a program, ktorý vydania hľadá na tom istom stroji, ho oznámi, stiahne a overí; skúška sleduje každú požiadavku, ktorú server dostane.
 - Heslo: po celom behu aj po chybe sa hľadá v správach pre okno, v súhrne, v oboch záznamoch a vo výpise `zora-cli`. Profil ho neobsahuje a súbor s ním sa odmietne.
 - Programy na každom systéme: čítanie zoznamu, vek, porovnanie verzií, dĺžka a zmenený obsah prenosu, odmietnuté označenia, výber odinštalátora a výsledok podľa kódu aj nájdeného programu.
 - Programy na jednorazovom Windows 11: `crates/zora-cli/tests/programy.ps1` s vlastným malým inštalátorom prejde útoky z tabuľky, sťahovanie zo skúšobného servera, zabité okno aj skrytú časť, dva behy naraz, limit, balík MSI, povolenie od iného konta správcu a odinštalovanie. Pravé programy zo zoznamu stiahne, nainštaluje a odinštaluje `crates/zora-cli/tests/zoznam.ps1` a prvý z nich v okne hotového programu `app/tests/programy.ps1`, iba pri zmene zoznamu a raz týždenne.

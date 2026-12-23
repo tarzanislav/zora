@@ -204,8 +204,8 @@ fn what_cannot_be_remembered_does_not_connect() {
         data: &file,
         ..bench.updater()
     };
-    // Pamäť sa nedá ani prečítať, ani zapísať.
-    assert_eq!(updater.look(TODAY, &|| true), NOTHING);
+    // Pamäť sa nedá ani prečítať, ani zapísať. Podľa systému je to vypnuté, alebo chyba.
+    assert!(!matches!(updater.look(TODAY, &|| true), Ok(Answer::New(_))));
     assert!(updater.look_now(TODAY, &|| true).is_err());
     assert_eq!(bench.asked(), 0);
 }

@@ -88,7 +88,7 @@
 - „Správa pre vývojára“: jeden súbor s prehľadom počítača, stavom volieb, poslednými záznamami, denníkmi a pádmi. Dá sa prezrieť a nikam sa neposiela. Bez okna ju vytvorí `Zora.exe --sprava`.
 - Ponuka „Nastavenia“: denník sa dá vypnúť aj zmazať. Voľba platí pre konto a ukladá sa do profilu, staršie profily platia ďalej.
 - Keď sa okno neotvorí, okienko povie prečo a kde je denník a správa. Vlastná chyba príkazu okno nezasekne.
-- Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Okno ho zatiaľ nepoužíva a kľúče ešte nie sú nastavené, takže overenie vždy zlyhá a vydanie sa nedá zostaviť.
+- Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Kým kľúče nie sú nastavené, overenie vždy zlyhá a vydanie sa nedá zostaviť.
 - Skripty, ktorými vlastník vytvorí kľúče, podpíše vydanie a nezávisle ho overí. Postup je v `docs/vydanie.md`.
 - Program v sebe nesie verziu, commit a verejné kľúče ako čitateľný text; stráži to `verify-exe`.
 - Vydanie sa zostavuje iba zo značky, bez medzipamäte, a výsledkom je koncept.
@@ -106,3 +106,8 @@
 - V Dlaždiciach majú susedné skupiny jasne iné farby a ani štrnásť skupín sa navzájom nepodobá. Žltá a žltozelená sú svetlejšie, aby nevyzerali olivovo.
 - Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
 - Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.
+- Nová verzia: po otvorení okna ZORA najviac raz za deň zistí, či na stránke projektu nie je nová podpísaná verzia, a oznámi ju tenkým riadkom nad voľbami. „Stiahnuť a overiť“ ju uloží vedľa programu alebo do Stiahnutých a povie, čo ďalej; bežiaci program nevymieňa nikdy. „Teraz nie“ ju už nepripomenie.
+- Počas nastavovania, vracania, inštalácie a čakania na reštart, s právami správcu ani bez otázok sa novú verziu ZORA zisťovať nepokúša. Kým projekt nemá podpisové kľúče, nepripojí sa kvôli nej vôbec.
+- V „Nastaveniach“ sa zisťovanie dá vypnúť, spustiť hneď a vidno, kedy sa naposledy podarilo. Vypnutie platí pre konto a ukladá sa do profilu; staršie profily platia ďalej.
+- Skripty na podpis pracujú s vlastníkovou kópiou kľúčov mimo repozitára. Podpísať sa dá iba vydanie zo značky, ktoré verí presne jeho dvom kľúčom, a pred zverejnením sa overí, či ho prijme aj predošlá verzia. Poradie vydaní už nezávisí od hodín vlastníka, určuje ho číslo verzie.
+- Po zverejnení stiahne GitHub vydanie z tej istej adresy ako ZORA a overí ho jej kódom. Návod na vydanie je po krokoch.

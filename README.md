@@ -68,7 +68,7 @@ Programy sa bez otázok neinštalujú. Aby ich každý počítač nesťahoval zn
 
 ## Súkromie
 
-ZORA nemá zbierať ani odosielať žiadne údaje. Heslo k sieťovému disku odovzdá iba Windowsu, ktorý sa ním prihlási k serveru a zapamätá si ho v Správcovi poverení. Do profilov, záznamov ani iných súborov ho neukladá; čo sa pritom zaručiť nedá, opisuje [model hrozieb](docs/bezpecnost.md). Na internet ide iba po program, ktorý si vyberieš, a to priamo k jeho vydavateľovi; neskôr aj zistiť, či vyšla nová verzia.
+ZORA nemá zbierať ani odosielať žiadne údaje. Heslo k sieťovému disku odovzdá iba Windowsu, ktorý sa ním prihlási k serveru a zapamätá si ho v Správcovi poverení. Do profilov, záznamov ani iných súborov ho neukladá; čo sa pritom zaručiť nedá, opisuje [model hrozieb](docs/bezpecnost.md). Na internet ide iba po program, ktorý si vyberieš, a to priamo k jeho vydavateľovi, a najviac raz za deň zistiť, či na stránke projektu nie je nová podpísaná verzia ZORY; tú oznámi, na požiadanie stiahne a overí a v „Nastaveniach“ sa to dá vypnúť.
 
 Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky obrazovky. Stráži to vlastná kontrola pri každej zmene.
 

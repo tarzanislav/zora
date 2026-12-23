@@ -17,7 +17,7 @@ Uveď verziu alebo commit, postup, ako chybu zopakovať, a čo môže spôsobiť
 - získanie práv správcu bežným kontom;
 - obídenie katalógu, teda zmena, ktorú katalóg nepozná;
 - únik údajov do záznamov;
-- neskôr aj podvrhnutá aktualizácia.
+- prijatie novej verzie, ktorú nepodpísal vlastník projektu.
 
 ## Podporované verzie
 

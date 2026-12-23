@@ -245,6 +245,8 @@ try {
     Set-Content "$vedla\Zora.json" '{ "format": 3, "nova_verzia": false, "volby": [] }'
     Otvor
     Over ((Pocet) -eq 0 -and -not (JeRiadok)) 'profil zisťovanie nevypol'
+    Ponuka
+    Over (-not (JeZaskrtnute 'Zisťovať novú verziu') -and (Pamat).zistovat) 'vypnutie z profilu nevidno alebo sa zapísalo do konta'
     Zatvor
     Remove-Item "$vedla\Zora.json"
     $dobre.Add('vypnuté v konte aj iba v profile: žiadna požiadavka')
