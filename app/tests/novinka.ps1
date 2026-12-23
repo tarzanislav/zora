@@ -209,14 +209,14 @@ try {
 
     # ---- kam sa nedá zapisovať, tam nie: Stiahnuté ----
     Remove-Item "$vedla\Zora-$nova.exe"
-    icacls $vedla /inheritance:r /grant '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
+    icacls $vedla /deny "${env:USERNAME}:(OI)(CI)(WD,AD)" | Out-Null
     Otvor
     Zisti $oznam
     $vysledok = Stiahni '^Nová ZORA je stiahnutá a overená: '
     Over (-not (Nove) -and (Nove $stiahnute) -eq "Zora-$nova.exe") "$vysledok; vedľa: $(Nove); v Stiahnutých: $(Nove $stiahnute)"
     Zatvor
     Remove-Item "$stiahnute\Zora-$nova.exe"
-    icacls $vedla /reset /T | Out-Null
+    icacls $vedla /remove:d $env:USERNAME | Out-Null
     $dobre.Add('priečinok iba na čítanie: stiahlo sa do Stiahnutých')
 
     # ---- vypnuté v konte a v profile ----
