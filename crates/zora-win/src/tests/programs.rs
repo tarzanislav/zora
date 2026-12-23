@@ -121,6 +121,7 @@ fn installed_program_is_found_with_its_version() {
     // Edge je súčasťou Windows a zapisuje sa do zoznamu 32-bitových programov.
     let edge = Identity {
         key: None,
+        upgrade_code: None,
         name: "Microsoft Edge".to_owned(),
     };
     let found = find(&edge, true).unwrap().expect("Edge");
@@ -129,6 +130,7 @@ fn installed_program_is_found_with_its_version() {
     assert_eq!(entry(&place).unwrap(), Some(found));
     let missing = Identity {
         key: Some("ZoraNeexistuje".to_owned()),
+        upgrade_code: Some("{0A1B2C3D-0000-1111-2222-333344446666}".to_owned()),
         name: "ZORA, ktorá neexistuje".to_owned(),
     };
     assert_eq!(find(&missing, true), Ok(None));

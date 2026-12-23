@@ -129,6 +129,10 @@ impl Inventory for Installed {
         roots.into_iter().map(text).collect()
     }
 
+    fn overridden(&self) -> Result<Vec<String>, String> {
+        launch::overridden_variables().map_err(|error| format!("premenné konta: {error}"))
+    }
+
     fn is_used(&self, folder: &str) -> Result<bool, String> {
         match fs::read_dir(program_files().map_err(text)?.join(folder)) {
             Ok(mut inside) => Ok(inside.next().is_some()),
@@ -165,6 +169,10 @@ impl Inventory for ThisWorkshop {
         self.installed.roots()
     }
 
+    fn overridden(&self) -> Result<Vec<String>, String> {
+        self.installed.overridden()
+    }
+
     fn is_used(&self, folder: &str) -> Result<bool, String> {
         self.installed.is_used(folder)
     }
@@ -181,6 +189,7 @@ impl Workshop for ThisWorkshop {
     }
 
     fn open(&mut self) -> Result<(), String> {
+        launch::keep_awake();
         self.turn = Some(Turn::take().map_err(text)?);
         Ok(())
     }

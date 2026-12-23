@@ -152,9 +152,13 @@ mod tests {
     #[test]
     fn aging_program_is_told_before_the_window_tells_it() {
         let programs = programs::embedded().unwrap().programs;
-        let first = &programs[0];
-        let after = |days: u32| aging(&programs[..1], Day(first.verified.0 + days));
-        assert!(!first.updates_itself && after(30).is_empty());
+        // Program, ktorý sa sám neaktualizuje, starne skôr.
+        let first = programs.iter().find(|p| !p.updates_itself).unwrap();
+        let after = |days: u32| {
+            let one = std::slice::from_ref(first);
+            aging(one, Day(first.verified.0 + days))
+        };
+        assert!(after(30).is_empty());
         for days in [31, 60, 121] {
             let told = after(days);
             assert!(told[0].contains(&format!("pred {days} dňami")), "{told:?}");

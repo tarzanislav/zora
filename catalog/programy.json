@@ -5,6 +5,7 @@
     {
       "id": "program.7-zip",
       "name": "7-Zip",
+      "section": "Nástroje",
       "publisher": "Igor Pavlov",
       "license": "LGPL-2.1 alebo novšia, časti BSD a unRAR; zadarmo doma aj vo firme",
       "website": "https://www.7-zip.org/",
@@ -14,6 +15,7 @@
       "verified": "2026-12-23",
       "url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe",
       "size": 1659704,
+      "disk": 6,
       "sha256": "9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec",
       "kind": "exe",
       "parameters": "/S /D=\"{target}\"",

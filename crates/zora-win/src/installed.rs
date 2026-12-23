@@ -1,10 +1,13 @@
 //! Zoznam nainštalovaných programov v registri. Iba číta.
 
+use windows_sys::Win32::Foundation::ERROR_NO_MORE_ITEMS;
+use windows_sys::Win32::System::ApplicationInstallationAndServicing::MsiEnumRelatedProductsW;
 use windows_sys::Win32::System::Registry::{KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE};
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::programs::{Entry, Found, Identity};
 use zora_core::system::SystemError;
 
+use crate::error::{check, wide};
 use crate::registry::{Key, decode};
 
 const COMPUTER: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -21,7 +24,30 @@ fn list(wow64: bool) -> &'static str {
 
 /// Nájde program medzi nainštalovanými pre celý počítač a s `account` aj pre konto, pod ktorým
 /// program beží. Skrytá časť konto nečíta: môže byť iné a zapisuje doň hocikto.
+///
+/// Prednosť má kľúč zo zoznamu programov, potom iná verzia toho istého balíka MSI a nakoniec názov.
 pub fn find(identity: &Identity, account: bool) -> Result<Option<Found>, SystemError> {
+    let mut keys: Vec<String> = identity.key.iter().cloned().collect();
+    if let Some(code) = &identity.upgrade_code {
+        keys.extend(related(code)?);
+    }
+    for key in keys {
+        for wow64 in [false, true] {
+            let key = key.clone();
+            if let Some(found) = entry(&Entry { key, wow64 })? {
+                return Ok(Some(found));
+            }
+        }
+        if account
+            && let Some(key) = Key::open(
+                Hive::CurrentUser,
+                &format!(r"{ACCOUNT}\{key}"),
+                KEY_QUERY_VALUE,
+            )?
+        {
+            return Ok(Some(read(&key, None)));
+        }
+    }
     for wow64 in [false, true] {
         let entry = |key| Some(Entry { key, wow64 });
         if let Some(found) = search(Hive::LocalMachine, list(wow64), identity, entry)? {
@@ -32,6 +58,27 @@ pub fn find(identity: &Identity, account: bool) -> Result<Option<Found>, SystemE
         return search(Hive::CurrentUser, ACCOUNT, identity, |_| None);
     }
     Ok(None)
+}
+
+/// Kódy balíkov MSI, ktoré majú spoločný kód `upgrade_code`, teda všetkých verzií toho istého programu.
+/// Windows pri tom číta aj zápisy konta, preto sa každý kód ešte hľadá v zozname nainštalovaných.
+fn related(upgrade_code: &str) -> Result<Vec<String>, SystemError> {
+    let upgrade_code = wide(upgrade_code)?;
+    let mut codes = Vec::new();
+    // Viac verzií naraz nikto nemá, zápisov v konte by však mohlo byť hocikoľko.
+    for index in 0..100 {
+        // Kód má 38 znakov a ukončovaciu nulu.
+        let mut code = [0; 39];
+        // SAFETY: `upgrade_code` je ukončený nulou a `code` je miesto na kód presne v dĺžke, akú
+        // funkcia vyžaduje.
+        match unsafe { MsiEnumRelatedProductsW(upgrade_code.as_ptr(), 0, index, code.as_mut_ptr()) }
+        {
+            ERROR_NO_MORE_ITEMS => break,
+            result => check(result)?,
+        }
+        codes.push(String::from_utf16_lossy(&code[..38]));
+    }
+    Ok(codes)
 }
 
 /// Prečíta jeden kľúč zoznamu pre celý počítač.

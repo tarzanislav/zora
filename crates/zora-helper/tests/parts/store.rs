@@ -18,6 +18,8 @@ pub const SECOND: &str = "program.druhy";
 
 /// Kód, pod ktorým sa zapíše balík MSI.
 pub const CODE: &str = "{0A1B2C3D-0000-1111-2222-333344445555}";
+/// Kód, ktorý majú všetky verzie toho istého balíka.
+pub const FAMILY: &str = "{0A1B2C3D-0000-1111-2222-333344446666}";
 
 /// Obsahy inštalátorov; dlhšie než jedna časť prenosu.
 pub fn content(id: &str) -> Vec<u8> {
@@ -53,13 +55,18 @@ pub const NUMBER: u32 = 5;
 fn make_list() -> Programs {
     let program = |id: &str, name: &str, kind: &str, parameters: &str, uninstall: &str| {
         let content = content(id);
+        let installed = match kind {
+            "msi" => format!(r#""key": "{CODE}", "upgrade_code": "{FAMILY}""#),
+            _ => r#""key": null"#.to_owned(),
+        };
         format!(
             r#"{{ "id": "{id}", "name": "{name}", "publisher": "Vydavateľ {name}",
             "license": "MIT", "website": "https://www.example.com/", "description": "Na skúšku.",
-            "side_effect": "Žiadny.", "version": "26.1", "verified": "2026-12-23",
-            "url": "https://www.example.com/{name}", "size": {}, "sha256": "{}",
+            "side_effect": "Žiadny.", "section": "Nástroje", "version": "26.1",
+            "verified": "2026-12-23", "url": "https://www.example.com/{name}", "size": {},
+            "disk": 3, "sha256": "{}",
             "kind": "{kind}", "parameters": "{parameters}", "uninstall": {uninstall},
-            "folder": "{name}", "installed": {{ "key": null, "name": "{name}" }},
+            "folder": "{name}", "installed": {{ {installed}, "name": "{name}" }},
             "updates_itself": false, "minutes": 5, "signer": null }}"#,
             content.len(),
             digest(&content)
@@ -99,6 +106,10 @@ pub struct State {
     /// Chránené priečinky, ktoré práve sú.
     pub vaults: usize,
     pub broken_disk: bool,
+    /// Balíky so spoločným kódom [`FAMILY`], ako ich pozná Windows Installer: ich vlastné kódy.
+    pub related: Vec<String>,
+    /// Premenné počítača prepísané kontom. Prvý údaj je, po koľkých otázkach sa objavia.
+    pub overridden: (usize, Vec<String>),
 }
 
 /// Kópie zdieľajú ten istý počítač.
@@ -121,6 +132,8 @@ impl Default for Store {
             version: Some("26.1.0".to_owned()),
             vaults: 0,
             broken_disk: false,
+            related: Vec::new(),
+            overridden: (0, Vec::new()),
         })))
     }
 }
@@ -163,8 +176,16 @@ impl Store {
 impl Inventory for Store {
     fn find(&self, identity: &Identity) -> Result<Option<Found>, String> {
         let state = self.state();
+        let key = |found: &Found| found.entry.as_ref().map(|entry| entry.key.clone());
+        let related = (state.related.iter()).filter(|_| identity.upgrade_code.is_some());
+        let codes: Vec<&String> = identity.key.iter().chain(related).collect();
         let mut all = state.installed.iter();
-        let found = all.find(|(name, _)| identity.matches("", Some(name)));
+        let found = (codes.iter())
+            .find_map(|code| {
+                let mut all = state.installed.iter();
+                all.find(|(_, found)| key(found).as_ref() == Some(*code))
+            })
+            .or_else(|| all.find(|(name, _)| identity.matches("", Some(name))));
         Ok(found.map(|(_, found)| found.clone()))
     }
 
@@ -185,6 +206,15 @@ impl Inventory for Store {
             r"C:\Program Files".to_owned(),
             r"C:\Program Files (x86)".to_owned(),
         ])
+    }
+
+    fn overridden(&self) -> Result<Vec<String>, String> {
+        let mut state = self.state();
+        if state.overridden.0 > 0 {
+            state.overridden.0 -= 1;
+            return Ok(Vec::new());
+        }
+        Ok(state.overridden.1.clone())
     }
 
     fn is_used(&self, folder: &str) -> Result<bool, String> {

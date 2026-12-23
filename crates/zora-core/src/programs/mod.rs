@@ -53,6 +53,8 @@ pub struct Program {
     pub id: String,
     /// Názov.
     pub name: String,
+    /// Časť zoznamu, napríklad „Video a zvuk“. Programy jednej časti idú za sebou.
+    pub section: String,
     /// Kto program vydáva.
     pub publisher: String,
     /// Licencia a pre koho je zadarmo.
@@ -71,6 +73,8 @@ pub struct Program {
     pub url: String,
     /// Presná dĺžka súboru v bajtoch.
     pub size: u64,
+    /// Koľko megabajtov zaberie nainštalovaný program.
+    pub disk: u32,
     /// Odtlačok súboru, 64 šestnástkových číslic.
     pub sha256: String,
     /// Druh inštalátora.
@@ -130,6 +134,12 @@ impl Program {
     pub fn megabytes(&self) -> String {
         let tenths = self.size.div_ceil(100_000);
         format!("{},{} MB", tenths / 10, tenths % 10)
+    }
+
+    /// Či taký záznam vznikne inštaláciou práve tejto verzie. Balík MSI má vlastný kód, pod ktorým sa
+    /// zapíše; podobný balík, ktorý už v počítači bol, sa tak neoznačí za program od ZORY.
+    pub fn installs(&self, entry: &Entry) -> bool {
+        self.kind != Kind::Msi || self.installed.is_key(&entry.key)
     }
 
     /// Server, z ktorého sa súbor sťahuje, a cesta na ňom.

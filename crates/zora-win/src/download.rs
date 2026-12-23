@@ -19,6 +19,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
     WinHttpSetTimeouts,
 };
+use windows_sys::Win32::System::Power::{ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows_sys::core::{BOOL, w};
 
 use crate::error::{last_code, wide};
@@ -140,6 +141,8 @@ pub fn download(
     let mut buffer = vec![0_u8; 64 * 1024];
     let mut received = 0;
     loop {
+        // SAFETY: volanie nemá podmienky. Počítač, pri ktorom nikto nesedí, by inak uprostred zaspal.
+        unsafe { SetThreadExecutionState(ES_SYSTEM_REQUIRED) };
         let mut count = 0;
         // SAFETY: odpoveď je prijatá, `buffer` je miesto s presne uvedenou dĺžkou a `count` miesto na
         // výsledok.
