@@ -67,6 +67,8 @@ pub struct SettingView {
     pub field: Option<FieldView>,
     /// Príklad cesty, ak voľba pripája sieťový adresár.
     pub drive: Option<String>,
+    /// Údaje navyše, ak je to program.
+    pub program: Option<programs::ProgramView>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -243,6 +245,7 @@ fn setting_view(setting: &Setting) -> SettingView {
             unique: field.name == Named::Computer,
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
+        program: None,
     }
 }
 

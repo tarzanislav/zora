@@ -51,6 +51,12 @@ function disable(control, off) {
 const plural = new Intl.PluralRules("sk");
 const count = (n, one, few, many) => `${n} ${{ one, few }[plural.select(n)] ?? many}`;
 
+const rounded = new Intl.NumberFormat("sk", { maximumFractionDigits: 0 });
+const megabytes = (bytes) => `${rounded.format(Math.max(1, bytes / 1e6))} MB`;
+/** Koľko sa z týchto volieb stiahne: programy, ktoré v počítači ešte nie sú. */
+const downloadOf = (list) =>
+  list.reduce((sum, { view, finding }) => sum + (finding?.kind === "change" ? view.program?.size ?? 0 : 0), 0);
+
 const applies = (setting) => setting.finding?.kind !== "not-applicable";
 /** Voľba, do ktorej sa píše: jedno pole alebo údaje o sieťovom disku. */
 const hasFields = ({ field, drive }) => !!(field ?? drive);
@@ -100,12 +106,21 @@ function addGroup({ name, settings: views, programs }) {
   const added = { button, amounts, whole, section, programs, order: groups.length, settings: [] };
   paint(section, added, 0);
   added.settings = views.map((view, order) => addSetting(view, added, order / views.length));
-  list.append(...added.settings.map(({ row }) => row));
+  let part;
+  for (const { view, row } of added.settings) {
+    // Programy sú rozdelené podľa toho, na čo sú.
+    if (view.program && view.program.section !== part) {
+      part = view.program.section;
+      list.append(element("li", "part", part));
+    }
+    list.append(row);
+  }
   if (programs) {
     const remove = element("button", "remove quiet", "Odinštalovať programy, ktoré pridala ZORA");
     remove.type = "button";
     remove.addEventListener("click", askUninstall);
-    section.append(remove);
+    added.download = element("p", "download");
+    section.append(element("div", "under", remove, added.download));
   }
   button.addEventListener("click", () => {
     pick(added.settings[0]);
@@ -139,7 +154,9 @@ function addSetting(view, group, place) {
   const state = element("span", "state");
   state.id = `state-${view.id}`;
   box.setAttribute("aria-describedby", state.id);
-  const row = element("li", "", box, element("span", "name", view.name), state);
+  const name = element("span", "name", view.name);
+  if (view.program) name.append(element("small", "", megabytes(view.program.size)));
+  const row = element("li", "", box, name, state);
   const part = element("i");
   for (const painted of [row, part]) paint(painted, group, place);
   byId("parts").append(part);
@@ -519,8 +536,10 @@ async function preview(ids, confirm) {
     const what = count(unclear, "voľby", "volieb", "volieb");
     lines.push(`Stav ${what} sa dá zistiť iba s právami správcu.`);
   }
-  if (changed.some(({ group }) => group.programs)) {
-    lines.push("Programy sa najprv stiahnu a overia. Po povolení sa na ne ešte raz opýta malé okienko ZORY.");
+  const download = downloadOf(changed);
+  if (download) {
+    const size = megabytes(download);
+    lines.push(`Programy sa najprv stiahnu a overia, spolu ${size}. Po povolení sa na ne ešte raz opýta malé okienko ZORY.`);
   }
   if (inComputer + unclear) lines.push("Windows sa pri tom opýta na povolenie.");
   if (!(total + unclear)) lines.push("Netreba zmeniť nič, všetko potrebné už je nastavené.");
@@ -665,10 +684,13 @@ function progress(message) {
     step.textContent = "Skontroluj programy v okienku ZORY a potvrď ich.";
   } else if (message.type === "downloading") {
     step.textContent = `${viewOf(message.id).name} – sťahuje sa, ${message.percent} %`;
-    show(message.id, `Sťahuje sa ${message.percent} %`);
+    show(message.id, message.percent < 100 ? `Sťahuje sa ${message.percent} %` : "Stiahnuté");
+    if (!message.percent) find(message.id)?.scrollIntoView({ block: "nearest" });
   } else if (message.type === "started") {
     const view = viewOf(message.id);
-    const wait = view.drive ? " – čaká sa na server, môže to trvať aj minútu" : "";
+    const wait = view.drive
+      ? " – čaká sa na server, môže to trvať aj minútu"
+      : view.program ? " – môže to trvať aj niekoľko minút" : "";
     step.textContent = view.name + wait;
     show(message.id, "Pracuje sa…");
     find(message.id)?.scrollIntoView({ block: "nearest" });
@@ -736,7 +758,7 @@ function refresh() {
     if (setting.field && finding) refreshField(setting);
     if (setting.drive && finding) refreshDrive(setting);
   }
-  for (const { amounts, whole, settings: members } of groups) {
+  for (const { amounts, whole, download, settings: members } of groups) {
     for (const amount of amounts) {
       const spoken = element("span", "spoken", "vybrané ");
       amount.replaceChildren(spoken, `${members.filter(isChosen).length} z ${members.length}`);
@@ -744,6 +766,10 @@ function refresh() {
     const free = members.filter(canChoose);
     whole.textContent = free.every(isSettled) ? "Zrušiť celú skupinu" : "Označiť celú skupinu";
     whole.hidden = !free.length;
+    if (download) {
+      const size = downloadOf(members.filter(isChosen));
+      download.textContent = size ? `Stiahne sa spolu ${megabytes(size)}` : "";
+    }
   }
 
   disable(byId("undo"), busy);

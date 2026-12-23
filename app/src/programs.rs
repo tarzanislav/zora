@@ -1,5 +1,6 @@
 //! Programy v okne: ako ich ukáže, ako dopadli a čo by sa odinštalovalo. Počítač sa tu iba číta.
 
+use serde::Serialize;
 use zora_core::programs::{Age, Presence, Program};
 use zora_helper::programs::{Place, only_files, resolve};
 use zora_helper::protocol::{ProgramReport, ProgramResult};
@@ -13,6 +14,13 @@ const ASKS: &str = "Windows sa pri tom opýta na povolenie. Zoznam programov pot
                     okienko ZORY, ten potvrď tiež.";
 
 const GONE: &str = "medzitým ho odinštaloval niekto iný";
+
+/// Podľa čoho okno programy rozdelí a z čoho spočíta, koľko sa stiahne.
+#[derive(Debug, Clone, Serialize)]
+pub struct ProgramView {
+    section: String,
+    size: u64,
+}
 
 /// Skupina programov v zozname volieb; bez programov nie je.
 pub fn group(programs: &[Program]) -> Option<GroupView> {
@@ -36,6 +44,7 @@ fn view(program: &Program) -> SettingView {
             ("Licencia", program.license.clone()),
             ("Vydavateľ", program.publisher.clone()),
             ("Stiahne sa", program.megabytes()),
+            ("Na disku", format!("asi {} MB", program.disk)),
         ],
         technical: vec![
             program.website.clone(),
@@ -48,6 +57,10 @@ fn view(program: &Program) -> SettingView {
         takes_effect: None,
         field: None,
         drive: None,
+        program: Some(ProgramView {
+            section: program.section.clone(),
+            size: program.size,
+        }),
     }
 }
 

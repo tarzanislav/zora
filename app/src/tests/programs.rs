@@ -61,6 +61,10 @@ fn programs_have_their_own_group_and_nothing_is_chosen() {
     ] {
         assert!(facts.contains(&(fact.0, fact.1.to_owned())), "{facts:?}");
     }
+    // Z toho okno spraví nadpisy častí a súčet.
+    let sent = serde_json::to_value(&group.settings[1]).unwrap();
+    let program = serde_json::json!({ "section": "Nástroje", "size": content(SECOND).len() });
+    assert_eq!(sent["program"], program);
     let without = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
     assert!(without.groups.iter().all(|group| !group.programs));
 }
