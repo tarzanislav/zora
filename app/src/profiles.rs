@@ -122,7 +122,7 @@ pub fn read(
         return Ok(None);
     };
     match open(&folder.join(format!("{name}{EXTENSION}"))) {
-        Ok(file) => Profile::read(file, catalog).map(Some),
+        Ok(file) => Profile::read(file, catalog, host.shop.programs).map(Some),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("Súbor sa nedá otvoriť: {error}")),
     }
@@ -189,7 +189,7 @@ pub fn save(host: &Host<'_>, draft: Draft, catalog: &[Setting]) -> Result<Saved,
         drive: None,
     };
     let profile = profile.with_drive(draft.drive)?;
-    let text = profile.to_json(catalog)?;
+    let text = profile.to_json(catalog, host.shop.programs)?;
     match write(host, draft.shelf, &draft.name, &text, draft.replace) {
         Ok(true) => Ok(Saved::Done { notes }),
         Ok(false) => Ok(Saved::Exists),

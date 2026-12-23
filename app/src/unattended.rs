@@ -8,11 +8,13 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::choose;
 use zora_core::profile::{Loaded, check_name};
+use zora_core::programs::PREFIX;
 use zora_helper::Session;
 
 use crate::log::Hidden;
@@ -96,7 +98,14 @@ pub fn perform(
         let skipped = session.account.as_ref().err().map(String::as_str);
         show(&chosen, &host, skipped)
     } else {
-        match set(session, &chosen, &host, &|_| {}) {
+        match set(
+            session,
+            &chosen,
+            &[],
+            &host,
+            &AtomicBool::new(false),
+            &|_| {},
+        ) {
             Ok(summary) => summary,
             Err(reason) => return refused(&host, NOT_STARTED, &reason),
         }
@@ -196,6 +205,15 @@ fn leave_out(name: &str, loaded: &mut Loaded, catalog: &[Setting]) -> Vec<String
     if choices.len() + loaded.unknown.len() < before {
         problems.push(
             "Sieťový disk sa bez otázok nepripája, heslo k nemu v profile nikdy nie je. Pripoj ho \
+             v okne."
+                .to_owned(),
+        );
+    }
+    let before = choices.len();
+    choices.retain(|choice| !choice.id.starts_with(PREFIX));
+    if choices.len() < before {
+        problems.push(
+            "Programy sa bez otázok neinštalujú, ich zoznam musí niekto potvrdiť. Nainštaluj ich \
              v okne."
                 .to_owned(),
         );

@@ -392,7 +392,7 @@ fn program_that_is_gone_or_stays_is_told() {
     let store = Store::default();
     exchange(&store, &install(&[FIRST, SECOND]), &right);
     let one = |id: &str| exchange(&store, &Request::Uninstall(vec![id.to_owned()]), &right).0;
-    store.state().ended = Ended::Code(3010);
+    store.state().version = None;
     let replies = one(FIRST);
     assert!(failed(reports(&replies)[0].1, "ostal"), "{replies:?}");
     assert!(store.state().added.contains_key(FIRST));

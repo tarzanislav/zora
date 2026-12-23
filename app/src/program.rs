@@ -3,31 +3,36 @@
 use zora_core::catalog::{Catalog, Setting};
 use zora_core::computer::Computer;
 use zora_core::drive::{Form, fill};
+use zora_core::programs::Programs;
 use zora_core::secret::Secret;
 use zora_helper::Session;
 use zora_helper::access::FolderAccess;
 
 use crate::run::Host;
 
-/// Tento program, ako ho spustil človek.
+/// Tento program, ako ho spustil človek, a jeho zoznam programov na inštaláciu.
 #[derive(Debug)]
-pub struct Program(#[cfg(windows)] pub zora_helper::windows::Window);
+pub struct Program {
+    #[cfg(windows)]
+    pub window: zora_helper::windows::Window,
+    pub list: Programs,
+}
 
 #[cfg(windows)]
 impl Program {
     /// Kto môže meniť súbory v priečinku programu.
     pub fn folder_access(&self) -> FolderAccess {
-        self.0.folder_access()
+        self.window.folder_access()
     }
 
     /// Prečo ZORA voľby konta nezmení.
     pub fn account_problem(&self) -> Option<&'static str> {
-        self.0.account_problem()
+        self.window.account_problem()
     }
 
     /// Či program beží s právami správcu.
     pub fn is_elevated(&self) -> bool {
-        self.0.is_elevated()
+        self.window.is_elevated()
     }
 
     /// Pripraví beh a odovzdá ho `work`. `owner` je značka okna pre otázku UAC.
@@ -38,7 +43,7 @@ impl Program {
         work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
     ) -> Result<T, String> {
         let data = zora_helper::windows::data_folder()?;
-        let session = self.0.session(&catalog.settings, owner);
+        let session = self.window.session(&catalog.settings, owner);
         Ok(work(session, &self.host(catalog, Some(data))))
     }
 
@@ -55,7 +60,7 @@ impl Program {
             std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
             Some(data)
         };
-        let session = self.0.unattended(&catalog.settings);
+        let session = self.window.unattended(&catalog.settings);
         let host = Host {
             unattended: true,
             ..self.host(catalog, data)
@@ -66,19 +71,25 @@ impl Program {
     /// Zapíše krátky výsledok behu s právami správcu.
     pub fn save_last_run(&self, result: &str) {
         // Keď sa zapísať nedá, ostáva návratový kód.
-        let _ = self.0.save_last_run(result);
+        let _ = self.window.save_last_run(result);
     }
 
-    fn host<'a>(&self, catalog: &'a Catalog, data: Option<std::path::PathBuf>) -> Host<'a> {
+    fn host<'a>(&'a self, catalog: &'a Catalog, data: Option<std::path::PathBuf>) -> Host<'a> {
         let computer = zora_win::names::computer_name().unwrap_or_else(|_| "PC".to_owned());
         Host {
             words: zora_core::describe::Words {
                 catalog: &catalog.settings,
                 system: &zora_win::ThisComputer,
             },
+            shop: zora_helper::supply::Shop {
+                programs: &self.list.programs,
+                inventory: &zora_helper::windows::Installed::WINDOW,
+                source: &zora_helper::windows::Internet,
+                today: zora_core::programs::Day::today(),
+            },
             hidden: crate::log::Hidden::new(personal(&computer)),
             data,
-            beside: self.0.program_folder().map(ToOwned::to_owned),
+            beside: self.window.program_folder().map(ToOwned::to_owned),
             computer,
             now: local_time(None).unwrap_or_default(),
             about: self::computer,

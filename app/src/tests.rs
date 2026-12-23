@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::ipc::Channel;
@@ -9,6 +10,7 @@ use zora_core::catalog::{ExplorerOption, Hive, RegistryData, ServiceStart, Setti
 use zora_core::choice::{Choice, choose};
 use zora_core::describe::Words;
 use zora_core::drive::{Drive, Form, Password, fill};
+use zora_core::programs::Program;
 use zora_core::record::{Change, Entry, Record};
 use zora_core::secret::Secret;
 use zora_core::state::{Place, ServiceState, State};
@@ -21,16 +23,24 @@ use crate::log::Hidden;
 use crate::run::{Host, Progress, Summary, UndoPlan, set, undo, undo_plan};
 use crate::view::{Kind, inspect, set_finding};
 
+#[path = "../../crates/zora-helper/tests/parts/store.rs"]
+#[allow(dead_code)]
+pub mod store;
 #[path = "../../crates/zora-helper/tests/parts/support.rs"]
 #[allow(dead_code)]
 mod support;
 
 mod profiles;
+mod programs;
 
+use store::{Server, Store, list};
 pub use support::TestFolder;
 use support::{
-    Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, catalog, named, start_helper,
+    Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, catalog, named, start_with,
 };
+
+/// Sťahovanie, ktoré nikto nezrušil.
+static STOP: AtomicBool = AtomicBool::new(false);
 
 const CONFIG: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/main.json");
@@ -75,6 +85,9 @@ fn window_has_only_known_commands() {
         "apply",
         "last",
         "undo",
+        "stop",
+        "added",
+        "uninstall",
         "show_log",
         "profiles",
         "load_profile",
@@ -99,11 +112,14 @@ fn window_has_only_known_commands() {
     assert_eq!(allowed, expected);
     assert!(!CAPABILITY.contains("core:") && !CAPABILITY.contains("default"));
     assert_eq!(MAIN.matches("#[tauri::command").count(), commands.len());
-    // Reštart, vrátenie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh a či beh
+    // Reštart, vrátenie, odinštalovanie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh a či beh
     // uzavrieť. Pri profile stačí názov a jedno z dvoch miest, pri ukladaní overovaný `Draft`.
     for (command, inputs) in [
         ("last", 0),
         ("undo", 2),
+        ("stop", 0),
+        ("added", 0),
+        ("uninstall", 1),
         ("show_log", 0),
         ("overview", 0),
         ("profiles", 0),
@@ -188,6 +204,10 @@ struct Bench {
     shared: TestFolder,
     beside: TestFolder,
     progress: RefCell<Vec<Progress>>,
+    /// Zoznam programov, čo je z nich nainštalované a server, z ktorého sa sťahujú.
+    programs: Vec<Program>,
+    store: Store,
+    server: Server,
 }
 
 impl Bench {
@@ -199,6 +219,9 @@ impl Bench {
             shared: TestFolder::new(&format!("{name}-pocitac")),
             beside: TestFolder::new(&format!("{name}-program")),
             progress: RefCell::default(),
+            programs: list(),
+            store: Store::default(),
+            server: Server::default(),
         }
     }
 
@@ -208,7 +231,10 @@ impl Bench {
             system: Box::new(self.computer.clone()),
             account: Ok(self.data.records()),
             computer: Box::new(self.shared.records()),
-            helper: Box::new(|| Ok(Box::new(start_helper(&self.computer, &self.shared.0).0))),
+            helper: Box::new(|| {
+                let (window, _) = start_with(&self.computer, &self.shared.0, &self.store);
+                Ok(Box::new(window))
+            }),
         }
     }
 
@@ -229,6 +255,7 @@ impl Bench {
     fn host(&self) -> Host<'_> {
         Host {
             words: self.words(),
+            shop: self.store.shop(&self.programs, &self.server),
             data: Some(self.data.0.clone()),
             beside: Some(self.beside.0.clone()),
             computer: "Eva-PC".to_owned(),
@@ -260,9 +287,8 @@ impl Bench {
         let settings = choices.iter().map(|(id, text)| find(id).filled(*text));
         let settings: Vec<Setting> = settings.collect::<Result<_, _>>().unwrap();
         let settings: Vec<&Setting> = settings.iter().collect();
-        set(session, &settings, &self.host(), &|message| {
-            self.progress.borrow_mut().push(message);
-        })
+        let send = |message| self.progress.borrow_mut().push(message);
+        set(session, &settings, &[], &self.host(), &STOP, &send)
     }
 
     fn undo(&self, session: Session<'_>) -> Summary {
@@ -881,7 +907,9 @@ fn two_windows_never_work_at_once() {
         let refused = set(
             bench.session(),
             &[&first.settings[0]],
+            &[],
             &bench.host(),
+            &STOP,
             &|_| {},
         );
         assert!(refused.unwrap_err().contains("iné okno ZORY"));
@@ -1020,7 +1048,7 @@ impl Bench {
         });
         let settings: Vec<&Setting> = settings.iter().collect();
         let send = |message| self.progress.borrow_mut().push(message);
-        set(session, &settings, &self.host(), &send).unwrap()
+        set(session, &settings, &[], &self.host(), &STOP, &send).unwrap()
     }
 
     /// Všetko, čo po behu ostalo alebo odišlo do okna: správy, súhrn, náhľad vrátenia, záznamy.
@@ -1028,7 +1056,9 @@ impl Bench {
         let choices: Vec<Choice> = vec![support::choice(DRIVE, None)];
         let catalog = zora_core::catalog::embedded().unwrap();
         let typed = form(Password::Typed);
-        let found = inspect(&catalog, &self.computer, &choices, Some(&typed)).unwrap();
+        let shop = self.host().shop;
+        let choices = choices.to_vec();
+        let found = inspect(&catalog, &self.computer, &shop, choices, Some(&typed)).unwrap();
         let (progress, plan) = (self.progress.borrow(), self.plan());
         let mut traces = format!("{progress:?} {summary:?} {plan:?} {found:?} {typed:?}");
         for json in [

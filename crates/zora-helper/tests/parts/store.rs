@@ -257,7 +257,8 @@ impl Vault for Folder {
         let (_, line) = launch.command("SUBOR", r"C:\Program Files", "SYSTEM");
         state.launched.push(line);
         let ended = state.ended;
-        let Some(version) = state.version.clone().filter(|_| ended == Ended::Code(0)) else {
+        let good = matches!(ended, Ended::Code(0 | 3010));
+        let Some(version) = state.version.clone().filter(|_| good) else {
             return Ok(ended);
         };
         match launch {

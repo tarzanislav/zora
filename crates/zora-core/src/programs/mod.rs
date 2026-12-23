@@ -14,6 +14,7 @@ pub use installed::{Added, Entry, Found, Identity, Presence, uninstaller};
 use serde::Deserialize;
 
 use crate::catalog::Problem;
+use crate::choice::Choice;
 use crate::state::required;
 
 /// Podporovaná verzia formátu.
@@ -161,6 +162,22 @@ pub fn load(file: &str, text: &str) -> Result<Programs, Vec<Problem>> {
     } else {
         Err(problems)
     }
+}
+
+/// Oddelí programy od volieb. Neznámy alebo opakovaný program a program s textom je chyba.
+pub fn separate(
+    programs: &[Program],
+    choices: Vec<Choice>,
+) -> Result<(Vec<&Program>, Vec<Choice>), String> {
+    let (wanted, others): (Vec<Choice>, Vec<Choice>) =
+        (choices.into_iter()).partition(|choice| choice.id.starts_with(PREFIX));
+    let mut found: Vec<&Program> = Vec::new();
+    for Choice { id, text } in wanted {
+        let program = programs.iter().find(|program| program.id == id);
+        let program = program.filter(|_| text.is_none() && found.iter().all(|p| p.id != id));
+        found.push(program.ok_or_else(|| format!("Program {id} ZORA nepozná alebo je dvakrát"))?);
+    }
+    Ok((found, others))
 }
 
 /// Prečíta zoznam zabudovaný v programe.

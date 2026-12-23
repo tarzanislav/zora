@@ -11,7 +11,7 @@ fn catalog() -> Vec<Setting> {
 }
 
 fn read(text: &str) -> Result<Loaded, String> {
-    Profile::read(text.as_bytes(), &catalog())
+    Profile::read(text.as_bytes(), &catalog(), &[])
 }
 
 /// Profil s jedinou voľbou alebo iným obsahom zoznamu.
@@ -45,7 +45,7 @@ fn address(letter: &str, path: &str, user: &str) -> Address {
 fn profile_survives_the_way_there_and_back() {
     let catalog = catalog();
     for profile in [everything(), Profile::default()] {
-        let text = profile.to_json(&catalog).unwrap();
+        let text = profile.to_json(&catalog, &[]).unwrap();
         let loaded = read(&text).unwrap();
         assert_eq!((loaded.profile, loaded.unknown.len()), (profile, 0));
         // Poznámkový blok pridá značku kódovania a konce riadkov Windows
@@ -75,14 +75,14 @@ fn file_is_readable_by_a_human() {
   ]
 }
 "#;
-    assert_eq!(small.to_json(&catalog()).unwrap(), expected);
+    assert_eq!(small.to_json(&catalog(), &[]).unwrap(), expected);
 }
 
 #[test]
 fn example_in_the_repository_is_exactly_what_zora_writes() {
     let loaded = read(EXAMPLE).unwrap();
     assert!(loaded.unknown.is_empty());
-    assert_eq!(loaded.profile.to_json(&catalog()).unwrap(), EXAMPLE);
+    assert_eq!(loaded.profile.to_json(&catalog(), &[]).unwrap(), EXAMPLE);
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn network_drive_keeps_its_address_but_never_a_password() {
     assert!(named.unwrap_err().contains("písmeno"));
     let named = with(drive).unwrap().profile;
     let named = named.with_drive(Some(address("S", r" \\server\adresar ", "Žofia")));
-    let text = named.unwrap().to_json(&catalog()).unwrap();
+    let text = named.unwrap().to_json(&catalog(), &[]).unwrap();
     assert!(text.contains(expected), "{text}");
 
     for (fields, reason) in [
@@ -152,7 +152,7 @@ fn network_drive_keeps_its_address_but_never_a_password() {
     assert!(with(foreign).unwrap_err().contains("nepatrí"));
     // disk bez vybranej voľby sa nezapíše
     let alone = Profile::default().with_drive(Some(address("S", r"\\server\adresar", "")));
-    assert!(alone.unwrap().to_json(&catalog()).is_err());
+    assert!(alone.unwrap().to_json(&catalog(), &[]).is_err());
 }
 
 #[test]
@@ -181,7 +181,10 @@ fn password_is_never_accepted_nor_written() {
     let escaped = with(r#"{"id":"a.b","\u0068eslo":"x"}"#).unwrap_err();
     assert!(escaped.contains("pole na heslo"));
 
-    let text = everything().to_json(&catalog()).unwrap().to_lowercase();
+    let text = everything()
+        .to_json(&catalog(), &[])
+        .unwrap()
+        .to_lowercase();
     assert!(!text.contains("hesl") && !text.contains("passw"));
 }
 
@@ -211,7 +214,7 @@ fn wrong_file_is_refused_with_a_reason() {
         assert!(problem.contains(reason), "{text}: {problem}");
     }
     let utf16: Vec<u8> = EXAMPLE.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let problem = Profile::read(&*utf16, &catalog()).unwrap_err();
+    let problem = Profile::read(&*utf16, &catalog(), &[]).unwrap_err();
     assert!(problem.contains("JSON") || problem.contains("UTF-8"));
 }
 
@@ -285,7 +288,7 @@ fn content_of_a_wrong_file_is_never_repeated() {
 fn huge_and_deep_files_are_refused() {
     let zeros = std::io::repeat(b' ');
     assert!(
-        Profile::read(zeros, &catalog())
+        Profile::read(zeros, &catalog(), &[])
             .unwrap_err()
             .contains("priveľký")
     );
@@ -310,7 +313,7 @@ fn only_a_choice_from_the_catalog_can_be_written() {
             }],
             ..Profile::default()
         };
-        assert!(profile.to_json(&catalog()).is_err(), "{id}");
+        assert!(profile.to_json(&catalog(), &[]).is_err(), "{id}");
     }
 }
 
@@ -326,7 +329,7 @@ fn damaged_files_never_break_anything() {
         (seed % end as u64) as usize
     };
     let catalog = catalog();
-    let whole = everything().to_json(&catalog).unwrap().into_bytes();
+    let whole = everything().to_json(&catalog, &[]).unwrap().into_bytes();
     let mut passed = 0;
     for round in 0..20_000 {
         let bytes = if round % 4 == 0 {
@@ -349,8 +352,8 @@ fn damaged_files_never_break_anything() {
             }
             bytes
         };
-        if let Ok(loaded) = Profile::read(&*bytes, &catalog) {
-            assert!(loaded.profile.to_json(&catalog).is_ok());
+        if let Ok(loaded) = Profile::read(&*bytes, &catalog, &[]) {
+            assert!(loaded.profile.to_json(&catalog, &[]).is_ok());
             passed += 1;
         }
     }
@@ -404,4 +407,32 @@ fn profile_name_is_never_a_path() {
     ] {
         assert!(check_name(bad).is_err(), "{bad:?}");
     }
+}
+
+#[test]
+fn program_is_saved_by_its_id_alone() {
+    let list = include_str!("programs.rs").split("r#\"").nth(1).unwrap();
+    let list = list.split("\"#").next().unwrap();
+    let list = format!(r#"{{ "format": 1, "number": 1, "programs": [{list}] }}"#);
+    let programs = zora_core::programs::load("vzor.json", &list)
+        .unwrap()
+        .programs;
+    let profile = |entry: &str| {
+        let text = format!(r#"{{ "format": 1, "volby": [{{ "id": "program.vzor"{entry} }}] }}"#);
+        Profile::read(text.as_bytes(), &catalog(), &programs)
+    };
+    let loaded = profile("").unwrap();
+    assert!(loaded.unknown.is_empty() && loaded.profile.choices.len() == 1);
+    let text = loaded.profile.to_json(&catalog(), &programs).unwrap();
+    assert!(text.contains("program.vzor") && !text.contains("example.com"));
+    for wrong in [
+        r#", "text": "/D=C:\\inde""#,
+        r#", "cesta": "x""#,
+        r#", "adresa": "x""#,
+    ] {
+        assert!(profile(wrong).unwrap_err().contains("nepatrí"), "{wrong}");
+    }
+    // Program, ktorý táto verzia nepozná, sa vynechá a povie sa to.
+    let other = Profile::read(text.as_bytes(), &catalog(), &[]).unwrap();
+    assert!(other.left_out().is_some() && other.profile.choices.is_empty());
 }

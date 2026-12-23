@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
 use zora_core::choice::{Choice, choose};
-use zora_core::programs::{PREFIX, Program};
+use zora_core::programs::{Program, separate};
 use zora_core::system::System;
 
 use crate::part::{self, Run};
@@ -49,9 +49,8 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
     send(link, PATIENCE, &Reply::Ready)?;
     match receive(link, PATIENCE, MAX_REQUEST)? {
         Request::Set(choices) => {
-            let (wanted, choices): (Vec<Choice>, Vec<Choice>) =
-                (choices.into_iter()).partition(|choice| choice.id.starts_with(PREFIX));
-            let wanted = known(programs, &wanted)?;
+            let separated = separate(programs, choices);
+            let (wanted, choices) = separated.map_err(|_| ErrorKind::InvalidData)?;
             if wanted.is_empty() || !choices.is_empty() {
                 let settings = permitted(system, catalog, &choices)?;
                 let settings: Vec<&Setting> = settings.iter().collect();
@@ -72,17 +71,6 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
         Request::Uninstall(ids) => uninstall(link, PATIENCE, workshop, programs, &ids)?,
     }
     send(link, PATIENCE, &Reply::Finished)
-}
-
-/// Nájde programy vo vlastnom zozname. Neznámy, opakovaný alebo s textom odmietne celú žiadosť.
-fn known<'a>(programs: &'a [Program], choices: &[Choice]) -> io::Result<Vec<&'a Program>> {
-    let mut found: Vec<&Program> = Vec::new();
-    for Choice { id, text } in choices {
-        let program = programs.iter().find(|program| program.id == *id);
-        let program = program.filter(|_| text.is_none() && found.iter().all(|p| p.id != *id));
-        found.push(program.ok_or(ErrorKind::InvalidData)?);
-    }
-    Ok(found)
 }
 
 /// Nájde voľby vo vlastnom katalógu a texty overí sama, nech okno tvrdí čokoľvek. Stačí jedna

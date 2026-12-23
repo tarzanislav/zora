@@ -12,10 +12,14 @@ use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
 use zora_core::drive::{Field, Form, Letter, free_letters};
 use zora_core::names::{Named, before_restart, clash};
 use zora_core::plan::{PlanItem, Status, current, plan};
+use zora_core::programs::{Program, separate};
 use zora_core::record::Change;
 use zora_core::system::System;
 use zora_helper::access::FolderAccess;
 use zora_helper::protocol::{SetReport, SetResult, UndoReport, UndoResult};
+use zora_helper::supply::Shop;
+
+use crate::programs;
 
 /// Všetko, čo okno potrebuje hneď po otvorení, ešte bez stavu počítača.
 #[derive(Debug, Clone, Serialize)]
@@ -25,41 +29,43 @@ pub struct Overview {
     warnings: Vec<String>,
     /// Prečo ZORA voľby konta nezmení.
     account_problem: Option<&'static str>,
-    groups: Vec<GroupView>,
+    pub groups: Vec<GroupView>,
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct GroupView {
-    name: String,
-    settings: Vec<SettingView>,
+pub struct GroupView {
+    pub name: String,
+    pub settings: Vec<SettingView>,
+    /// Či sú to programy; skupina má potom aj tlačidlo na odinštalovanie.
+    pub programs: bool,
 }
 
 /// Voľba a jej popis.
 #[derive(Debug, Clone, Serialize)]
-struct SettingView {
-    id: String,
-    name: String,
-    recommended: bool,
-    description: String,
-    side_effect: String,
+pub struct SettingView {
+    pub id: String,
+    pub name: String,
+    pub recommended: bool,
+    pub description: String,
+    pub side_effect: String,
     /// Na čo treba upozorniť osobitne.
-    notes: Vec<&'static str>,
+    pub notes: Vec<&'static str>,
     /// Krátke údaje: názov a hodnota.
-    facts: Vec<(&'static str, String)>,
+    pub facts: Vec<(&'static str, String)>,
     /// Presné technické názvy toho, čo voľba mení.
-    technical: Vec<String>,
+    pub technical: Vec<String>,
     /// Či mení počítač; inak mení iba konto.
-    computer: bool,
+    pub computer: bool,
     /// Kedy sa zmena prejaví, ak nie hneď.
-    takes_effect: Option<&'static str>,
+    pub takes_effect: Option<&'static str>,
     /// Pole, do ktorého treba niečo napísať.
-    field: Option<FieldView>,
+    pub field: Option<FieldView>,
     /// Príklad cesty, ak voľba pripája sieťový adresár.
-    drive: Option<String>,
+    pub drive: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct FieldView {
+pub struct FieldView {
     label: String,
     hint: String,
     example: String,
@@ -106,6 +112,29 @@ pub struct Finding {
     pub letters: Vec<Letter>,
     /// Ktoré pole sieťového disku treba opraviť.
     pub wrong: Option<Field>,
+    /// Či inštalátor programu žiada reštart.
+    #[serde(skip)]
+    pub restart: bool,
+}
+
+impl Finding {
+    /// Stav bez podrobností.
+    pub fn new(id: &str, kind: Kind, label: &'static str, reason: Option<String>) -> Self {
+        Self {
+            id: id.to_owned(),
+            kind,
+            label,
+            reason,
+            changes: Vec::new(),
+            values: Vec::new(),
+            left_out: Vec::new(),
+            notes: Vec::new(),
+            today: None,
+            letters: Vec::new(),
+            wrong: None,
+            restart: false,
+        }
+    }
 }
 
 /// Druh stavu. Podľa neho okno vyberie farbu a či sa voľba dá zaškrtnúť.
@@ -124,6 +153,8 @@ pub enum Kind {
     Changed,
     /// Vrátiť sa nemá, lebo to medzitým zmenil niekto iný.
     Kept,
+    /// V počítači je staršia verzia programu a ZORA ju neprepisuje.
+    Older,
     Failed,
     Skipped,
 }
@@ -149,10 +180,11 @@ impl From<Difference> for ChangeView {
     }
 }
 
-/// Pripraví zoznam volieb. `access` hovorí, kto môže meniť súbory v priečinku programu,
+/// Pripraví zoznam volieb a programov. `access` hovorí, kto môže meniť súbory v priečinku programu,
 /// `account_problem`, prečo ZORA voľby konta nezmení.
 pub fn overview(
     catalog: &Catalog,
+    programs: &[Program],
     access: &FolderAccess,
     account_problem: Option<&'static str>,
 ) -> Overview {
@@ -164,6 +196,7 @@ pub fn overview(
             .filter(|setting| setting.group == group.id)
             .map(setting_view)
             .collect(),
+        programs: false,
     });
     Overview {
         version: env!("CARGO_PKG_VERSION"),
@@ -173,7 +206,7 @@ pub fn overview(
             .chain(warning(access))
             .collect(),
         account_problem,
-        groups: groups.collect(),
+        groups: groups.chain(programs::group(programs)).collect(),
     }
 }
 
@@ -230,14 +263,17 @@ fn warning(access: &FolderAccess) -> Option<String> {
 /// Zistí skutočný stav volieb v poradí, v akom si ich okno vypýtalo, a posúdi texty v nich.
 ///
 /// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. `form` sú
-/// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič.
+/// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič. Programy sú až za voľbami.
 pub fn inspect(
     catalog: &Catalog,
     system: &dyn System,
-    choices: &[Choice],
+    shop: &Shop<'_>,
+    choices: Vec<Choice>,
     form: Option<&Form>,
 ) -> Result<Vec<Finding>, String> {
-    let settings = known(catalog, choices).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
+    let wrong = "Okno si vypýtalo neplatný zoznam volieb.";
+    let (programs, choices) = separate(shop.programs, choices).map_err(|_| wrong)?;
+    let settings = known(catalog, &choices).ok_or(wrong)?;
     let words = Words {
         catalog: &catalog.settings,
         system,
@@ -265,25 +301,21 @@ pub fn inspect(
             },
             Err(problem) => problem,
         };
+        let label = if wrong.is_some() {
+            "Oprav údaje"
+        } else {
+            "Oprav názov"
+        };
         Finding {
-            id: setting.id.clone(),
-            kind: Kind::Invalid,
-            label: if wrong.is_some() {
-                "Oprav údaje"
-            } else {
-                "Oprav názov"
-            },
-            reason: Some(problem),
-            changes: Vec::new(),
-            values: Vec::new(),
-            left_out: Vec::new(),
-            notes: Vec::new(),
             today: today(setting, words),
             letters: letters(setting, system),
             wrong,
+            ..Finding::new(&setting.id, Kind::Invalid, label, Some(problem))
         }
     });
-    Ok(findings.collect())
+    let programs = programs.into_iter();
+    let programs = programs.map(|program| programs::preview(program, shop));
+    Ok(findings.chain(programs).collect())
 }
 
 /// Voľné písmená, ak voľba nejaké potrebuje.
@@ -375,17 +407,13 @@ fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
     let note = changing.and_then(|drive| drive.note().map(ToOwned::to_owned));
     let note = note.or_else(|| name_note(setting, kind, words));
     Finding {
-        id: setting.id.clone(),
-        kind,
-        label,
-        reason,
         changes: views(&changes, words),
         values,
         left_out: item.left_out,
         notes: note.into_iter().collect(),
         today: today(setting, words),
         letters: letters(setting, words.system),
-        wrong: None,
+        ..Finding::new(&setting.id, kind, label, reason)
     }
 }
 
@@ -426,17 +454,10 @@ pub fn set_finding(result: &SetResult, words: Words<'_>) -> Finding {
     let setting = catalog.find(|setting| setting.id == result.setting);
     let note = setting.and_then(|setting| name_note(setting, kind, words));
     Finding {
-        id: result.setting.clone(),
-        kind,
-        label,
-        reason,
         changes,
-        values: Vec::new(),
         left_out: result.left_out.clone(),
         notes: note.into_iter().collect(),
-        today: None,
-        letters: Vec::new(),
-        wrong: None,
+        ..Finding::new(&result.setting, kind, label, reason)
     }
 }
 
@@ -516,17 +537,9 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
             }
         } else {
             findings.push(Finding {
-                id: result.setting.clone(),
-                kind,
-                label,
-                reason: None,
                 changes,
-                values: Vec::new(),
-                left_out: Vec::new(),
                 notes,
-                today: None,
-                letters: Vec::new(),
-                wrong: None,
+                ..Finding::new(&result.setting, kind, label, None)
             });
         }
     }
@@ -542,6 +555,7 @@ mod tests {
     use zora_core::system::{Reading, SystemError, Windows};
 
     use super::*;
+    use crate::tests::store::{Server, Store};
 
     const ZONE: &str = "pocitac.casove-pasmo";
     const GROUP: &str = "pocitac.skupina";
@@ -614,13 +628,21 @@ mod tests {
             text: text.map(ToOwned::to_owned),
         });
         let choices: Vec<_> = choices.collect();
-        inspect(&embedded().unwrap(), &Example(edition), &choices, None)
+        let (store, server) = (Store::default(), Server::default());
+        let shop = store.shop(&[], &server);
+        inspect(
+            &embedded().unwrap(),
+            &Example(edition),
+            &shop,
+            choices,
+            None,
+        )
     }
 
     #[test]
     fn every_setting_is_shown_once_in_its_group() {
         let catalog = embedded().unwrap();
-        let view = overview(&catalog, &FolderAccess::ThisAccount, None);
+        let view = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
         let shown = view.groups.iter().map(|group| group.settings.len());
         assert_eq!(shown.sum::<usize>(), catalog.settings.len());
         assert_eq!(view.groups[0].name, "Počítač");
@@ -632,7 +654,7 @@ mod tests {
     fn default_choice_comes_from_the_catalog() {
         let mut catalog = embedded().unwrap();
         catalog.settings[0].recommended = false;
-        let view = overview(&catalog, &FolderAccess::ThisAccount, None);
+        let view = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
         let settings = view.groups.iter().flat_map(|group| &group.settings);
         let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
         let all = catalog.settings.iter().filter(|s| !s.recommended);
@@ -673,9 +695,9 @@ mod tests {
     #[test]
     fn account_that_will_not_be_changed_is_pointed_out() {
         let catalog = embedded().unwrap();
-        let ordinary = overview(&catalog, &FolderAccess::ThisAccount, None);
+        let ordinary = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
         assert!(ordinary.warnings.is_empty() && ordinary.account_problem.is_none());
-        let view = overview(&catalog, &FolderAccess::Others, Some("Iné konto."));
+        let view = overview(&catalog, &[], &FolderAccess::Others, Some("Iné konto."));
         assert_eq!(view.warnings[0], "Voľby konta sa nezmenia: Iné konto.");
         assert_eq!(
             (view.warnings.len(), view.account_problem),
@@ -784,12 +806,14 @@ mod tests {
                 user: user.to_owned(),
                 password,
             };
-            let choices = [Choice {
+            let choices = vec![Choice {
                 id: DRIVE.to_owned(),
                 text: None,
             }];
             let system = Example(Edition::Pro);
-            let found = inspect(&embedded().unwrap(), &system, &choices, Some(&form));
+            let (store, server) = (Store::default(), Server::default());
+            let shop = store.shop(&[], &server);
+            let found = inspect(&embedded().unwrap(), &system, &shop, choices, Some(&form));
             found.unwrap().remove(0)
         };
         let (path, missing) = (r"\\server\adresar", Password::Missing);
