@@ -81,8 +81,8 @@ fn app_is_removed_and_returned() {
     let removed = clock.elapsed();
     assert_eq!(here(family), None);
     assert!(list().iter().all(|(own, _)| own != family), "{family}");
-    // Druhý raz niet čo odobrať a Windows to povie.
-    let again = packages.remove(&full).unwrap_err();
+    // Druhý raz niet čo odobrať a Windows to za chybu nepovažuje.
+    packages.remove(&full).unwrap();
     let after = packages.stays(family);
     let clock = Instant::now();
     packages.register(family).unwrap();
@@ -99,7 +99,6 @@ fn app_is_removed_and_returned() {
         &[
             format!("{full}: odobratie {removed:.1?}, vrátenie {returned:.1?}"),
             format!("ostane v počítači: pred {stays:?}, po {after:?}"),
-            format!("druhé odobratie: {again}"),
             format!("vrátenie neznámej: {nothing}"),
         ],
     );
