@@ -12,9 +12,9 @@ const STORE: &str = "Microsoft.WindowsStore_8wekyb3d8bbwe";
 
 /// Čo o balíkoch tohto konta hovorí Windows: rodinné meno a celé meno.
 fn list() -> Vec<(String, String)> {
-    // Balíky ukáže iba starší PowerShell, novší si ho aj tak púšťa na pozadí.
-    let script = "powershell.exe -NoProfile -Command \"Get-AppxPackage | ForEach-Object { \
-                  $_.PackageFamilyName + '|' + $_.PackageFullName }\"";
+    // Balíky ukáže iba starší PowerShell. Jednoduché úvodzovky: $_ nemá nahradiť ten novší.
+    let script = "powershell.exe -NoProfile -Command 'Get-AppxPackage | ForEach-Object { \
+                  $_.PackageFamilyName, $_.PackageFullName -join [char] 124 }'";
     let text = powershell(&["-Command", script]);
     let pair = |line: &str| {
         let (family, full) = line.trim().split_once('|')?;
@@ -26,12 +26,17 @@ fn list() -> Vec<(String, String)> {
 #[test]
 fn packages_agree_with_windows() {
     let all = list();
+    assert!(!all.is_empty());
     let apps = embedded().unwrap();
     let families = apps.iter().map(|app| app.family.as_str());
     for family in families.chain([STORE, "Taka.Aplikacia_8wekyb3d8bbwe"]) {
         let expected = all.iter().find(|(own, _)| own == family);
         let expected = expected.map(|(_, full)| full.clone());
-        assert_eq!(AccountPackages.find(family).unwrap(), expected, "{family}");
+        let found = AccountPackages.find(family).unwrap();
+        assert!(
+            found == expected,
+            "{family}: {found:?}, Windows {expected:?}"
+        );
         AccountPackages.is_running(family).unwrap();
     }
     assert!(
