@@ -327,7 +327,7 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 | Omylom sa vymenia oba kľúče naraz | `over-vydanie.ps1` overí podpis aj kľúčmi z predošlého `Zora.exe` a `xtask` kľúčmi z predošlej značky. Vydanie, ktoré by staršie ZORY neprijali, neprejde. |
 | Zverejní sa iný súbor než ten, ktorý sa podpísal | Úloha „Overenie vydania“ po zverejnení stiahne súbory z tej istej adresy ako ZORA a overí ich jej kódom. |
 
-**Čo to nezaručí:** podpis nehovorí, že program nemá chybu. Commit a značku v programe napísala zostava na GitHube; kto by ju ovládol, napísal by hocijaké, preto vlastník skúša práve ten súbor, ktorý podpisuje. Uniknutému kľúču verí staršia ZORA, kým ju človek nevymení. Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
+**Čo to nezaručí:** podpis nehovorí, že program nemá chybu. Commit a značku v programe napísala zostava na GitHube; kto by ju ovládol, napísal by hocijaké, preto vlastník skúša práve ten súbor, ktorý podpisuje. Uniknutému kľúču verí staršia ZORA, kým ju človek nevymení; kto ním podpíše zoznam s vysokým číslom verzie, zastaví tým, čo ho videli, aj ďalšie oznámenia. Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
 
 ## Nová verzia
 
