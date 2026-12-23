@@ -10,6 +10,7 @@
 !/catalog/*.json
 !/app/tauri.conf.json
 !/app/capabilities/*.json
+!/crates/zora-core/tests/vzorky/*/*.json
 
 # Záznamy z behov
 *.log

@@ -97,7 +97,7 @@ fn dword(n: u32) -> State {
 }
 
 /// Počítače, na ktorých sa voľba skúša: všetky miesta v rovnakom východisku aj rôzne zmiešané.
-fn computers(setting: &Setting) -> Vec<Vec<(Place, State)>> {
+pub fn computers(setting: &Setting) -> Vec<Vec<(Place, State)>> {
     let choices: Vec<_> = setting
         .operations
         .iter()

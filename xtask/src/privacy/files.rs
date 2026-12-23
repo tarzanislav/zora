@@ -6,6 +6,7 @@ const ALLOWED_JSON: &[&str] = &[
     "catalog/*.json",
     "app/tauri.conf.json",
     "app/capabilities/*.json",
+    "crates/zora-core/tests/vzorky/*/*.json",
 ];
 const ICONS: &str = "app/icons/";
 const UI: &str = "app/ui/";
@@ -48,15 +49,17 @@ pub fn may_be_binary(path: &str) -> bool {
     path.starts_with(ICONS) && (path.ends_with(".png") || path.ends_with(".ico"))
 }
 
-/// Vzor s jednou hviezdičkou, ktorá nezastupuje lomku.
+/// Vzor, v ktorom hviezdička zastupuje časť názvu, nikdy nie lomku. V jednom názve je najviac jedna.
 fn matches(path: &str, pattern: &str) -> bool {
-    match pattern.split_once('*') {
-        None => path == pattern,
-        Some((start, end)) => path
+    let fits = |(name, pattern): (&str, &str)| match pattern.split_once('*') {
+        None => name == pattern,
+        Some((start, end)) => name
             .strip_prefix(start)
             .and_then(|rest| rest.strip_suffix(end))
-            .is_some_and(|middle| !middle.is_empty() && !middle.contains('/')),
-    }
+            .is_some_and(|middle| !middle.is_empty()),
+    };
+    path.split('/').count() == pattern.split('/').count()
+        && path.split('/').zip(pattern.split('/')).all(fits)
 }
 
 #[cfg(test)]
@@ -70,6 +73,9 @@ mod tests {
             "pocitace.JSON",
             "docs/profil.json",
             "catalog/stare/a.json",
+            "crates/zora-core/tests/vzorky/a.json",
+            "crates/zora-core/tests/vzorky/0.0.1/a/b.json",
+            "crates/zora-core/tests/0.0.1/a.json",
             "snimka.png",
             "docs/okno.PNG",
             "app/ui/foto.jpg",
@@ -96,6 +102,7 @@ mod tests {
             "catalog/pocitac.json",
             "app/tauri.conf.json",
             "app/capabilities/main.json",
+            "crates/zora-core/tests/vzorky/0.0.1/konto-1.json",
             "app/icons/icon.png",
             "app/icons/icon.ico",
             "app/ui/slnko.svg",

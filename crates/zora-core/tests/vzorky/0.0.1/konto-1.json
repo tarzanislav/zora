@@ -1,0 +1,570 @@
+{
+  "format": 1,
+  "computer": {
+    "same": 1
+  },
+  "entries": [
+    {
+      "setting": "konto.sietovy-disk",
+      "changes": [
+        {
+          "place": {
+            "network-login": "server"
+          },
+          "original": {
+            "network-login": null
+          },
+          "applied": {
+            "network-login": {
+              "user": "meno",
+              "by_zora": true
+            }
+          }
+        },
+        {
+          "place": {
+            "network-drive": "Z"
+          },
+          "original": {
+            "network-drive": null
+          },
+          "applied": {
+            "network-drive": {
+              "path": "\\\\server\\adresar",
+              "remembered": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.pripony-suborov",
+      "changes": [
+        {
+          "place": {
+            "explorer": "show-file-extensions"
+          },
+          "original": {
+            "switch": false
+          },
+          "applied": {
+            "switch": true
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.bez-animacii",
+      "changes": [
+        {
+          "place": {
+            "system-parameter": "window-animation"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "client-area-animation"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "menu-animation"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "menu-fade"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "combo-box-animation"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "list-box-smooth-scrolling"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "selection-fade"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "tooltip-animation"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "cursor-shadow"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        },
+        {
+          "place": {
+            "system-parameter": "drag-full-windows"
+          },
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.ikony-na-ploche",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+              "value": "{20D04FE0-3AEA-1069-A2D8-08002B30309D}"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+              "value": "{59031a47-3f72-44a7-89c5-5595fe6b30ee}"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+              "value": "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+              "value": "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons\\NewStartPanel",
+              "value": "{645FF040-5081-101B-9F08-00AA002F954E}"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.moznosti-priecinka",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+              "value": "HideMergeConflicts"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+              "value": "HideDrivesWithNoMedia"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.bez-priehladnosti",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+              "value": "EnableTransparency"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.bez-zvukov",
+      "changes": [
+        {
+          "place": "sounds",
+          "original": {
+            "sounds": {
+              "scheme": {
+                "string": ".Default"
+              },
+              "programs": {
+                ".Default": {
+                  "SystemHand": {
+                    "string": "C:\\a.wav"
+                  }
+                }
+              }
+            }
+          },
+          "applied": {
+            "sounds": {
+              "scheme": {
+                "string": ".None"
+              },
+              "programs": {
+                ".Default": {
+                  "SystemHand": {
+                    "string": ""
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.lepkave-klavesy",
+      "changes": [
+        {
+          "place": "sticky-keys-shortcut",
+          "original": {
+            "switch": true
+          },
+          "applied": {
+            "switch": false
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.hladanie-bez-webu",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+              "value": "BingSearchEnabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "konto.bez-reklam",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+              "value": "SubscribedContent-338393Enabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+              "value": "SubscribedContent-353694Enabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+              "value": "SubscribedContent-353696Enabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+              "value": "SubscribedContent-338389Enabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+              "value": "ScoobeSystemSettingEnabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+              "value": "Start_IrisRecommendations"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+              "value": "Start_AccountNotifications"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+              "value": "ShowSyncProviderNotifications"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+              "value": "TailoredExperiencesWithDiagnosticDataEnabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKCU",
+              "key": "Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo",
+              "value": "Enabled"
+            }
+          },
+          "original": {
+            "registry": null
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

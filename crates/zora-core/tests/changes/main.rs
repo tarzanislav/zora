@@ -8,6 +8,7 @@ mod files;
 mod memory;
 mod names;
 mod records;
+mod samples;
 mod secret;
 mod sounds;
 

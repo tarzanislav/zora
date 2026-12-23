@@ -1,0 +1,1061 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "setting": "pocitac.casove-pasmo",
+      "changes": [
+        {
+          "place": "time-zone",
+          "original": {
+            "time-zone": {
+              "id": "UTC",
+              "automatic_daylight_saving": true
+            }
+          },
+          "applied": {
+            "time-zone": {
+              "id": "Central Europe Standard Time",
+              "automatic_daylight_saving": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.nazov-disku",
+      "changes": [
+        {
+          "place": "volume-label",
+          "original": {
+            "label": "Môj disk"
+          },
+          "applied": {
+            "label": "WIN11"
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.skupina",
+      "changes": [
+        {
+          "place": "workgroup",
+          "original": {
+            "name": "STARY"
+          },
+          "applied": {
+            "name": "SKUPINA"
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.nazov",
+      "changes": [
+        {
+          "place": "computer-name",
+          "original": {
+            "name": "STARY"
+          },
+          "applied": {
+            "name": "PC-01"
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.obrazovka-spanok",
+      "changes": [
+        {
+          "place": {
+            "power": {
+              "subgroup": "7516b95f-f776-4464-8c53-06167f40cc99",
+              "setting": "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e"
+            }
+          },
+          "original": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 900,
+                "dc": 900
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 5,
+                "dc": 900
+              }
+            }
+          },
+          "applied": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 900,
+                "dc": 900
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 900,
+                "dc": 900
+              }
+            }
+          }
+        },
+        {
+          "place": {
+            "power": {
+              "subgroup": "238c9fa8-0aad-41ed-83f4-97be242c8f20",
+              "setting": "29f6c1db-86da-48c5-9fdb-f2b67b1f44da"
+            }
+          },
+          "original": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 0,
+                "dc": 1800
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 5,
+                "dc": 1800
+              }
+            }
+          },
+          "applied": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 0,
+                "dc": 1800
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 0,
+                "dc": 1800
+              }
+            }
+          }
+        },
+        {
+          "place": {
+            "power": {
+              "subgroup": "238c9fa8-0aad-41ed-83f4-97be242c8f20",
+              "setting": "7bc4a2f9-d8fc-4469-b07b-33eb785aaca0"
+            }
+          },
+          "original": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 0,
+                "dc": null
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 5,
+                "dc": null
+              }
+            }
+          },
+          "applied": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 0,
+                "dc": null
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 0,
+                "dc": null
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.veko-tlacidlo",
+      "changes": [
+        {
+          "place": {
+            "power": {
+              "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+              "setting": "5ca83367-6e45-459f-a27b-476b1d01c936"
+            }
+          },
+          "original": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 0,
+                "dc": 1
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 5,
+                "dc": 1
+              }
+            }
+          },
+          "applied": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 0,
+                "dc": 1
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 0,
+                "dc": 1
+              }
+            }
+          }
+        },
+        {
+          "place": {
+            "power": {
+              "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347",
+              "setting": "7648efa3-dd9c-4e3e-b566-50f929386280"
+            }
+          },
+          "original": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 3,
+                "dc": 3
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 5,
+                "dc": 3
+              }
+            }
+          },
+          "applied": {
+            "power": {
+              "00000000-0000-0000-0000-0000000000a1": {
+                "ac": 3,
+                "dc": 3
+              },
+              "00000000-0000-0000-0000-0000000000a2": {
+                "ac": 3,
+                "dc": 3
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.edge-na-pozadi",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "BackgroundModeEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "StartupBoostEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.edge-bez-uvodu",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "HideFirstRunExperience"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "AutoImportAtFirstRun"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 5
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 4
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "DefaultBrowserSettingsCampaignEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "ShowRecommendationsEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "SpotlightExperiencesAndRecommendationsEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "PromotionalTabsEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.edge-bez-doplnkov",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "HubsSidebarEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "EdgeShoppingAssistantEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "ShowMicrosoftRewards"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "NewTabPageContentEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+              "value": "PersonalizationReportingEnabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.automaticke-prehravanie",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+              "value": "NoDriveTypeAutoRun"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 254
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 255
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.pomoc-na-dialku",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services",
+              "value": "fAllowToGetHelp"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.vzdialeny-register",
+      "changes": [
+        {
+          "place": {
+            "service": "RemoteRegistry"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.pady-programov",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+              "value": "Disabled"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Error Reporting",
+              "value": "DontShowUI"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.nove-konta",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\OOBE",
+              "value": "DisablePrivacyExperience"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+              "value": "EnableFirstLogonAnimation"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.nepotrebne-sluzby",
+      "changes": [
+        {
+          "place": {
+            "service": "MapsBroker"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "RetailDemo"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "WalletService"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "Fax"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "AJRouter"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.sluzby-telefonu",
+      "changes": [
+        {
+          "place": {
+            "service": "icssvc"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "PhoneSvc"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "SmsRouter"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.sluzby-xbox",
+      "changes": [
+        {
+          "place": {
+            "service": "XblGameSave"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "XblAuthManager"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "XboxNetApiSvc"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        },
+        {
+          "place": {
+            "service": "XboxGipSvc"
+          },
+          "original": {
+            "service": {
+              "start": "automatic-delayed",
+              "running": true
+            }
+          },
+          "applied": {
+            "service": {
+              "start": "disabled",
+              "running": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.bez-reklamneho-id",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AdvertisingInfo",
+              "value": "DisabledByGroupPolicy"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.bez-noviniek-vo-hladani",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+              "value": "EnableDynamicContentInWSB"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 1
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.telemetria-na-minimum",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+              "value": "AllowTelemetry"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.start-bez-odporucani",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+              "value": "HideRecommendedSection"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.hladanie-ako-ikona",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+              "value": "SearchOnTaskbarMode"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.bez-zobrazenia-uloh",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+              "value": "HideTaskViewButton"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "setting": "pocitac.bez-zvuku-pri-spusteni",
+      "changes": [
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation",
+              "value": "DisableStartupSound"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        },
+        {
+          "place": {
+            "registry": {
+              "hive": "HKLM",
+              "key": "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\EditionOverrides",
+              "value": "UserSetting_DisableStartupSound"
+            }
+          },
+          "original": {
+            "registry": {
+              "dword": 0
+            }
+          },
+          "applied": {
+            "registry": {
+              "dword": 1
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
