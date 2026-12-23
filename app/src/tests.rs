@@ -33,6 +33,7 @@ mod support;
 
 mod profiles;
 mod programs;
+mod report;
 
 use store::{Server, Store, list};
 pub use support::TestFolder;
@@ -1132,6 +1133,11 @@ impl Bench {
         ] {
             traces += &json.unwrap();
         }
+        let report = self.report(&self.session(), Ok(found), "Nešlo to.");
+        for name in ["192.0.2.7", "adresar", "Eva"] {
+            assert!(!report.contains(name), "v správe je {name}:\n{report}");
+        }
+        traces += &report;
         let mut folders = vec![
             self.data.0.clone(),
             self.shared.0.clone(),

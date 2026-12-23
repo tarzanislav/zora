@@ -1,1 +1,179 @@
+//! Správa pre vývojára z počítača v pamäti.
 
+use super::*;
+use crate::report::{Facts, LIMIT, build, diaries, save};
+use crate::site;
+use crate::view::Finding;
+
+impl Bench {
+    /// Správa z tohto počítača.
+    pub fn report(
+        &self,
+        session: &Session<'_>,
+        findings: Result<Vec<Finding>, String>,
+        note: &str,
+    ) -> String {
+        let site = site::Site {
+            windows: "11 Pro 25H2, zostava 26200".to_owned(),
+            rights: "bežné, prihlásené konto",
+            origin: "USB kľúč alebo karta",
+            webview: "1.2.3".to_owned(),
+        };
+        let facts = Facts {
+            site: &site,
+            findings,
+            last_texts: [None, Some(r"pád v C:\Users\Jana\x.rs".to_owned())],
+            crashes: Ok(vec![CRASH.to_owned()]),
+            current: None,
+        };
+        build(session, &self.host(), &facts, note)
+    }
+}
+
+const CRASH: &str = "<Event><System><EventID>1000</EventID>\
+    <TimeCreated SystemTime='2026-12-23T04:50:12.123Z'/><Computer>Eva-PC</Computer></System>\
+    <EventData><Data Name='AppName'>Zora.exe</Data><Data>0.0.1</Data>\
+    <Data>C:\\Users\\Jana Nová\\Zora.exe</Data><Data>a &lt;b&gt; &amp;lt;</Data></EventData></Event>";
+
+fn state(bench: &Bench) -> Result<Vec<Finding>, String> {
+    let host = bench.host();
+    let choices = host.words.catalog.iter().map(|setting| Choice {
+        id: setting.id.clone(),
+        text: None,
+    });
+    let catalog = zora_core::catalog::embedded().unwrap();
+    inspect(
+        &catalog,
+        host.words.system,
+        &host.shop,
+        choices.collect(),
+        None,
+    )
+}
+
+#[test]
+fn report_tells_everything_in_one_text() {
+    let bench = Bench::new("sprava");
+    bench
+        .set(bench.session(), &["pocitac.pomoc-na-dialku"])
+        .unwrap();
+    let logs = bench.data.0.join("logy");
+    let write = |name: &str, text: &str| fs::write(logs.join(name), text).unwrap();
+    write(
+        "dennik-Eva-PC-2026-12-20-080000.txt",
+        "ZORA\r\n       7  CHYBA inspect po 5 ms: nejde\r\n       9  Koniec denníka.\r\n",
+    );
+    let note = "Nešlo to.\nPotom Eva\treštartovala.\r\n===== Súhrn =====";
+    let text = bench.report(&bench.session(), state(&bench), note);
+    for part in [
+        "Program beží z: USB kľúč alebo karta\r\n",
+        "Posledný beh (log-<počítač>-2026-12-22-090507.txt):\r\n    Hotovo\r\n",
+        "Chyby v denníkoch nižšie: 1\r\n           7  CHYBA inspect po 5 ms: nejde\r\n",
+        "Nešlo to.\r\nPotom <konto> reštartovala.\r\n",
+        "\r\npocitac.pomoc-na-dialku – Už nastavené\r\n",
+        "konto.pripony-suborov – Treba zmeniť\r\n",
+        "konto: 0\r\n",
+        "počítač: 1\r\n",
+        ": pocitac.pomoc-na-dialku\r\n",
+        r"pád v C:\Users\<konto>\x.rs",
+        "2026-12-23T04:50:12.123Z (svetový čas)\r\n    Zora.exe\r\n    0.0.1\r\n    C:\\Users\\<konto>\\Zora.exe\r\n    a <b> &lt;\r\n",
+        "===== Záznam log-<počítač>-2026-12-22-090507.txt =====",
+        "===== Denník dennik-<počítač>-2026-12-20-080000.txt =====",
+    ] {
+        assert!(text.contains(part), "chýba „{part}“ v:\n{text}");
+    }
+    assert!(!text.contains("Eva") && !text.contains("Jana"), "{text}");
+    assert_eq!(bench.computer.write_count(), 1);
+}
+
+/// Súbory môžu chýbať, byť poškodené, obrovské alebo nastražené.
+#[test]
+fn damaged_files_do_not_stop_the_report() {
+    let bench = Bench::new("sprava-poskodena");
+    let empty = bench.report(&bench.session(), Err("nejde Eva".to_owned()), "");
+    assert!(empty.contains("zatiaľ nebol") && empty.contains("(nenapísal nič)"));
+    assert!(empty.contains("Nedajú sa zistiť: nejde <konto>"));
+
+    let logs = bench.data.0.join("logy");
+    fs::create_dir(&logs).unwrap();
+    fs::write(logs.join("log-1.txt"), [0xff, 0xfe, 0, 7, b'x']).unwrap();
+    fs::write(logs.join("log-2.txt"), "ž".repeat(3 * 1024 * 1024)).unwrap();
+    fs::create_dir(logs.join("log-3.txt")).unwrap();
+    fs::write(logs.join("dennik-Eva-PC-2026-12-20-080000.txt"), "").unwrap();
+    #[cfg(unix)]
+    {
+        let secret = bench.shared.0.join("tajne.txt");
+        fs::write(&secret, "tajne-7").unwrap();
+        std::os::unix::fs::symlink(&secret, logs.join("log-4.txt")).unwrap();
+    }
+    fs::write(bench.data.0.join("1700000000000.json"), "{").unwrap();
+    let text = bench.report(&bench.session(), Ok(Vec::new()), &"č".repeat(5000));
+    for part in ["log-1.txt", "log-2.txt", "stred je vynechaný", "konto: 1"] {
+        assert!(text.contains(part), "chýba „{part}“");
+    }
+    assert!(!text.contains("log-3.txt") && !text.contains("tajne-7"));
+    assert!(text.matches('č').count() < 1300);
+    assert!(text.contains("koniec v ňom chýba"));
+    assert!(text.len() <= LIMIT);
+
+    let long = bench.report(&bench.session(), Err("ž".repeat(LIMIT)), "");
+    assert!(long.len() <= LIMIT && long.ends_with("(správa je skrátená)\r\n"));
+}
+
+/// Pri hľadaní chyby pomôže denník, v ktorom chyba je, aj keď medzitým boli dobré.
+#[test]
+fn diary_with_a_problem_has_priority() {
+    let bench = Bench::new("sprava-denniky");
+    let logs = bench.data.0.join("logy");
+    fs::create_dir(&logs).unwrap();
+    let good = "       1  Koniec denníka.\r\n";
+    for (day, text) in [(1, "       1  PÁD x\r\n"), (2, good), (3, good), (4, good)] {
+        let path = logs.join(format!("dennik-Eva-PC-2026-12-0{day}-080000.txt"));
+        fs::write(&path, text).unwrap();
+        let time = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(day * 1000);
+        fs::File::options()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(time)
+            .unwrap();
+    }
+    let days = |current: Option<&(String, String)>| -> Vec<String> {
+        let found = diaries(&bench.host(), current).into_iter();
+        found.map(|(name, _)| name).collect()
+    };
+    let name = |day| format!("dennik-Eva-PC-2026-12-0{day}-080000.txt");
+    assert_eq!(days(None), [name(4), name(1)]);
+    let current = ("dennik-Eva-PC-2026-12-04-080000".to_owned(), String::new());
+    assert_eq!(days(Some(&current)), [current.0.clone(), name(1)]);
+    fs::remove_file(logs.join(name(1))).unwrap();
+    assert_eq!(days(None), [name(4), name(3)]);
+}
+
+#[test]
+fn report_is_a_single_new_file_preferably_beside_the_program() {
+    let bench = Bench::new("sprava-subor");
+    let host = bench.host();
+    for expected in ["", "-2"] {
+        let path = save(&host, "text").unwrap();
+        assert!(path.starts_with(&bench.beside.0));
+        let name = path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(
+            name,
+            format!("sprava-Eva-PC-2026-12-22-090507{expected}.txt")
+        );
+        assert_eq!(fs::read_to_string(path).unwrap(), "text");
+    }
+    assert_eq!(bench.data.count(), 0);
+    let host = Host {
+        beside: Some(bench.beside.0.join("nie je")),
+        ..bench.host()
+    };
+    assert!(save(&host, "text").unwrap().starts_with(&bench.data.0));
+    let host = Host {
+        beside: None,
+        data: None,
+        ..bench.host()
+    };
+    assert!(save(&host, "text").is_err());
+}

@@ -23,7 +23,7 @@ use crate::{diary, log, site};
 pub const SWITCH: &str = "--sprava";
 
 /// Najväčšia správa v bajtoch.
-const LIMIT: usize = 2 * 1024 * 1024;
+pub const LIMIT: usize = 2 * 1024 * 1024;
 /// Najviac z jedného záznamu behu. Denník má vlastný strop.
 const MAX_LOG: usize = 200 * 1024;
 /// Najdlhšia poznámka človeka v znakoch.
@@ -108,9 +108,16 @@ impl<'a> Facts<'a> {
 pub fn build(session: &Session<'_>, host: &Host<'_>, facts: &Facts<'_>, note: &str) -> String {
     let logs = logs(host);
     let diaries = diaries(host, facts.current.as_ref());
+    // Názvy a server z posledného behu by mohli prísť v texte chyby.
+    let last = session.last();
+    let changes = last.records().flat_map(|record| &record.entries);
+    let changes = changes.flat_map(|entry| &entry.changes);
+    let names = changes.flat_map(|change| {
+        [&change.original, &change.applied].map(|state| (change.place.clone(), state.clone()))
+    });
     let mut report = Report {
         text: String::new(),
-        hidden: run::hidden(host, std::iter::empty()),
+        hidden: run::hidden(host, names),
     };
     let [year, month, day, hour, minute, _] = local_time(None).unwrap_or(host.now);
     report.line(&diary::title(
@@ -258,7 +265,7 @@ fn logs(host: &Host<'_>) -> Vec<(String, String)> {
 }
 
 /// Najnovší denník a k nemu najbližší s chybou alebo bez konca; bez takého predposledný.
-fn diaries(host: &Host<'_>, current: Option<&(String, String)>) -> Vec<(String, String)> {
+pub fn diaries(host: &Host<'_>, current: Option<&(String, String)>) -> Vec<(String, String)> {
     let is_current = |path: &PathBuf| {
         let name = path.file_stem().map(|name| name.to_string_lossy());
         // Pri dvoch oknách v tej istej sekunde má druhý denník na konci poradie; text je potom v oboch.
@@ -420,7 +427,3 @@ pub fn create_file(program: &Program, catalog: &Catalog, note: &str) -> Result<P
     let text = compose(program, catalog, &site::Site::new(program), note)?;
     program.with(catalog, 0, |_, host| save(host, &text))?
 }
-
-#[cfg(test)]
-#[path = "tests/report.rs"]
-mod tests;

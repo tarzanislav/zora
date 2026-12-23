@@ -581,7 +581,7 @@ pub fn begin(
     let from_profile = profiles::read(host, profiles::Shelf::Program, profile, host.words.catalog);
     let from_profile = from_profile.ok().flatten();
     let from_profile = from_profile.and_then(|loaded| loaded.profile.diary);
-    let on = from_profile.unwrap_or_else(|| fs::symlink_metadata(data.join(OFF)).is_err());
+    let on = from_profile.unwrap_or_else(|| is_wanted(&data));
     let previous = previous(&data, &host.computer);
     let mut hidden = host.hidden.clone();
     hidden.add(safe(&host.computer), "<počítač>");
@@ -696,19 +696,31 @@ pub fn switch(on: bool) {
 pub fn remember(host: &Host<'_>, on: bool) -> Result<(), String> {
     switch(on);
     let data = host.data.as_ref().ok_or("Priečinok konta chýba.")?;
+    store(data, on)
+        .map_err(|error| format!("Platí to iba teraz, zapamätať sa to nepodarilo: {error}"))
+}
+
+/// Či si konto denník nevyplo.
+fn is_wanted(data: &Path) -> bool {
+    fs::symlink_metadata(data.join(OFF)).is_err()
+}
+
+fn store(data: &Path, on: bool) -> io::Result<()> {
     let mark = data.join(OFF);
-    let done = if on {
-        match fs::remove_file(mark) {
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            result => result,
-        }
+    // Zapnúť zapnutý ani vypnúť vypnutý nie je chyba.
+    let (done, same) = if on {
+        (fs::remove_file(mark), io::ErrorKind::NotFound)
     } else {
-        match fs::create_dir_all(data).and_then(|()| File::create_new(mark)) {
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-            result => result.map(drop),
-        }
+        fs::create_dir_all(data)?;
+        (
+            File::create_new(mark).map(drop),
+            io::ErrorKind::AlreadyExists,
+        )
     };
-    done.map_err(|error| format!("Platí to iba teraz, zapamätať sa to nepodarilo: {error}"))
+    match done {
+        Err(error) if error.kind() == same => Ok(()),
+        result => result,
+    }
 }
 
 /// Zmaže denníky tohto počítača na oboch miestach. Zapnutý denník potom začne nový.
@@ -851,6 +863,7 @@ fn short(file: &str) -> String {
     parts[start..].join("/")
 }
 
-#[cfg(test)]
+// Skúšky zakladajú odkazy tak, ako to vie iba Unix.
+#[cfg(all(test, unix))]
 #[path = "tests/diary.rs"]
 mod tests;
