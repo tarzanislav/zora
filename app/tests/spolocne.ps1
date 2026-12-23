@@ -79,9 +79,17 @@ function Vyber([string] $prepinac, [string] $nazov, [int] $poradie) {
 function OtvorNavrh {
     $hodiny = [Diagnostics.Stopwatch]::StartNew()
     (Tlacidlo '^Návrh').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    $zaver = Pockaj 'návrh pre tento počítač' { MaText '^(Slabší|Bežný|Výkonný) počítač: .+ (Hodí sa naň šablóna „|Šablónu si vyber sám)' } 15
+    $zaver = Pockaj 'návrh pre tento počítač' { MaText '^(Slabší|Bežný|Výkonný) počítač: .+ (Hodí sa naň šablóna „|.*šablónu si preto vyber sám)' } 15
     $null = Pockaj 'výber šablóny' { Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Šablóna' } } 5
     $zaver, $hodiny.ElapsedMilliseconds
+}
+
+# Vyberie v otvorenom návrhu šablónu; $poradie je od nuly. Odporúčaná má pri názve poznámku, bez
+# odporúčania je na začiatku ponuky ešte výzva.
+function VyberSablonu($sablona, [int] $poradie, [string] $zaver) {
+    if ($zaver.Contains("„$($sablona.name)“")) { $null = Vyber 'Šablóna' "$($sablona.name) – odporúčaná" $poradie }
+    else { $null = Vyber 'Šablóna' $sablona.name ($poradie + $zaver.EndsWith('vyber sám.')) }
+    $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
 }
 
 # Okno sa počas čítania prekresľuje, zmiznutý prvok preto nie je chyba.

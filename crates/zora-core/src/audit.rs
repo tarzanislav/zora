@@ -148,10 +148,11 @@ pub fn audit(computer: &Computer, items: &[PlanItem<'_>], templates: &Templates)
         proposal
     });
     let proposals: Vec<_> = proposals.collect();
-    let name = proposals.iter().find(|own| own.recommended);
-    let advised = name.map_or("Šablónu si vyber sám.".to_owned(), |own| {
-        format!("Hodí sa naň šablóna „{}“.", own.name)
-    });
+    let own = proposals.iter().find(|own| own.recommended);
+    let advised = own.map_or(
+        "Všetko sa zistiť nedalo, šablónu si preto vyber sám.".to_owned(),
+        |own| format!("Hodí sa naň šablóna „{}“.", own.name),
+    );
     Audit {
         summary: format!("{} {advised}", computer.verdict()),
         proposals,

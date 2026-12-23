@@ -229,7 +229,7 @@ fn strong_computer_sleeps_and_keeps_what_games_need() {
 fn missing_data_mean_no_recommendation() {
     let nothing = nothing_set(&Computer::default());
     assert!(nothing.proposals.iter().all(|own| !own.recommended));
-    assert!(nothing.summary.ends_with("Šablónu si vyber sám."));
+    assert!(nothing.summary.ends_with("šablónu si preto vyber sám."));
     assert_eq!(advice(&nothing), []);
     for proposal in &nothing.proposals {
         assert!(!takes(proposal, "pocitac.sluzby-telefonu"));

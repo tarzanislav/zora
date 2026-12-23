@@ -324,7 +324,7 @@ try {
     Set-ItemProperty $vypnute '0-skuska-2' ([byte[]] (3, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1)) -Type Binary
     Spusti
     $zaver, $navrhZa = OtvorNavrh
-    $programy = Pockaj 'rada k programom po štarte' { MaText '^, lebo sa ich samo spúšťa veľa' } 10
+    $programy = Pockaj 'rada k programom po štarte' { MaText '^Prejdi si programy po štarte, lebo sa ich samo spúšťa veľa' } 10
     Over ($programy -match '0-skuska-1,' -and -not $programy.Contains('0-skuska-2,')) "programy po štarte: $programy"
     Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue
     Stlac (Tlacidlo '^Otvoriť programy po štarte$')
@@ -336,9 +336,7 @@ try {
     Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue
     # Návrh sa po strate zamerania mohol zavrieť.
     if (-not (Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Šablóna' })) { $null = OtvorNavrh }
-    $menovka = $sablona.name + $(if ($zaver.Contains($sablona.name)) { ' – odporúčaná' })
-    $null = Vyber 'Šablóna' $menovka 2
-    $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
+    VyberSablonu $sablona 2 $zaver
     Stlac (Tlacidlo '^Použiť návrh$')
     $null = Pockaj 'výber podľa návrhu' { (Texty) -contains "Výber je podľa šablóny „$($sablona.name)“." } 10
     Over ((StavPocitaca) -eq $predNavrhom) 'návrh niečo zmenil ešte pred spustením'
@@ -375,8 +373,7 @@ try {
     Start-Sleep 2
     # Po nastavení už návrh nemá čo navrhnúť.
     $null = OtvorNavrh
-    $null = Vyber 'Šablóna' $menovka 2
-    $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
+    VyberSablonu $sablona 2 $zaver
     $plati = MaText '^Zo šablóny už platí: \d+\.$'
     Over ($plati -and -not (MaText '^Navrhujem nastaviť$')) "po nastavení návrh ešte navrhuje: $plati"
     (Tlacidlo '^Návrh').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()

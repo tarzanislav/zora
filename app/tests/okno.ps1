@@ -105,8 +105,10 @@ try {
 
     # ---- návrh a prehľad počítača; údaje porovnáva s nezávislým zdrojom skúška v zora-win ----
     $zaver, $navrh = OtvorNavrh
+    $sablony = (Get-Content "$koren/catalog/sablony.json" -Raw | ConvertFrom-Json).templates
+    VyberSablonu $sablony[1] 1 $zaver
     foreach ($cast in 'Nenavrhujem', 'Použiť návrh') { Over ((Texty) -contains $cast) "v návrhu chýba $cast" }
-    $dovodov = @(Texty | Where-Object { $_ -match '^, lebo .{10,}\.$' }).Count
+    $dovodov = @(Texty | Where-Object { $_ -match '^.{5,}, lebo .{10,}\.' }).Count
     Over ($dovodov -ge 3) "návrh má iba $dovodov dôvodov"
     # Vstavaný správca má práva stále, Nastavenia by dostali tie isté.
     $odkaz = Prvky $druhy::Button | Where-Object { $_.Current.Name -match '^Otvoriť (voliteľné|úložisko|programy)' } | Select-Object -First 1
