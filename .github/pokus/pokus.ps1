@@ -67,6 +67,10 @@ public static class Reg {
     [DllImport("powrprof.dll")] public static extern uint PowerGetActiveScheme(IntPtr k, out IntPtr plan);
     [DllImport("powrprof.dll")] [return: MarshalAs(UnmanagedType.I1)] static extern bool GetPwrCapabilities(byte[] von);
     public static string Schopnosti() { var b = new byte[256]; bool ok = GetPwrCapabilities(b); return string.Format("GetPwrCapabilities {0}: S3 {1}, S4 {2}, HiberFilePresent {3}, FastSystemS4 {4}, Hiberboot {5}, AoAc {6}", ok, b[5], b[6], b[8], b[17], b[18], b[20]); }
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 1)] struct Bod { public int Udalost, Druh; public long Cislo; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string Popis; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct Stav { public uint Kod; public long Cislo; }
+    [DllImport("SrClient.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SRSetRestorePointW(ref Bod b, out Stav s);
+    public static string Obnova(int udalost, long cislo) { var b = new Bod { Udalost = udalost, Druh = 12, Cislo = cislo, Popis = "ZoraPokus API" }; Stav s; bool ok = SRSetRestorePointW(ref b, out s); return string.Format("SRSetRestorePointW({0}): {1}, nStatus {2}, cislo {3}", udalost, ok, s.Kod, s.Cislo); }
     public static Guid Plan() { IntPtr p; PowerGetActiveScheme(IntPtr.Zero, out p); return (Guid)Marshal.PtrToStructure(p, typeof(Guid)); }
     [DllImport("dismapi.dll", CharSet = CharSet.Unicode)] static extern int DismInitialize(int uroven, string zaznam, string docasne);
     [DllImport("dismapi.dll", CharSet = CharSet.Unicode)] static extern int DismOpenSession(string obraz, string windows, string disk, out uint relacia);
@@ -100,7 +104,7 @@ function Smb {
     }
 }
 function Obnova([string] $kedy) {
-    Skus "OCHRANA ($kedy): register" { Vypis $sr }
+    foreach ($vetva in $sr) { Skus "OCHRANA ($kedy): $($vetva -replace '.*CurrentVersion.')" { Vypis $vetva } }
     Skus "OCHRANA ($kedy): WMI" {
         foreach ($t in 'SystemRestoreConfig', 'SystemRestore') { try { "$t`: $((Get-CimInstance -Namespace root/default $t -ErrorAction Stop | Select-Object * -ExcludeProperty Cim*, PS* | ConvertTo-Json -Compress -Depth 2))" } catch { "$t`: $_" } }
         foreach ($t in 'Win32_ShadowStorage', 'Win32_ShadowCopy') { try { "$t`: $(@(Get-CimInstance $t -ErrorAction Stop).Count)" } catch { "$t`: $_" } }
@@ -131,9 +135,10 @@ function Napajanie {
 function PolozkyKonta {
     if (-not (Test-Path "HKCU:\$run")) { $null = New-Item "HKCU:\$run" -Force }
     foreach ($p in 'A', 'B', 'C', 'D', 'E', 'F', 'G') { Set-ItemProperty "HKCU:\$run" "Polozka$p" "`"C:\pokus\program$p.exe`"" }
-    foreach ($x in 'L', 'M') { $d = [Environment]::GetFolderPath('Startup'); if (-not $d) { $d = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup" }; $null = New-Item $d -ItemType Directory -Force; $l = (New-Object -ComObject WScript.Shell).CreateShortcut("$d\Odkaz$x.lnk"); $l.TargetPath = "C:\pokus\program$x.exe"; $l.Save() }
+    foreach ($x in 'L', 'M') { $d = [Environment]::GetFolderPath('Startup', 'Create'); $l = (New-Object -ComObject WScript.Shell).CreateShortcut("$d\Odkaz$x.lnk"); $l.TargetPath = "C:\pokus\program$x.exe"; $l.Save() }
 }
 function StavyKonta {
+    Remove-ItemProperty "HKCU:\$run" OneDriveSetup -ErrorAction SilentlyContinue
     foreach ($k in 'Run', 'StartupFolder') { if (-not (Test-Path "HKCU:\$sch\$k")) { $null = New-Item "HKCU:\$sch\$k" -Force } }
     $cas = [BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc())
     Zapis "HKCU:\$sch\Run" PolozkaB (Bajty 3 ([byte[]] (0, 0, 0) + $cas)); Zapis "HKCU:\$sch\Run" PolozkaC (Bajty 1 ([byte[]] (0, 0, 0) + $cas)); Zapis "HKCU:\$sch\Run" PolozkaD (Bajty 2)
@@ -223,28 +228,54 @@ foreach ($p in 'ABCDEFGHIJKLMNO'.ToCharArray()) {
 }
 '@
 
+# Obrazovka súkromia po prvom prihlásení drží plochu; zdokumentovaná politika ju vynechá.
+function OdkryPlochu {
+    foreach ($h in @('HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE', 'DisablePrivacyExperience', 1), @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'EnableFirstLogonAnimation', 0)) { if (-not (Test-Path $h[0])) { $null = New-Item $h[0] -Force }; Set-ItemProperty $h[0] $h[1] $h[2] -Type DWord }
+    Get-Process WWAHost -ErrorAction SilentlyContinue | Stop-Process -Force; Get-Process SystemPropertiesPerformance -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 5
+}
+Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Okno { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr o); [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr x); public static void Klaves(byte k) { keybd_event(k, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); keybd_event(k, 0, 2, UIntPtr.Zero); } }'
+
 switch ($Cast) {
-    'udaje' {
+    'ochrana' {
+        OdkryPlochu
         function OknoOchrany([string] $kedy) {
             Skus "OCHRANA: okno ($kedy)" {
-                $p = Start-Process SystemPropertiesProtection.exe -PassThru; Start-Sleep 8; $o = $koren.FindAll($deti, (Pod $Aut::ClassNameProperty '#32770')) | Where-Object { $_.Current.Name -match 'System Prop|System Prot' } | Select-Object -First 1
-                "okno '$($o.Current.Name)'"; $o.FindAll($vsade, $vsetko) | Where-Object { $_.Current.ControlType.ProgrammaticName -match 'List|DataItem|Header|Button' } | ForEach-Object { "   $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' povolené $($_.Current.IsEnabled): $(Texty $_ 6)" }
-                [void] [Okno]::SetForegroundWindow([IntPtr] $o.Current.NativeWindowHandle); Start-Sleep 1; Snimka "ochrana-$($kedy -replace '\W')" 800
-                Get-Process SystemProperties* | Stop-Process -Force
+                $p = Start-Process SystemPropertiesProtection.exe -PassThru; Start-Sleep 8; $o = $koren.FindAll($deti, (Pod $Aut::ClassNameProperty '#32770')) | Where-Object { (Texty $_ 60) -match 'System Restore' } | Select-Object -First 1
+                "okno '$($o.Current.Name)'"; if ($o) { [void] [Okno]::SetForegroundWindow([IntPtr] $o.Current.NativeWindowHandle) }; Start-Sleep 2; Snimka "ochrana-$($kedy -replace '[^A-Za-z0-9]')" 720
+                Get-Process SystemPropertiesProtection -ErrorAction SilentlyContinue | Stop-Process -Force
             }
         }
-        Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class Okno { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr o); }'
         function Sr([string] $m, $arg) { "$m vrátil $((Invoke-CimMethod -Namespace root/default -ClassName SystemRestore -MethodName $m -Arguments $arg -ErrorAction Stop).ReturnValue)" }
-        function Body { "body: $((Get-CimInstance -Namespace root/default SystemRestore -ErrorAction Stop | ForEach-Object { "$($_.SequenceNumber) '$($_.Description)' typ $($_.RestorePointType)" }) -join '; '), tieňové kópie $(@(Get-CimInstance Win32_ShadowCopy).Count)" }
+        function Stav { "   RPSessionInterval $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore').RPSessionInterval), LastIndex $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore').LastIndex), zväzky v SPP: $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SPP\Clients' -ErrorAction SilentlyContinue).'{09F7EDC5-294E-4180-AF6A-FB0E6A0E9513}' -join ' ; ')"
+            "   body: $((Get-CimInstance -Namespace root/default SystemRestore -ErrorAction Stop | ForEach-Object { "$($_.SequenceNumber) '$($_.Description)'" }) -join '; '), tieňové kópie $(@(Get-CimInstance Win32_ShadowCopy).Count)" }
         $bod = @{ Description = 'ZoraPokus'; RestorePointType = [uint32] 12; EventType = [uint32] 100 }
-        Skus 'NAPÁJANIE (správca)' { Napajanie }
-        OknoOchrany 'vypnutá'
-        Skus 'OCHRANA vypnutá: bod' { Sr CreateRestorePoint $bod; Body }
-        Skus 'BEŽNÉ KONTO, ochrana vypnutá' { Bezne }
-        Skus 'OCHRANA: zapnúť, vypnúť, zapnúť (ešte bez bodov)' { foreach ($m in 'Enable', 'Disable', 'Enable') { Sr $m @{ Drive = 'C:\' }; Start-Sleep 3; Vypis $sr | Where-Object { $_ -match 'RPSession|Clients|DisableSR' } } }
-        OknoOchrany 'zapnutá'
-        Skus 'OCHRANA zapnutá: dva body za sebou' { foreach ($i in 1, 2) { Sr CreateRestorePoint $bod; Start-Sleep 5; Body }; Vypis $sr }
-        Skus 'BEŽNÉ KONTO, ochrana zapnutá' { Bezne }
+        Skus 'zväzky' { Get-Volume | ForEach-Object { "$($_.DriveLetter) $($_.FileSystem) $($_.DriveType) $([int] ($_.Size / 1GB)) GB" } }
+        Skus '1. čistý stroj' { Stav }; OknoOchrany '1 cisty'
+        Skus '2. API pri vypnutej ochrane' { [Reg]::Obnova(100, 0); Start-Sleep 5; Stav }
+        Skus '3. WMI pri vypnutej ochrane' { Sr CreateRestorePoint $bod; Start-Sleep 5; Stav }; OknoOchrany '3 po volani'
+        Skus '4. Disable' { Sr Disable @{ Drive = 'C:\' }; Start-Sleep 3; Stav }
+        Skus '5. bežné konto, vypnutá' { Bezne }
+        Skus '6. Enable' { Sr Enable @{ Drive = 'C:\' }; Start-Sleep 3; Stav }; OknoOchrany '6 zapnuta'
+        Skus '7. druhý pevný disk' { $x = Get-Volume | Where-Object { $_.DriveLetter -and $_.DriveLetter -ne 'C' -and $_.DriveType -eq 'Fixed' -and $_.FileSystem -eq 'NTFS' } | Select-Object -First 1; if ($x) { Sr Enable @{ Drive = "$($x.DriveLetter):\" }; Start-Sleep 3; Stav } else { 'nie je' } }
+        Skus '8. API pri zapnutej ochrane, dvakrát' { foreach ($i in 1, 2) { $t = [Reg]::Obnova(100, 0); $t; [Reg]::Obnova(101, [long] ($t -replace '.*cislo ')); Start-Sleep 5; Stav } }
+        Skus '9. bežné konto, zapnutá' { Bezne }
+        Skus 'práva kľúčov' { foreach ($k in 'SystemRestore', 'SPP', 'SPP\Clients') { "$k`: $(((Get-Acl "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\$k").Access | ForEach-Object { "$($_.IdentityReference)=$($_.RegistryRights)" }) -join '; ')" } }
+    }
+    'store' {
+        OdkryPlochu
+        $sclasP = "HKCU:\$($sclas.Substring(5))"; $cop = "$sclasP\Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe\WebViewHostStartupId"; $term = "$sclasP\Microsoft.WindowsTerminal_8wekyb3d8bbwe\StartTerminalOnLoginTask"
+        function Ukaz([string] $co) {
+            $o = Nastavenia 'startupapps' 9; $n = ((Stavy $o) -split "`n" | Where-Object { $_ -match 'Copilot|Terminal' } | ForEach-Object { $_.Trim() -replace ' <.*>' }) -join ', '; ZavriNastavenia
+            Start-Process taskmgr.exe '/7 /startup'; Start-Sleep 9; $t = $koren.FindAll($deti, $vsetko) | Where-Object { $_.Current.ClassName -eq 'TaskManagerWindow' } | Select-Object -First 1; $ch = [Windows.Automation.TreeWalker]::ControlViewWalker
+            $u = foreach ($m in 'Copilot', 'Terminal') { $e = $t.FindFirst($vsade, (Pod $Aut::NameProperty $m)); while ($e -and -not $e.GetCurrentPropertyValue($Aut::IsSelectionItemPatternAvailableProperty)) { $e = $ch.GetParent($e) }; "$m=$(if ((Texty $e 8) -match 'Enabled|Disabled') { $Matches[0] })" }
+            Stop-Process -Name Taskmgr -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+            "$co | Nastavenia: $n | Správca úloh: $($u -join ', ')"
+        }
+        function Nova($k, $h) { if (Test-Path $k) { Remove-Item $k -Recurse -Force }; $null = New-Item $k -Force; foreach ($x in $h.Keys) { Set-ItemProperty $k $x $h[$x] -Type $(if ($x -match 'Time') { 'QWord' } else { 'DWord' }) } }
+        Skus 'Store: čo musí v kľúči byť' {
+            Ukaz 'nič zapísané'; "vlastník kľúča nadradeného balíka existuje: $(Test-Path (Split-Path $cop)) $(Test-Path (Split-Path $term))"
+            foreach ($h in @{ State = 2 }, @{ State = 2; UserEnabledStartupOnce = 1 }, @{ State = 1; UserEnabledStartupOnce = 1 }, @{ State = 1 }, @{ State = 0; UserEnabledStartupOnce = 1 }) { Nova $cop $h; Nova $term $h; Ukaz (($h.Keys | Sort-Object | ForEach-Object { "$_=$($h[$_])" }) -join ' '); $z = (Get-Item $term -ErrorAction SilentlyContinue); "   Terminal potom: $(($z.GetValueNames() | ForEach-Object { "$_=$($z.GetValue($_))" }) -join ' ')" }
+        }
     }
     'spustenie' {
         Skus 'príprava' {
@@ -312,98 +343,106 @@ switch ($Cast) {
             $sh = New-Object -ComObject WScript.Shell; foreach ($x in 'N', 'O') { $l = $sh.CreateShortcut("$([Environment]::GetFolderPath('CommonStartup'))\Odkaz$x.lnk"); $l.TargetPath = "C:\pokus\program$x.exe"; $l.Save() }
             foreach ($k in 'Run', 'Run32', 'StartupFolder') { if (-not (Test-Path "HKLM:\$sch\$k")) { $null = New-Item "HKLM:\$sch\$k" -Force } }
             Zapis "HKLM:\$sch\Run" PolozkaI (Bajty 3); Zapis "HKLM:\$sch\Run32" PolozkaK (Bajty 3); Zapis "HKLM:\$sch\StartupFolder" OdkazO.lnk (Bajty 3)
-            Start-Process "$zlozka\programA.exe"; Start-Sleep 3; "priame spustenie A: $((Get-ChildItem "$zlozka\bezalo").Name)"
-            'SessionInfo:'; Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo' -Recurse | ForEach-Object { $_.Name -replace '.*SessionInfo' }
-            # Obrazovka súkromia po prvom prihlásení drží plochu; zdokumentovaná politika ju vynechá.
-            $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'; if (-not (Test-Path $k)) { $null = New-Item $k -Force }; Set-ItemProperty $k DisablePrivacyExperience 1 -Type DWord
-            "procesy: $((Get-Process | Where-Object { $_.SessionId -eq (Get-Process -Id $PID).SessionId } | ForEach-Object Name | Sort-Object -Unique) -join ', ')"
+            Start-Process "$zlozka\programA.exe"; Start-Sleep 3; "priame spustenie A: $((Get-ChildItem "$zlozka\bezalo").Name)"; Get-ChildItem "$zlozka\bezalo" | Remove-Item
+            foreach ($x in @('StartupDelayInMSec', 0), @('WaitForIdleState', 0)) { $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'; if (-not (Test-Path $k)) { $null = New-Item $k -Force }; Set-ItemProperty $k $x[0] $x[1] -Type DWord }
         }
         $caka = 'čaká sa A D E G H J L N; nie B C F I K M O'
-        function Cakaj { foreach ($i in 1..12) { Start-Sleep 10; $m = (Get-ChildItem "$zlozka\bezalo").Name -join ' '; if ($i -in 3, 6, 9, 12) { "po $($i * 10) s: $m" } } }
-        function Rychlo($hk) { $k = "$hk\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize"; if (-not (Test-Path $k)) { $null = New-Item $k -Force }; Set-ItemProperty $k StartupDelayInMSec 0 -Type DWord; Set-ItemProperty $k WaitForIdleState 0 -Type DWord }
-        Skus "A: nový Prieskumník toho istého konta ($caka)" {
-            Rychlo 'HKCU:'; Get-ChildItem "$zlozka\bezalo" | Remove-Item
-            Get-Process CloudExperienceHost*, WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | ForEach-Object { "končím $($_.Name)"; Stop-Process $_ -Force }
-            Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo' -Recurse | Where-Object PSChildName -eq StartupHasBeenRun | Remove-Item -Recurse
-            Start-Sleep 3; Stop-Process -Name explorer -Force; Start-Sleep 5; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
-            Cakaj; Snimka 'A' 480
-            'SessionInfo:'; Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo' -Recurse | ForEach-Object { $_.Name -replace '.*SessionInfo' }
+        function Bezalo { (Get-ChildItem "$zlozka\bezalo").Name -join ' ' }
+        function Cakaj([int] $krat) { foreach ($i in 1..$krat) { Start-Sleep 15; if ($i % 4 -eq 0) { "po $($i * 15) s: $(Bezalo)" } } }
+        # Čo o spúšťaní zapísal sám Windows.
+        function Dennik($odkedy) { Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Shell-Core/Operational'; StartTime = $odkedy } -ErrorAction SilentlyContinue | Where-Object { $_.Id -in 9705, 9706, 9707, 9708 } | Sort-Object TimeCreated | ForEach-Object { "   $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.Message -replace '\s+', ' ')" } | Select-Object -First 45 }
+        Skus 'denník pred pokusom' { Dennik (Get-Date).AddHours(-3) }
+        # Prvé prihlásenie stojí na obrazovke súkromia; po nej Prieskumník spustí položky sám, ako po každom prihlásení.
+        Skus "A1: dokončené prvé prihlásenie ($caka)" { $t0 = Get-Date; OdkryPlochu; Cakaj 12; Dennik $t0 }
+        Skus 'A2: opačné hodnoty a nový Prieskumník (čaká sa B C I K M O; nie D E H J L N)' {
+            Get-ChildItem "$zlozka\bezalo" | Remove-Item; $t0 = Get-Date
+            Remove-ItemProperty "HKCU:\$sch\Run" PolozkaB; Zapis "HKCU:\$sch\Run" PolozkaC (Bajty 0); Zapis "HKCU:\$sch\Run" PolozkaD (Bajty 3); Zapis "HKCU:\$sch\Run" PolozkaE (Bajty 1)
+            Zapis "HKLM:\$sch\Run" PolozkaH (Bajty 3); Zapis "HKLM:\$sch\Run" PolozkaI (Bajty 2); Zapis "HKLM:\$sch\Run32" PolozkaJ (Bajty 3); Zapis "HKLM:\$sch\Run32" PolozkaK (Bajty 2)
+            Zapis "HKCU:\$sch\StartupFolder" OdkazL.lnk (Bajty 3); Remove-ItemProperty "HKCU:\$sch\StartupFolder" OdkazM.lnk; Zapis "HKLM:\$sch\StartupFolder" OdkazN.lnk (Bajty 3); Zapis "HKLM:\$sch\StartupFolder" OdkazO.lnk (Bajty 2)
+            $si = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\SessionInfo\$((Get-Process -Id $PID).SessionId)"
+            foreach ($x in 'StartupHasBeenRun', 'RunStuffHasBeenRun') { "$x bol: $(Test-Path "$si\$x")"; Remove-Item "$si\$x" -Recurse -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Name explorer -Force; Start-Sleep 5; if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe; 'Prieskumník som spustil sám' }
+            Cakaj 8; Dennik $t0
+            # Späť, aby druhé konto videlo pôvodné hodnoty počítača.
+            foreach ($x in @('Run', 'PolozkaH'), @('Run32', 'PolozkaJ'), @('StartupFolder', 'OdkazN.lnk')) { Remove-ItemProperty "HKLM:\$sch\$($x[0])" $x[1] }
+            Zapis "HKLM:\$sch\Run" PolozkaI (Bajty 3); Zapis "HKLM:\$sch\Run32" PolozkaK (Bajty 3); Zapis "HKLM:\$sch\StartupFolder" OdkazO.lnk (Bajty 3)
         }
-        Skus "B: prihlásenie druhého konta cez vzdialenú plochu na ten istý stroj ($caka)" {
-            Bezne 'bezne-spustenie'; Get-ChildItem "$zlozka\bezalo" | Remove-Item
-            Add-LocalGroupMember -SID S-1-5-32-555 -Member zorapokus
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+        function Relacie { "relácie: $((query session 2>&1 | Select-Object -Skip 1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() }) -join ' ¦ ')" }
+        Skus 'B: druhé konto, príprava' {
+            Bezne 'bezne-spustenie'; Get-ChildItem "$zlozka\bezalo" | Remove-Item; Add-LocalGroupMember -SID S-1-5-32-555 -Member zorapokus
             Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0; Start-Service TermService, iphlpsvc -ErrorAction SilentlyContinue
             $null = netsh interface portproxy add v4tov4 listenport=3390 listenaddress=127.0.0.1 connectport=3389 connectaddress=127.0.0.1
-            $k = 'HKCU:\Software\Microsoft\Terminal Server Client'; if (-not (Test-Path $k)) { $null = New-Item $k -Force }; Set-ItemProperty $k AuthenticationLevelOverride 0 -Type DWord
+            $kt = 'HKCU:\Software\Microsoft\Terminal Server Client'; if (-not (Test-Path $kt)) { $null = New-Item $kt -Force }; Set-ItemProperty $kt AuthenticationLevelOverride 0 -Type DWord
             $null = cmdkey /generic:TERMSRV/127.0.0.1 /user:$($druhe.UserName) /pass:$($druhe.GetNetworkCredential().Password)
-            Start-Process mstsc.exe '/v:127.0.0.1:3390 /w:1024 /h:768'
-            foreach ($i in 1..4) { Start-Sleep 12
-                "relácie: $((query session 2>&1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() }) -join ' ¦ ')"
-                $okna = $koren.FindAll($deti, $vsetko) | Where-Object { $_.Current.ClassName -match '32770|TscShell|Credential' -or $_.Current.Name -match 'Remote Desktop' }; foreach ($w in $okna) { "  okno '$($w.Current.Name)' $($w.Current.ClassName): $(Texty $w 20)"; $b = $w.FindAll($vsade, (Pod $Aut::ControlTypeProperty ([Windows.Automation.ControlType]::Button))) | Where-Object { $_.Current.Name -match '^(Yes|Connect|OK)$' } | Select-Object -First 1; if ($b) { "  tlačidlo $($b.Current.Name)"; try { $b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { "  $_" } } } }
-            Snimka 'B1' 560; Cakaj; Snimka 'B2' 480
-            "relácie: $((query session 2>&1 | ForEach-Object { ($_ -replace '\s+', ' ').Trim() }) -join ' ¦ ')"
-            "procesy druhého konta: $((Get-CimInstance Win32_Process -Filter "Name='explorer.exe' OR Name='userinit.exe'" | ForEach-Object { "$($_.Name) relácia $($_.SessionId)" }) -join ', ')"
-            $null = cmdkey /delete:TERMSRV/127.0.0.1
         }
+        $script:t0 = Get-Date
+        function JeDruhe { [bool] ((query session 2>&1) -match 'zorapokus') }
+        Skus 'B1: vzdialená plocha, potvrdenie klávesom' {
+            Start-Process mstsc.exe '/v:127.0.0.1:3390 /w:800 /h:600'
+            foreach ($i in 1..8) { Start-Sleep 6; if (JeDruhe) { break }; $w = $koren.FindAll($deti, (Pod $Aut::ClassNameProperty 'TscShellContainerClass')) | Select-Object -First 1
+                if ($w) { [void] [Okno]::SetForegroundWindow([IntPtr] $w.Current.NativeWindowHandle); Start-Sleep 1; if ($i -in 2, 4) { Snimka "B1-$i" 420 }; if ($i -ge 2) { [Okno]::Klaves(13) } } }
+            Relacie; "druhé konto je prihlásené: $(JeDruhe)"
+        }
+        if (-not (JeDruhe)) {
+            Skus 'B2: odpojená konzola a vzdialená plocha' {
+                Stop-Process -Name mstsc -Force -ErrorAction SilentlyContinue; tsdiscon (Get-Process -Id $PID).SessionId 2>&1; Start-Sleep 6; Relacie
+                Start-Process mstsc.exe '/v:127.0.0.1:3390 /w:800 /h:600'; foreach ($i in 1..10) { Start-Sleep 6; if (JeDruhe) { break } }; Relacie; "druhé konto je prihlásené: $(JeDruhe)"
+            }
+        }
+        if (-not (JeDruhe)) {
+            Skus 'B3: samočinné prihlásenie na konzole' {
+                Stop-Process -Name mstsc -Force -ErrorAction SilentlyContinue
+                foreach ($x in @('AutoAdminLogon', '1'), @('ForceAutoLogon', '1'), @('DefaultUserName', 'zorapokus'), @('DefaultDomainName', $env:COMPUTERNAME), @('DefaultPassword', $druhe.GetNetworkCredential().Password)) { Set-ItemProperty $k $x[0] $x[1] -Type String }
+                tscon (Get-Process -Id $PID).SessionId /dest:console 2>&1; Start-Sleep 4; tsdiscon (Get-Process -Id $PID).SessionId 2>&1; foreach ($i in 1..10) { Start-Sleep 6; if (JeDruhe) { break } }; Relacie; "druhé konto je prihlásené: $(JeDruhe)"
+                Remove-ItemProperty $k DefaultPassword -ErrorAction SilentlyContinue
+            }
+        }
+        Skus "B: čo sa po prihlásení druhého konta spustilo ($caka)" { Cakaj 12; Relacie; Dennik $t0; $null = cmdkey /delete:TERMSRV/127.0.0.1 }
     }
     'pozadie' {
-        $ba = 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'
-        [string[]] $siroko = 'HKCU', 'HKLM\SYSTEM\CurrentControlSet\Services\bam', 'HKLM\SYSTEM\CurrentControlSet\Control\Power', 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\BackgroundModel', 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\BackgroundModel'
-        $cb = [Windows.Automation.ControlType]::ComboBox; $sel = [Windows.Automation.SelectionItemPattern]::Pattern; $exp = [Windows.Automation.ExpandCollapsePattern]::Pattern
-        function Vyber($okno) { $okno.FindAll($vsade, (Pod $Aut::ControlTypeProperty $cb)) | Where-Object { "$($_.Current.Name) $($_.Current.AutomationId)" -match 'background' } | Select-Object -First 1 }
-        function Polozky($c) { $c.GetCurrentPattern($exp).Expand(); Start-Sleep 1; $c.FindAll($vsade, (Pod $Aut::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem))) }
-        function Vybrane($c) { try { ($c.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) -join ',' } catch { "($_)" } }
-        $inv = [Windows.Automation.InvokePattern]::Pattern; $druhy = [Windows.Automation.ControlType]
+        OdkryPlochu
+        $ba = 'HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'; $bp = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications'
+        $cb = [Windows.Automation.ControlType]::ComboBox; $exp = [Windows.Automation.ExpandCollapsePattern]::Pattern; $inv = [Windows.Automation.InvokePattern]::Pattern; $druhy = [Windows.Automation.ControlType]
         function Klik($e) { if ($e.GetCurrentPropertyValue($Aut::IsInvokePatternAvailableProperty)) { $e.GetCurrentPattern($inv).Invoke() } elseif ($e.GetCurrentPropertyValue($Aut::IsExpandCollapsePatternAvailableProperty)) { $e.GetCurrentPattern($exp).Expand() } }
-        # Zoznam aplikácií > hľadať > Ďalšie možnosti > Rozšírené možnosti.
-        function Strana([string] $meno, [switch] $podrobne) {
-            ZavriNastavenia; $o = Nastavenia 'appsfeatures' 5
-            $polia = $o.FindAll($vsade, (Pod $Aut::ControlTypeProperty $druhy::Edit)); if ($podrobne) { P "polia: $(($polia | ForEach-Object { "'$($_.Current.Name)' <$($_.Current.AutomationId)>" }) -join ', ')" }
-            $pole = $polia | Where-Object { $_.Current.Name -notmatch 'Find a setting' } | Select-Object -Last 1
-            $pole.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($meno); Start-Sleep 3
-            if ($podrobne) { P "po hľadaní: $(Texty $o 70)" }
-            $viac = $o.FindAll($vsade, (Pod $Aut::ControlTypeProperty $druhy::Button)) | Where-Object { $_.Current.Name -match 'More options' } | Select-Object -First 1
-            if (-not $viac) { P "$meno`: chýba More options"; return }
-            Klik $viac; Start-Sleep 2
-            $ponuka = $o.FindAll($vsade, (Pod $Aut::NameProperty 'Advanced options')) | Select-Object -First 1; if (-not $ponuka) { $ponuka = $koren.FindFirst($vsade, (Pod $Aut::NameProperty 'Advanced options')) }
-            if ($podrobne) { P "ponuka: $((@($o.FindAll($vsade, (Pod $Aut::ControlTypeProperty $druhy::MenuItem))) | ForEach-Object { $_.Current.Name }) -join ', ')" }
-            if (-not $ponuka) { P "$meno`: bez Advanced options"; return }
-            Klik $ponuka; Start-Sleep 4; if ($podrobne) { P "strana: $(Texty $o 90)"; P "výbery: $(($o.FindAll($vsade, (Pod $Aut::ControlTypeProperty $cb)) | ForEach-Object { "'$($_.Current.Name)' <$($_.Current.AutomationId)>" }) -join ', ')" }
-            $o
+        function Hodnoty($rod, $h) { $k = "$bp\$rod"; if (Test-Path $k) { Remove-Item $k -Recurse -Force }; if ($h) { $null = New-Item $k -Force; foreach ($x in $h.Keys) { Set-ItemProperty $k $x $h[$x] -Type DWord } } }
+        $nikdy = @{ DisabledByUser = 1; Disabled = 1; IgnoreBatterySaver = 0; SleepDisabled = 1; SleepIgnoreBatterySaver = 0 }
+        # Program spustený v mene balíka sa opýta Windows, či smie bežať na pozadí.
+        "`$ErrorActionPreference = 'Stop'; try { `$null = [Windows.ApplicationModel.Background.BackgroundExecutionManager, Windows.ApplicationModel.Background, ContentType = WindowsRuntime]; `$null = [Windows.ApplicationModel.Package, Windows.ApplicationModel, ContentType = WindowsRuntime]; `$t = `"`$([Windows.ApplicationModel.Package]::Current.Id.Name) `$([Windows.ApplicationModel.Background.BackgroundExecutionManager]::GetAccessStatus())`" } catch { `$t = `"chyba `$(`$_.Exception.Message)`" }; [IO.File]::WriteAllText('$zlozka\pristup.txt', `$t)" | Set-Content "$zlozka\pristup.ps1"
+        function Pristup([string] $rod, [string] $app) {
+            Remove-Item "$zlozka\pristup.txt" -ErrorAction SilentlyContinue
+            $v = powershell.exe -NoProfile -Command "Invoke-CommandInDesktopPackage -PackageFamilyName '$rod' -AppId '$app' -Command powershell.exe -Args '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $zlozka\pristup.ps1' -PreventBreakaway" 2>&1 | Out-String
+            foreach ($i in 1..20) { Start-Sleep -Milliseconds 700; if (Test-Path "$zlozka\pristup.txt") { Start-Sleep -Milliseconds 300; return (Get-Content "$zlozka\pristup.txt" -Raw).Trim() } }
+            "bez odpovede: $(($v -replace '\s+', ' ').Substring(0, [Math]::Min(200, ($v -replace '\s+', ' ').Length)))"
         }
-        Skus 'BackgroundAccessApplications na začiatku' { Vypis $ba }
-        $appky = Ps5 'Get-StartApps | Where-Object AppID -Match "^[^\\ ]+_[a-z0-9]{13}!" | ForEach-Object { "$($_.AppID)`t$($_.Name)" }'
-        P "aplikácie: $($appky -replace "`t", ' = ' -join '; ')"
-        $maju = @()
-        $mena = [ordered]@{ 'Weather' = 'Microsoft.BingWeather'; 'Get Help' = 'Microsoft.GetHelp'; 'Feedback Hub' = 'Microsoft.WindowsFeedbackHub'; 'Media Player' = 'Microsoft.ZuneMusic'; 'Microsoft To Do' = 'Microsoft.Todos'; 'Phone Link' = 'Microsoft.YourPhone'; 'Solitaire' = 'Microsoft.MicrosoftSolitaireCollection'; 'Clipchamp' = 'Clipchamp.Clipchamp'; 'Copilot' = 'Microsoft.MicrosoftOfficeHub'; 'Outlook' = 'Microsoft.OutlookForWindows'; 'Microsoft Teams' = 'MSTeams'; 'News' = 'Microsoft.BingNews'; 'Sticky Notes' = 'Microsoft.MicrosoftStickyNotes'; 'Clock' = 'Microsoft.WindowsAlarms'; 'Game Bar' = 'Microsoft.XboxGamingOverlay'; 'Calculator' = 'Microsoft.WindowsCalculator' }
-        $rody = @{}
-        Skus 'ktoré aplikácie majú voľbu' {
+        foreach ($x in @('Microsoft.BingWeather_8wekyb3d8bbwe', 'App'), @('Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe', 'App'), @('Microsoft.WindowsTerminal_8wekyb3d8bbwe', 'App'), @('Microsoft.YourPhone_8wekyb3d8bbwe', 'App'), @('Microsoft.Todos_8wekyb3d8bbwe', 'App')) {
+            Skus "účinok očami balíka: $($x[0])" {
+                $k = "$bp\$($x[0])"; "kľúč na začiatku: $(Test-Path $k)"
+                "bez hodnôt: $(Pristup $x[0] $x[1])"
+                Hodnoty $x[0] $nikdy; "všetkých päť: $(Pristup $x[0] $x[1])"
+                Hodnoty $x[0] @{ DisabledByUser = 1 }; "iba DisabledByUser: $(Pristup $x[0] $x[1])"
+                Hodnoty $x[0] @{ Disabled = 1 }; "iba Disabled: $(Pristup $x[0] $x[1])"
+                Hodnoty $x[0] @{ DisabledByUser = 1; Disabled = 1 }; "DisabledByUser a Disabled: $(Pristup $x[0] $x[1])"
+                Hodnoty $x[0] @{ IgnoreBatterySaver = 1; Disabled = 0; DisabledByUser = 0 }; "Vždy: $(Pristup $x[0] $x[1])"
+                Hodnoty $x[0] $null; "po zmazaní: $(Pristup $x[0] $x[1])"; Vypis "$ba\$($x[0])"
+            }
+        }
+        Skus 'systémové súčasti v okne: Get Help, Phone Link, Game Bar' {
+            foreach ($r in 'Microsoft.GetHelp', 'Microsoft.YourPhone', 'Microsoft.XboxGamingOverlay') { Hodnoty "$($r)_8wekyb3d8bbwe" $nikdy }
             $prva = $true
-            foreach ($m in $mena.Keys) {
-                $rod = "$($mena[$m])_$(if ($m -eq 'Clipchamp') { 'yxz26nhyzhsrt' } else { '8wekyb3d8bbwe' })"; $rody[$m] = $rod
-                try { $o = Strana $m -podrobne:$prva; if ($prva) { Snimka 'aplikacia' 560 }; $prva = $false; $c = if ($o) { Vyber $o }; "$m | $rod | $(if ($c) { "voľba: $(Vybrane $c)" } else { 'voľba nie je' })"; if ($c) { $script:maju += $m } } catch { "$m`: $_"; $prva = $false }
-            }
-        }
-        if ($maju.Count) {
-            $prva = $maju[0]
-            Skus "prepínanie v okne: $prva" {
-                $o = Strana $prva; $c = Vyber $o; "prvok <$($c.Current.AutomationId)> '$($c.Current.Name)'"; $n = @(Polozky $c | ForEach-Object { $_.Current.Name }); "voľby: $($n -join ' | ')"; $c.GetCurrentPattern($exp).Collapse()
-                foreach ($m in @($n | Where-Object { $_ -match 'Never' }) + @($n | Where-Object { $_ -match 'Power' }) + @($n | Where-Object { $_ -match 'Always' }) + @($n | Where-Object { $_ -match 'Never' })) {
-                    $s1 = [Reg]::Snimka($siroko); (Polozky $c | Where-Object { $_.Current.Name -eq $m }).GetCurrentPattern($sel).Select(); Start-Sleep 1; try { $c.GetCurrentPattern($exp).Collapse() } catch {}; Start-Sleep 2
-                    "$m (okno: $(Vybrane $c))"; Rozdiel $s1 ([Reg]::Snimka($siroko)); "   celý kľúč:"; Vypis "$ba\$($rody[$prva])"
-                }
-                $script:nikdy = Get-Item "HKCU:\$($ba.Substring(5))\$($rody[$prva])"
-            }
-            if ($maju.Count -gt 1) {
-                $druha = $maju[1]; $kk = "HKCU:\$($ba.Substring(5))\$($rody[$druha])"
-                Skus "vlastný zápis: $druha" {
-                    'pred:'; Vypis "$ba\$($rody[$druha])"
-                    if (-not (Test-Path $kk)) { $null = New-Item $kk -Force }
-                    foreach ($h in $nikdy.GetValueNames()) { Set-ItemProperty $kk $h $nikdy.GetValue($h) -Type $nikdy.GetValueKind($h) }
-                    'po:'; Vypis "$ba\$($rody[$druha])"; $o = Strana $druha; "okno ukazuje: $(Vybrane (Vyber $o))"; Snimka 'nikdy'
-                    Remove-Item $kk -Recurse; $o = Strana $druha; "po zmazaní kľúča okno ukazuje: $(Vybrane (Vyber $o))"
-                    foreach ($h in 'Disabled', 'DisabledByUser') { $null = New-Item $kk -Force; Set-ItemProperty $kk $h 1 -Type DWord; $o = Strana $druha; "iba $h = 1: okno $(Vybrane (Vyber $o))" }
-                }
+            foreach ($m in 'Get Help', 'Phone Link', 'Game Bar') {
+                try {
+                    ZavriNastavenia; $o = Nastavenia 'appsfeatures' 5
+                    $s = $o.FindAll($vsade, (Pod $Aut::NameProperty 'System components')) | Where-Object { $_.GetCurrentPropertyValue($Aut::IsInvokePatternAvailableProperty) } | Select-Object -First 1
+                    if (-not $s) { $s = $o.FindAll($vsade, $vsetko) | Where-Object { $_.Current.Name -match '^System components' -and $_.GetCurrentPropertyValue($Aut::IsInvokePatternAvailableProperty) } | Select-Object -First 1 }
+                    if (-not $s) { "$m`: nenašiel som System components"; continue }
+                    Klik $s; Start-Sleep 4; if ($prva) { "strana: $(Texty $o 110)"; $prva = $false }
+                    $riadok = $o.FindAll($vsade, (Pod $Aut::ControlTypeProperty $druhy::ListItem)) | Where-Object { $_.Current.Name -match "^$m" } | Select-Object -First 1
+                    $viac = $riadok.FindAll($vsade, (Pod $Aut::ControlTypeProperty $druhy::Button)) | Select-Object -First 1; Klik $viac; Start-Sleep 2
+                    $p = $o.FindFirst($vsade, (Pod $Aut::NameProperty 'Advanced options')); if (-not $p) { "$m`: bez Advanced options"; continue }; Klik $p; Start-Sleep 4
+                    $c = $o.FindAll($vsade, (Pod $Aut::ControlTypeProperty $cb)) | Where-Object { $_.Current.AutomationId -match 'Background' } | Select-Object -First 1
+                    "$m`: $(if ($c) { ($c.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) -join ',' } else { 'voľba nie je' })"
+                } catch { "$m`: $_" }
             }
         }
     }

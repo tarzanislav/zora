@@ -15,18 +15,18 @@ jobs:
   pokus:
     name: ${{ matrix.cast }}
     runs-on: windows-11-arm
-    timeout-minutes: 25
+    timeout-minutes: 32
     strategy:
       fail-fast: false
       matrix:
-        cast: [udaje, spustenie, prihlasenie, pozadie, edge]
+        cast: [prihlasenie, ochrana, pozadie, store]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Pokus
         shell: pwsh
-        timeout-minutes: 18
+        timeout-minutes: 26
         run: ./.github/pokus/pokus.ps1 -Cast ${{ matrix.cast }}
       - name: Výstup 1
         if: always()
