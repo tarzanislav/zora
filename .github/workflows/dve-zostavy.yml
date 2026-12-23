@@ -28,9 +28,9 @@ jobs:
       matrix:
         include:
           - { nazov: prva, priecinok: zora }
-          - { nazov: druha, priecinok: zora }
           - { nazov: iny-priecinok, priecinok: celkom/inde }
-          - { nazov: bez-brepro, priecinok: zora }
+          # knižnice sú na inom mieste, ako u niekoho s iným menom konta
+          - { nazov: ine-kniznice, priecinok: zora }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,7 @@ jobs:
           NAZOV: ${{ matrix.nazov }}
         run: |
           rustup toolchain install
-          if [ "$NAZOV" = bez-brepro ]; then sed -i '/Brepro"/d' .cargo/config.toml; fi
+          if [ "$NAZOV" = ine-kniznice ]; then export CARGO_HOME="$RUNNER_TEMP/kniznice"; fi
           ZORA_COMMIT="$(git rev-parse HEAD)" cargo build --release --locked -p zora-app
           cp target/release/Zora.exe "$RUNNER_TEMP/$NAZOV.exe"
           echo "::notice::$NAZOV: $(sha256sum < target/release/Zora.exe), obraz ${ImageVersion:-?}"
@@ -67,13 +67,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh run download "$GITHUB_RUN_ID"
-          for iny in druha iny-priecinok bez-brepro; do
-            if cmp -s prva/prva.exe "$iny/$iny.exe"; then
+          for iny in iny-priecinok ine-kniznice; do
+            if cmp prva/prva.exe "$iny/$iny.exe"; then
               echo "::notice::$iny: rovnaký súbor ako prvá zostava"
             else
-              bajtov="$( { cmp -l prva/prva.exe "$iny/$iny.exe" 2>/dev/null || true; } | wc -l)"
-              echo "::warning::$iny: iný súbor, líši sa bajtov $bajtov; veľkosti $(stat -c %s prva/prva.exe) a $(stat -c %s "$iny/$iny.exe")"
-              { cmp -l prva/prva.exe "$iny/$iny.exe" 2>/dev/null || true; } | awk 'NR <= 60'
-              diff <(strings -n 8 prva/prva.exe) <(strings -n 8 "$iny/$iny.exe") | awk 'NR <= 60' || true
+              echo "::warning::$iny: iný súbor než prvá zostava"
+              # čím sa líšia: texty, ktoré sú iba v jednom z nich
+              diff <(strings -n 8 prva/prva.exe) <(strings -n 8 "$iny/$iny.exe") | awk 'NR <= 40' || true
             fi
           done

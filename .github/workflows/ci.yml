@@ -108,6 +108,11 @@ jobs:
             | sed -E -f .github/anotacie.sed
       - name: Zostavenie a ochrany hotového programu
         uses: ./.github/actions/zostavenie
+      # Vydanie sa tu nezostavuje. Tá istá kontrola ako v ňom iba povie, čo mu ešte chýba.
+      - name: Čo chýba do vydania
+        run: |
+          verzia="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          cargo xtask release "v$verzia" | sed 's/^::error/::notice/' || true
       - name: Okno ukazuje voľby a bez potvrdenia nič nemení
         shell: pwsh
         run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
