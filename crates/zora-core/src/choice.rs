@@ -73,6 +73,25 @@ impl Setting {
     }
 }
 
+/// Oddelí z výberu to, čo nie je voľba katalógu: označenie sa začína na `prefix` a patrí do zoznamu `all`.
+/// Neznáme alebo opakované označenie a text pri ňom sú chyba.
+pub fn separate<'a, T>(
+    all: &'a [T],
+    prefix: &str,
+    id_of: impl Fn(&T) -> &String,
+    choices: Vec<Choice>,
+) -> Result<(Vec<&'a T>, Vec<Choice>), String> {
+    let (wanted, others): (Vec<Choice>, Vec<Choice>) =
+        (choices.into_iter()).partition(|choice| choice.id.starts_with(prefix));
+    let mut found: Vec<&T> = Vec::new();
+    for Choice { id, text } in wanted {
+        let item = all.iter().find(|item| *id_of(item) == id);
+        let item = item.filter(|_| text.is_none() && found.iter().all(|own| *id_of(own) != id));
+        found.push(item.ok_or_else(|| format!("{id}: ZORA to nepozná alebo je to dvakrát"))?);
+    }
+    Ok((found, others))
+}
+
 /// Prečo sa tieto voľby nedajú vybrať naraz, ak sa niektoré dve vylučujú.
 pub fn conflict<'a>(chosen: impl IntoIterator<Item = &'a Setting>) -> Option<String> {
     let mut seen: Vec<&Setting> = Vec::new();
