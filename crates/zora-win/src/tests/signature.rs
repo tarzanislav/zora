@@ -127,7 +127,7 @@ const CLEAN: &str = r"
     foreach ($meno in 'ZORA-hlavny', 'ZORA-zalozny') {
         if ([Security.Cryptography.CngKey]::Exists($meno, $kde)) { [Security.Cryptography.CngKey]::Open($meno, $kde).Delete() }
     }
-    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ZORA skuska' | Remove-Item -DeleteKey
+    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ZORA skuska' | ForEach-Object { Remove-Item $_.PSPath -DeleteKey }
 ";
 const CERTIFICATE: &str = r"
     $ErrorActionPreference = 'Stop'
