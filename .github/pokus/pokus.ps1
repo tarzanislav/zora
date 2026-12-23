@@ -267,7 +267,7 @@ switch ($Cast) {
         function OknoOchrany([string] $kedy) {
             Skus "OCHRANA: okno ($kedy)" {
                 $p = Start-Process SystemPropertiesProtection.exe -PassThru; Start-Sleep 7; $o = $koren.FindAll($deti, (Pod $Aut::ClassNameProperty '#32770')) | Where-Object { (Texty $_ 60) -match 'System Restore' } | Select-Object -First 1
-                Texty $o 40; [void] [Okno]::SetForegroundWindow([IntPtr] $o.Current.NativeWindowHandle); Start-Sleep 1; Snimka "ochrana-$($kedy -replace '[^A-Za-z0-9]')" 720
+                Texty $o 40; [void] [Okno]::SetForegroundWindow([IntPtr] $o.Current.NativeWindowHandle); 
                 Get-Process SystemPropertiesProtection -ErrorAction SilentlyContinue | Stop-Process -Force
             }
         }
@@ -276,31 +276,16 @@ switch ($Cast) {
         function Stav { "   RPSessionInterval $((Get-ItemProperty $ks).RPSessionInterval), LastIndex $((Get-ItemProperty $ks).LastIndex), zväzkov v SPP: $(@((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SPP\Clients' -ErrorAction SilentlyContinue).'{09F7EDC5-294E-4180-AF6A-FB0E6A0E9513}' | Where-Object { $_ }).Count)"
             "   body: $((Get-CimInstance -Namespace root/default SystemRestore -ErrorAction Stop | ForEach-Object { "$($_.SequenceNumber) '$($_.Description)'" }) -join '; '), tieňové kópie $(@(Get-CimInstance Win32_ShadowCopy).Count)" }
         $bod = @{ Description = 'ZoraPokus WMI'; RestorePointType = [uint32] 12; EventType = [uint32] 100 }
-        Skus '1. výslovne vypnutá: Enable, Disable' { Stav; Sr Enable @{ Drive = 'C:\' }; Start-Sleep 3; Stav; Sr Disable @{ Drive = 'C:\' }; Start-Sleep 3; Stav }; OknoOchrany '1 vypnuta'
-        Skus '2. API po výslovnom vypnutí' { [Reg]::Obnova(100, 0); Start-Sleep 8; Stav }; OknoOchrany '2 po API'
-        Skus '3. Disable s existujúcim bodom, bez limitu 24 h, potom WMI' { Set-ItemProperty $ks SystemRestorePointCreationFrequency 0 -Type DWord; Sr Disable @{ Drive = 'C:\' }; Start-Sleep 60; 'po minúte:'; Stav; Sr CreateRestorePoint $bod; Start-Sleep 15; Stav }; OknoOchrany '3 po WMI'
+        Skus '1. bod cez API na čistom stroji' { Stav; [Reg]::Obnova(100, 0); Start-Sleep 8; Stav }
+        Skus '3. Disable s existujúcim bodom, bez limitu 24 h, potom WMI' { Set-ItemProperty $ks SystemRestorePointCreationFrequency 0 -Type DWord; Sr Disable @{ Drive = 'C:\' }; Start-Sleep 60; 'po minúte:'; Stav; Sr CreateRestorePoint $bod; Start-Sleep 40; Stav }; OknoOchrany '3 po WMI'
         Skus '4. zapnutá, bez limitu, API dvakrát' { Sr Enable @{ Drive = 'C:\' }; foreach ($i in 1, 2) { [Reg]::Obnova(100, 0); Start-Sleep 8; Stav } }
         Skus '5. politika DisableSR' { $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore'; $null = New-Item $k -Force; Set-ItemProperty $k DisableSR 1 -Type DWord; [Reg]::Obnova(100, 0); Start-Sleep 5; Stav; try { Sr CreateRestorePoint $bod } catch { "WMI: $_" }; Remove-Item $k -Recurse }
     }
     'meranie' {
-        OdkryPlochu; [Okno]::Klaves(27); Start-Sleep 240
-        Skus 'stroj' { $c = Get-CimInstance Win32_ComputerSystem; "logických procesorov $($c.NumberOfLogicalProcessors), pamäť $([int] ($c.TotalPhysicalMemory / 1MB)) MB, od štartu $([int] ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalMinutes) min" }
-        foreach ($i in 1..3) { Skus "meranie $i" { Zmeraj 60 }; if ($i -lt 3) { Start-Sleep 180 } }
-        Skus 'denník štartu, správca' { DennikStartu }
-        Skus 'BEŽNÉ KONTO' { Bezne 'bezne-meranie' }
-        foreach ($i in 1, 2) { Skus "WinSxS $i" { $z = Get-Date; dism.exe /English /Online /Cleanup-Image /AnalyzeComponentStore | Where-Object { $_ -match ':' -and $_ -notmatch 'Version' }; "trvanie $([int] ((Get-Date) - $z).TotalSeconds) s" } }
+        OdkryPlochu; [Okno]::Klaves(27); Start-Sleep 540
+        foreach ($i in 1..5) { Skus "meranie $i, od štartu $([int] ((Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime).TotalMinutes) min" { Zmeraj 60 }; Start-Sleep 45 }
     }
     'odlahcenie' {
-        Skus 'A. balíky: meno | rodinné meno | názov | MB | NonRemovable | druh | pripravený pre nové kontá' {
-            Ps5 '$n = @{}; $null = [Windows.Management.Deployment.PackageManager, Windows.Management.Deployment, ContentType = WindowsRuntime]; [Windows.Management.Deployment.PackageManager]::new().FindPackages() | ForEach-Object { try { $n[$_.Id.FamilyName] = $_.DisplayName } catch {} }
-                $pr = @(Get-AppxProvisionedPackage -Online | ForEach-Object DisplayName)
-                "pripravených $($pr.Count)"
-                Get-AppxPackage -AllUsers | Sort-Object Name, Version | ForEach-Object { $v = if ($_.InstallLocation -and (Test-Path -LiteralPath $_.InstallLocation)) { [math]::Round((Get-ChildItem -LiteralPath $_.InstallLocation -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum / 1MB, 1) } else { "?" }; "$($_.Name) | $($_.PackageFamilyName) | $($n[$_.PackageFamilyName]) | $v | $($_.NonRemovable) | $(if ($_.IsFramework) { "rámec" } else { $_.SignatureKind }) | $(if ($pr -contains $_.Name) { "áno" } else { "nie" })" }'
-        }
-        Skus 'B. schopnosti: nainštalované | stav | MB inštalácia | MB stiahnutie' {
-            Ps5 '$v = Get-WindowsCapability -Online -LimitAccess; "spolu $(@($v).Count), nainštalovaných $(@($v | Where-Object State -eq Installed).Count)"; $v | Where-Object State -eq Installed | ForEach-Object { $x = Get-WindowsCapability -Online -LimitAccess -Name $_.Name; "$($x.Name) | $($x.State) | $([math]::Round($x.InstallSize / 1MB, 1)) | $([math]::Round($x.DownloadSize / 1MB, 1)) | $($x.DisplayName)" }'
-        }
-        Skus 'B. súčasti systému zapnuté' { Ps5 '$v = Get-WindowsOptionalFeature -Online; "spolu $(@($v).Count)"; $v | Where-Object State -eq Enabled | ForEach-Object { $x = Get-WindowsOptionalFeature -Online -FeatureName $_.FeatureName; "$($x.FeatureName) | $($x.State) | reštart $($x.RestartRequired) | $($x.DisplayName)" }; "vypnuté: $((@($v | Where-Object State -ne Enabled) | ForEach-Object { "$($_.FeatureName)=$($_.State)" }) -join ", ")"' }
         $rod = 'Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe'; $meno = 'Microsoft.MicrosoftSolitaireCollection'
         $kde = Ps5 "(Get-AppxPackage $meno).InstallLocation"
         $vs = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore'
@@ -309,14 +294,9 @@ switch ($Cast) {
         function Prikaz([string] $co) { $z = Get-Date; $v = Ps5 "try { $co -ErrorAction Stop | Out-Null; 'v poriadku' } catch { 'chyba 0x{0:X8}: {1}' -f `$_.Exception.HResult, (`$_.Exception.Message -replace '\s+', ' ') }"; "$co -> $((($v -join ' ')[0..260]) -join '') ($([int] ((Get-Date) - $z).TotalSeconds) s)"; Start-Sleep 4; StavBalika }
         Skus 'D. odinštalovanie Solitaire' {
             "priečinok $(Split-Path $kde -Leaf)"; StavBalika
-            Prikaz "Get-AppxPackage $meno | Remove-AppxPackage"
-            Prikaz "Add-AppxPackage -RegisterByFamilyName -MainPackage $rod"
-            Prikaz "Get-AppxPackage $meno | Remove-AppxPackage"
-            Prikaz "Add-AppxPackage -Register '$kde\AppxManifest.xml' -DisableDevelopmentMode"
-            'odstránenie z prípravy pre nové kontá, konto ju ešte má:'
             Prikaz "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -eq $meno | Remove-AppxProvisionedPackage -Online"
-            Prikaz "Get-AppxPackage $meno | Remove-AppxPackage"
-            Start-Sleep 30; 'po pol minúte:'; StavBalika
+            Prikaz "Get-AppxPackage -AllUsers $meno | Remove-AppxPackage -AllUsers"
+            Start-Sleep 60; 'po minúte:'; StavBalika
             Prikaz "Add-AppxPackage -RegisterByFamilyName -MainPackage $rod"
             Prikaz "Add-AppxPackage -Register '$kde\AppxManifest.xml' -DisableDevelopmentMode"
         }
