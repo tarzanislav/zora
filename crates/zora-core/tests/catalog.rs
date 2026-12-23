@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use zora_core::catalog::{self, Problem, embedded, load};
+use zora_core::catalog::{self, Operation, Problem, Setting, embedded, load};
 
 const TIME_ZONE: &str = r#"{ "time-zone": { "id": "Central Europe Standard Time" } }"#;
 const ACCOUNT_REGISTRY: &str = r#"{ "registry": { "label": "vzor", "unset": "nič",
@@ -81,6 +81,7 @@ fn embedded_catalog_is_valid() {
             "pocitac.skupina",
             "pocitac.nazov",
             "pocitac.obrazovka-spanok",
+            "pocitac.spanok-v-sieti",
             "pocitac.veko-tlacidlo",
             "pocitac.edge-na-pozadi",
             "pocitac.edge-bez-uvodu",
@@ -134,7 +135,7 @@ fn embedded_settings_are_grouped_and_recommended() {
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [7, 3, 3, 2, 5, 3, 5, 3, 3]);
+    assert_eq!(counts, [7, 3, 3, 3, 5, 3, 5, 3, 3]);
     // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať, a týchto.
     let optional: Vec<_> = catalog
         .settings
@@ -144,7 +145,11 @@ fn embedded_settings_are_grouped_and_recommended() {
         .collect();
     assert_eq!(
         optional,
-        ["pocitac.telemetria-na-minimum", "konto.bez-priehladnosti"]
+        [
+            "pocitac.spanok-v-sieti",
+            "pocitac.telemetria-na-minimum",
+            "konto.bez-priehladnosti"
+        ]
     );
 }
 
@@ -229,18 +234,72 @@ fn registry_and_service_need_words_for_people() {
     }
 }
 
-/// Dve voľby s tým istým miestom by sa pri spoločnom výbere navzájom prepisovali.
+/// Dve voľby s tým istým miestom by sa pri spoločnom výbere navzájom prepisovali. Smú ho mať, iba keď
+/// sa vybrať naraz nedajú.
 #[test]
-fn embedded_settings_do_not_share_a_place() {
+fn embedded_settings_share_a_place_only_when_they_exclude_each_other() {
     let settings = embedded().unwrap().settings;
-    let places: Vec<String> = settings
-        .iter()
-        .flat_map(|s| &s.operations)
-        // Písmeno sieťového disku a server určí až človek.
-        .filter_map(|o| Some(format!("{:?}", o.place()?).to_ascii_lowercase()))
-        .collect();
-    let unique: HashSet<_> = places.iter().collect();
-    assert_eq!(unique.len(), places.len());
+    // Písmeno sieťového disku a server určí až človek.
+    let places = |setting: &Setting| -> Vec<String> {
+        let places = setting.operations.iter().filter_map(Operation::place);
+        places
+            .map(|place| format!("{place:?}").to_ascii_lowercase())
+            .collect()
+    };
+    let mut rivals = Vec::new();
+    for (index, setting) in settings.iter().enumerate() {
+        let own = places(setting);
+        assert_eq!(own.iter().collect::<HashSet<_>>().len(), own.len());
+        for other in &settings[..index] {
+            let shared = places(other).iter().any(|place| own.contains(place));
+            assert_eq!(shared, setting.conflicts_with(other), "{}", setting.id);
+            if shared {
+                rivals.push([other.id.as_str(), setting.id.as_str()]);
+            }
+        }
+    }
+    assert_eq!(
+        rivals,
+        [["pocitac.obrazovka-spanok", "pocitac.spanok-v-sieti"]]
+    );
+}
+
+#[test]
+fn rivals_must_be_declared_and_never_both_recommended() {
+    let power = |ac: u32| {
+        format!(
+            r#"{{ "power": {{ "subgroup": "00000000-0000-0000-0000-000000000001",
+                "setting": "00000000-0000-0000-0000-000000000002", "ac": {ac}, "dc": null }} }}"#
+        )
+    };
+    let pair = |second: u32, change: &dyn Fn(String) -> String| {
+        let first = setting("skuska.prva", "computer", &power(0));
+        let second = setting("skuska.druha", "computer", &power(second));
+        file(&[first, change(second)])
+    };
+    let excludes = |ids: &str| {
+        let ids = format!(r#""weakens_security": false, "excludes": [{ids}],"#);
+        move |text: String| text.replace(r#""weakens_security": false,"#, &ids)
+    };
+    let free = |text: String| text.replace(r#""recommended": true"#, r#""recommended": false"#);
+    let declared = excludes(r#""skuska.prva""#);
+
+    rejected(&pair(60, &|text| text), "má vylučovať");
+    rejected(&pair(60, &declared), "vopred zaškrtnuté");
+    let good = pair(60, &|text| free(declared(text)));
+    let settings = load([("skuska.json", good.as_str())]).unwrap().settings;
+    let [first, second] = &settings[..] else {
+        panic!("{settings:?}")
+    };
+    assert!(first.conflicts_with(second) && second.conflicts_with(first));
+    assert!(!first.conflicts_with(first));
+    // Rovnaký zápis v dvoch voľbách neprekáža.
+    assert!(load([("skuska.json", pair(0, &|text| text).as_str())]).is_ok());
+    for wrong in [r#""skuska.druha""#, r#""skuska.ina""#] {
+        let wrong = excludes(wrong);
+        let text = pair(0, &|text| free(wrong(text)));
+        rejected(&text, "v katalógu nie je");
+    }
 }
 
 #[test]

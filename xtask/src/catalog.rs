@@ -1,5 +1,5 @@
-//! Kontrola katalógu volieb a zoznamu programov: súbory sú správne a presne tie, ktoré sa zabudujú do
-//! programu.
+//! Kontrola katalógu volieb, šablón a zoznamu programov: súbory sú správne a presne tie, ktoré sa
+//! zabudujú do programu.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -7,6 +7,7 @@ use std::path::Path;
 
 use zora_core::catalog::{EMBEDDED, Problem, load};
 use zora_core::programs::{self, EMBEDDED as PROGRAMS};
+use zora_core::templates::{self, EMBEDDED as TEMPLATES};
 
 use crate::Outcome;
 use crate::report::Finding;
@@ -14,19 +15,25 @@ use crate::report::Finding;
 /// Overí priečinok `catalog/`.
 pub fn check(root: &Path) -> Result<Outcome, String> {
     let files = read_folder(&root.join("catalog"))?;
-    let mut findings = compare_with_embedded(&files, &[EMBEDDED, &[PROGRAMS]].concat());
-    // Zoznam programov má iný tvar než voľby.
-    let is_programs = |name: &String| name == PROGRAMS.0;
-    let settings = files.iter().filter(|(name, _)| !is_programs(name));
-    let settings = settings.map(|(name, text)| (name.as_str(), text.as_str()));
-    let (mut count, mut programs) = (0, 0);
+    let embedded = [EMBEDDED, &[TEMPLATES, PROGRAMS]].concat();
+    let mut findings = compare_with_embedded(&files, &embedded);
+    let text = |name: &str| files.get(name).map_or("", String::as_str);
+    // Šablóny a programy majú iný tvar než voľby; šablóny sa overujú až proti hotovému katalógu.
+    let settings = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .filter(|(name, _)| ![TEMPLATES.0, PROGRAMS.0].contains(name));
+    let (mut count, mut templates, mut programs) = (0, 0, 0);
     let mut problems = Vec::new();
-    match load(settings) {
-        Ok(catalog) => count = catalog.settings.len(),
+    let checked = load(settings).and_then(|catalog| {
+        count = catalog.settings.len();
+        templates::load(TEMPLATES.0, text(TEMPLATES.0), &catalog.settings)
+    });
+    match checked {
+        Ok(all) => templates = all.templates.len(),
         Err(found) => problems.extend(found),
     }
-    let list = files.get(PROGRAMS.0).map_or("", String::as_str);
-    match programs::load(PROGRAMS.0, list) {
+    match programs::load(PROGRAMS.0, text(PROGRAMS.0)) {
         Ok(list) => programs = list.programs.len(),
         Err(found) => problems.extend(found),
     }
@@ -34,7 +41,7 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
     Ok(Outcome {
         findings,
         summary: format!(
-            "súborov {}, správnych nastavení {count}, programov {programs}",
+            "súborov {}, správnych nastavení {count}, šablón {templates}, programov {programs}",
             files.len()
         ),
     })

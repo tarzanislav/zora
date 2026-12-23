@@ -32,5 +32,14 @@ $chybne = $zariadenia | Where-Object { $_.ConfigManagerErrorCode -notin 0, 22, 2
 Riadok 'zariadenia' ((@($chybne | ForEach-Object { "$(Upratane $_.Description):$($_.ConfigManagerErrorCode)" }) | Sort-Object -CaseSensitive) -join ' | ')
 $cakaju = 'Component Based Servicing\RebootPending', 'WindowsUpdate\Auto Update\RebootRequired' | Where-Object { Test-Path "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\$_" }
 Riadok 'restart' $(if ($cakaju) { 'áno' } else { 'nie' })
+$zapnuty = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+Riadok 'dni' ([Math]::Floor(((Get-Date) - $zapnuty).TotalDays))
+# 71 je Wi-Fi
+Riadok 'wifi' $(if (Get-NetAdapter -IncludeHidden | Where-Object InterfaceType -EQ 71) { 'áno' } else { 'nie' })
+$obraz = @($zariadenia | Where-Object PNPClass -EQ 'Display' | ForEach-Object Service)
+Riadok 'grafika' $(if ($obraz) { if ($obraz -ne 'BasicDisplay') { 'nie' } else { 'áno' } })
+$meno = "$env:COMPUTERNAME\$env:USERNAME"
+$programy = Get-CimInstance Win32_StartupCommand | Where-Object { $_.User -in 'Public', $meno -and $_.Name -ne 'SecurityHealth' }
+Riadok 'po starte' ((@($programy | ForEach-Object { Upratane $_.Name }) | Sort-Object -CaseSensitive) -join ' | ')
 Riadok 'zariadeni spolu' $zariadenia.Count
 exit 0

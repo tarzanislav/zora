@@ -1,5 +1,6 @@
 //! Spojenie okna s počítačom. Mimo Windows sa okno dá preložiť, ale nič nevie zistiť ani zmeniť.
 
+use zora_core::audit::Page;
 use zora_core::catalog::{Catalog, Setting};
 use zora_core::computer::Computer;
 use zora_core::drive::{Form, fill};
@@ -127,6 +128,17 @@ pub fn computer() -> Computer {
 #[cfg(not(windows))]
 pub fn computer() -> Computer {
     Computer::default()
+}
+
+/// Otvorí miesto v Nastaveniach Windows, nikdy s právami správcu.
+#[cfg(windows)]
+pub fn open_settings(page: Page) -> Result<(), String> {
+    zora_win::shell::open_settings(page).map_err(|error| error.to_string())
+}
+
+#[cfg(not(windows))]
+pub fn open_settings(_: Page) -> Result<(), String> {
+    Err("Nastavenia sú iba vo Windows.".to_owned())
 }
 
 /// Požiada Windows o bežný reštart.

@@ -19,7 +19,7 @@ use serde_json::Value;
 use serde_json::error::Category;
 
 use crate::catalog::{Setting, is_valid_id};
-use crate::choice::Choice;
+use crate::choice::{Choice, conflict};
 use crate::drive::{Field, Form, Password, Problem};
 use crate::programs::Program;
 
@@ -288,6 +288,10 @@ impl Profile {
                 }
             };
             return Err(format!("{} (voľba č. {number}): {problem}", setting.name));
+        }
+        let known = |choice: &Choice| catalog.iter().find(|setting| setting.id == choice.id);
+        if let Some(problem) = conflict(choices.iter().filter_map(known)) {
+            return Err(problem);
         }
         let profile = Self {
             look,

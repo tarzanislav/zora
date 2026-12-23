@@ -103,6 +103,7 @@ async function loadProfile(profile) {
     if (setting.drive) fillDrive(setting.drive, opened.drive);
     else setting.field.value = texts.get(setting.view.id) ?? "";
   }
+  remark = "";
   const notes = opened.notes;
   const looks = [...byId("look").options].map(({ value }) => value);
   if (looks.includes(opened.look)) showLook(opened.look);

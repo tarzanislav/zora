@@ -62,6 +62,8 @@ fn only_known_computer_settings_are_accepted() {
         &[EDGE, EXTENSIONS],
         &[EDGE, "pocitac.vymyslene"],
         &[EDGE, HELP, EDGE],
+        &[HELP, "pocitac.obrazovka-spanok", "pocitac.spanok-v-sieti"],
+        &["pocitac.spanok-v-sieti", "pocitac.obrazovka-spanok"],
         &[""],
         &["POCITAC.edge-na-pozadi"],
         &["pocitac.edge-na-pozadi "],

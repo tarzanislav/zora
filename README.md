@@ -7,10 +7,10 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 ## Ako sa používa
 
 1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
-2. Vyber voľby. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
+2. Vyber voľby. „Návrh pre tento počítač“ ho preskúma a povie, čo na ňom nastaviť, čo urobiť mimo ZORY a čo nie, vždy aj prečo; výber podľa šablóny pre slabý, kancelársky alebo výkonný počítač použije na jedno kliknutie a nič pritom nenastaví. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
 4. V skupine Programy vyber, čo sa má nainštalovať. ZORA súbory najprv stiahne a overí; po povolení Windows ukáže malé okienko so zoznamom, ten potvrď tiež. Programy, ktoré pridala, odinštaluje tlačidlo pod ich zoznamom.
-5. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho; „O počítači“ ukáže, čo je to za počítač. „Vrátiť zmeny“ vráti posledný beh.
+5. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho. „Vrátiť zmeny“ vráti posledný beh.
 6. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
 
 ## Viac počítačov
@@ -92,13 +92,13 @@ cargo xtask all           súkromie a katalóg
 
 | Priečinok | Obsah |
 |---|---|
-| `catalog/` | katalóg nastavení a zoznam programov |
-| `crates/zora-core` | jadro nezávislé od systému: katalóg, plán zmien, vykonanie, záznam a vrátenie |
+| `catalog/` | katalóg nastavení, šablóny a zoznam programov |
+| `crates/zora-core` | jadro nezávislé od systému: katalóg, šablóny a návrh, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows |
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
-| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad a ponuka Profil |
+| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil a návrh pre počítač |
 | `xtask/` | vlastné kontroly |
 
 Bezpečnostnú chybu nahlás podľa [SECURITY.md](SECURITY.md). Zmeny sú v [docs/zmeny.md](docs/zmeny.md).

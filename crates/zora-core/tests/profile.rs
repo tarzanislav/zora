@@ -19,9 +19,10 @@ fn with(entries: &str) -> Result<Loaded, String> {
     read(&format!(r#"{{"format":1,"volby":[{entries}]}}"#))
 }
 
-/// Celý katalóg s vyplnenými textami.
+/// Celý katalóg s vyplnenými textami, z protichodných volieb iba prvá.
 fn everything() -> Profile {
-    let choices = catalog().into_iter().map(|setting| Choice {
+    let settings = catalog().into_iter().filter(|s| s.excludes.is_empty());
+    let choices = settings.map(|setting| Choice {
         text: setting.field().map(|field| field.example.clone()),
         id: setting.id,
     });
@@ -216,6 +217,33 @@ fn wrong_file_is_refused_with_a_reason() {
     let utf16: Vec<u8> = EXAMPLE.encode_utf16().flat_map(u16::to_le_bytes).collect();
     let problem = Profile::read(&*utf16, &catalog(), &[]).unwrap_err();
     assert!(problem.contains("JSON") || problem.contains("UTF-8"));
+}
+
+#[test]
+fn settings_that_exclude_each_other_refuse_the_whole_profile() {
+    let [screen, sleep] = ["obrazovka-spanok", "spanok-v-sieti"];
+    let entry = |id: &str| format!(r#"{{"id":"pocitac.{id}"}}"#);
+    for one in [screen, sleep] {
+        assert_eq!(with(&entry(one)).unwrap().profile.choices.len(), 1);
+    }
+    for [first, second] in [[screen, sleep], [sleep, screen]] {
+        let both = format!("{}, {}", entry(first), entry(second));
+        assert!(with(&both).unwrap_err().contains("vylučujú"));
+    }
+    // Ani okno taký profil neuloží.
+    let choices = [screen, sleep].map(|id| Choice {
+        id: format!("pocitac.{id}"),
+        text: None,
+    });
+    let both = Profile {
+        choices: choices.into(),
+        ..Profile::default()
+    };
+    assert!(
+        both.to_json(&catalog(), &[])
+            .unwrap_err()
+            .contains("vylučujú")
+    );
 }
 
 #[test]

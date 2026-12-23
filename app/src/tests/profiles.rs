@@ -294,6 +294,34 @@ fn unattended_run_sets_everything_and_says_it_with_zero() {
     assert_eq!(bench.undo(bench.session()).title, "Hotovo");
 }
 
+/// Protichodné voľby neuloží okno ani ich nevykoná beh bez otázok.
+#[test]
+fn settings_that_exclude_each_other_are_refused_everywhere() {
+    let bench = Bench::new("protichodne");
+    let rivals = ["pocitac.obrazovka-spanok", "pocitac.spanok-v-sieti"];
+    let both = rivals.map(|id| (id, None));
+    let saved = bench.save(draft(Shelf::Program, "Zora", &both));
+    assert!(saved.unwrap_err().contains("vylučujú"));
+    let entries = rivals.map(|id| format!(r#"{{"id":"{id}"}}"#)).join(",");
+    bench.profile("Zora", &format!(r#"{{"format":1,"volby":[{entries}]}}"#));
+    assert!(
+        load(&bench.host(), Shelf::Program, "Zora", &bench.catalog)
+            .unwrap_err()
+            .contains("vylučujú")
+    );
+    for elevated in [false, true] {
+        let session = if elevated {
+            bench.elevated()
+        } else {
+            bench.session()
+        };
+        let args = ["--bez-otazok", "Zora"];
+        let (code, text) = bench.unattended(session, &args, elevated);
+        assert!(code == 4 && text.contains("vylučujú"), "{code}: {text}");
+    }
+    assert_eq!(bench.computer.write_count(), 0);
+}
+
 #[test]
 fn only_a_profile_beside_the_program_is_used() {
     let bench = Bench::new("moj-profil");
