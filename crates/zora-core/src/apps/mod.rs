@@ -8,4 +8,4 @@ mod list;
 mod removal;
 
 pub use list::{App, EMBEDDED, Level, PREFIX, embedded, load, separate};
-pub use removal::{Packages, Removal, Removed, Return, outlook, remove, restore};
+pub use removal::{Item, Packages, Removal, Removed, Return, outlook, remove, restore};

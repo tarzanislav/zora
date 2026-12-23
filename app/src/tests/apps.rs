@@ -27,7 +27,10 @@ impl zora_core::apps::Packages for Nothing {
     fn find(&self, _: &str) -> Result<Option<String>, String> {
         Ok(None)
     }
-    fn stays(&self, _: &str) -> Result<bool, String> {
+    fn is_prepared(&self, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+    fn is_staged(&self, _: &str) -> Result<bool, String> {
         Ok(false)
     }
     fn is_running(&self, _: &str) -> Result<bool, String> {
@@ -119,15 +122,18 @@ fn state_says_whether_the_app_can_be_returned() {
         (found[1].kind, found[1].label),
         (Kind::AlreadySet, "Nie je v konte")
     );
+    bench.account.others_only = true;
+    let unsure = bench.look_at_apps(&[SOLITAIRE]);
+    assert!(unsure[0].notes[0].starts_with("Nie je isté"), "{unsure:?}");
     bench.account.computer.borrow_mut().clear();
-    let alone = bench.look_at_apps(&[SOLITAIRE]);
+    let summary = bench.clean(&bench.host(), &[], &[SOLITAIRE]);
+    assert!(summary.rows[0].notes[0].contains("iba Microsoft Store"));
     assert!(
-        alone[0].notes[0].contains("iba Microsoft Store"),
-        "{alone:?}"
+        summary
+            .lines
+            .iter()
+            .all(|line| !line.contains("neuvoľnilo"))
     );
-    bench.account.blind = true;
-    let blind = bench.look_at_apps(&[SOLITAIRE]);
-    assert!(blind[0].notes[0].contains("zistiť nedá"));
 }
 
 #[test]

@@ -4,7 +4,8 @@ use std::fs;
 use std::path::PathBuf;
 
 use zora_core::apps::{
-    App, EMBEDDED, Removal, Removed, Return, embedded, load, outlook, remove, restore, separate,
+    App, EMBEDDED, Item, Removal, Removed, Return, embedded, load, outlook, remove, restore,
+    separate,
 };
 use zora_core::choice::Choice;
 
@@ -199,6 +200,18 @@ fn app(family: &str) -> App {
     apps.find(|app| app.family == family).unwrap()
 }
 
+fn item(family: &str) -> Item {
+    Item {
+        family: family.to_owned(),
+        package: format!("{family}!1.0"),
+    }
+}
+
+fn families(removed: &Removed) -> Vec<String> {
+    let items = removed.items().unwrap().into_iter();
+    items.map(|item| item.family).collect()
+}
+
 #[test]
 fn removed_app_is_recorded_and_returned() {
     let (account, folder) = (Account::new(), Folder::new("cely"));
@@ -207,20 +220,20 @@ fn removed_app_is_recorded_and_returned() {
     for family in [GAME, WEATHER] {
         assert_eq!(remove(&app(family), &account, &removed), gone);
     }
-    assert_eq!(removed.families().unwrap(), [GAME, WEATHER]);
+    assert_eq!(families(&removed), [GAME, WEATHER]);
     assert!(account.own.borrow().is_empty());
     // Druhý raz niet čo a Windows sa už nežiada o nič.
     assert_eq!(remove(&app(GAME), &account, &removed), Removal::Missing);
     assert_eq!(account.calls.borrow().len(), 2);
 
-    assert_eq!(outlook(GAME, &list, &account), Return::Returned);
+    assert_eq!(outlook(&item(GAME), &list, &account), Return::Returned);
     assert_eq!(account.calls.borrow().len(), 2);
     for family in [GAME, WEATHER] {
-        let returned = restore(family, &list, &account, &removed);
+        let returned = restore(&item(family), &list, &account, &removed);
         assert_eq!(returned, Return::Returned);
     }
     assert_eq!(*account.own.borrow(), [GAME, WEATHER]);
-    assert!(removed.families().unwrap().is_empty() && !folder.file().exists());
+    assert!(families(&removed).is_empty() && !folder.file().exists());
 }
 
 #[test]
@@ -238,7 +251,7 @@ fn running_app_is_left_alone() {
     account.running = true;
     let removed = folder.removed();
     assert_eq!(remove(&app(GAME), &account, &removed), Removal::Running);
-    assert!(account.calls.borrow().is_empty() && removed.families().unwrap().is_empty());
+    assert!(account.calls.borrow().is_empty() && families(&removed).is_empty());
 }
 
 /// O výsledku rozhoduje zoznam konta, nie odpoveď Windows.
@@ -251,7 +264,7 @@ fn list_of_the_account_decides_not_the_answer() {
         account.error = error;
         let failed = remove(&app(GAME), &account, &removed);
         assert!(matches!(&failed, Removal::Failed(why) if why.contains(expected)));
-        assert!(removed.families().unwrap().is_empty());
+        assert!(families(&removed).is_empty());
     }
     account.works = true;
     account.error = Some("chyba 5");
@@ -261,10 +274,28 @@ fn list_of_the_account_decides_not_the_answer() {
     account.works = false;
     for (error, expected) in [(Some("chyba 6"), "chyba 6"), (None, "neukázala")] {
         account.error = error;
-        let failed = restore(GAME, &list, &account, &removed);
+        let failed = restore(&item(GAME), &list, &account, &removed);
         assert!(matches!(&failed, Return::Failed(why) if why.contains(expected)));
-        assert_eq!(removed.families().unwrap(), [GAME]);
+        assert_eq!(families(&removed), [GAME]);
     }
+}
+
+/// Keď balík nečaká na nové kontá, z konta sa nedá zistiť, či ho má iné. Vráti sa aj tak.
+#[test]
+fn package_of_another_account_returns_too() {
+    let (mut account, folder) = (Account::new(), Folder::new("ine-konto"));
+    let (list, removed) = (embedded().unwrap(), folder.removed());
+    account.others_only = true;
+    let done = remove(&app(GAME), &account, &removed);
+    assert_eq!(done, Removal::Removed { stays: None });
+    assert_eq!(removed.items().unwrap(), [item(GAME)]);
+    assert_eq!(outlook(&item(GAME), &list, &account), Return::Returned);
+    let returned = restore(&item(GAME), &list, &account, &removed);
+    assert_eq!(returned, Return::Returned);
+    // Nemal ho nikto iný, preto po odobratí zmizol.
+    account.computer.borrow_mut().clear();
+    let done = remove(&app(GAME), &account, &removed);
+    assert_eq!(done, Removal::Removed { stays: Some(false) });
 }
 
 /// Balík medzitým odobral všetkým niekto iný. Ostatné sa vrátia a záznam sa o ňom už nezmieňuje.
@@ -277,20 +308,23 @@ fn vanished_package_does_not_block_the_others() {
     }
     account.computer.borrow_mut().retain(|own| own != GAME);
     account.error = Some("0x80073CF9");
-    assert_eq!(outlook(GAME, &list, &account), Return::Gone);
-    assert_eq!(restore(GAME, &list, &account, &removed), Return::Gone);
-    let other = restore(WEATHER, &list, &account, &removed);
+    assert_eq!(outlook(&item(GAME), &list, &account), Return::Gone);
+    assert_eq!(
+        restore(&item(GAME), &list, &account, &removed),
+        Return::Gone
+    );
+    let other = restore(&item(WEATHER), &list, &account, &removed);
     assert_eq!(other, Return::Returned);
-    assert!(removed.families().unwrap().is_empty());
+    assert!(families(&removed).is_empty());
 
     // Keď sa nedá zistiť, či balík v počítači je, záznam ostane a dá sa to skúsiť znova.
     remove(&app(WEATHER), &account, &removed);
     account.computer.borrow_mut().clear();
     account.blind = true;
-    assert_eq!(outlook(WEATHER, &list, &account), Return::Returned);
+    assert_eq!(outlook(&item(WEATHER), &list, &account), Return::Returned);
     let failed = Return::Failed("0x80073CF9".to_owned());
-    assert_eq!(restore(WEATHER, &list, &account, &removed), failed);
-    assert_eq!(removed.families().unwrap(), [WEATHER]);
+    assert_eq!(restore(&item(WEATHER), &list, &account, &removed), failed);
+    assert_eq!(families(&removed), [WEATHER]);
 }
 
 #[test]
@@ -299,11 +333,11 @@ fn app_returned_by_someone_else_only_leaves_the_record() {
     let (list, removed) = (embedded().unwrap(), folder.removed());
     remove(&app(GAME), &account, &removed);
     account.own.borrow_mut().push(GAME.to_owned());
-    assert_eq!(outlook(GAME, &list, &account), Return::Present);
-    let present = restore(GAME, &list, &account, &removed);
+    assert_eq!(outlook(&item(GAME), &list, &account), Return::Present);
+    let present = restore(&item(GAME), &list, &account, &removed);
     assert_eq!(present, Return::Present);
     assert_eq!(account.calls.borrow().len(), 1);
-    assert!(removed.families().unwrap().is_empty());
+    assert!(families(&removed).is_empty());
 }
 
 /// Do priečinka konta vie zapísať hocikto pod tým istým kontom.
@@ -312,13 +346,14 @@ fn record_is_not_trusted() {
     let (account, folder) = (Account::new(), Folder::new("podvrh"));
     let (list, removed) = (embedded().unwrap(), folder.removed());
     let stranger = "Cudzia.Aplikacia_8wekyb3d8bbwe";
-    let text = format!(r#"{{ "format": 1, "removed": ["{stranger}"] }}"#);
+    let text =
+        format!(r#"{{ "format": 1, "removed": [{{ "family": "{stranger}", "package": "x" }}] }}"#);
     fs::write(folder.file(), text).unwrap();
-    assert_eq!(removed.families().unwrap(), [stranger]);
-    let unknown = restore(stranger, &list, &account, &removed);
+    assert_eq!(families(&removed), [stranger]);
+    let unknown = restore(&item(stranger), &list, &account, &removed);
     assert_eq!(unknown, Return::Unknown);
     assert!(account.calls.borrow().is_empty());
-    assert_eq!(removed.families().unwrap(), [stranger]);
+    assert_eq!(families(&removed), [stranger]);
 
     for wrong in [
         "",
@@ -331,7 +366,7 @@ fn record_is_not_trusted() {
         ),
     ] {
         fs::write(folder.file(), wrong).unwrap();
-        assert!(removed.families().is_err());
+        assert!(removed.items().is_err());
         let failed = remove(&app(GAME), &account, &removed);
         assert!(matches!(failed, Removal::Failed(_)));
         assert!(account.calls.borrow().is_empty());

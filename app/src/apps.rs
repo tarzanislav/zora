@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use zora_core::apps::{App, PREFIX, Packages, Removal, Removed, Return, outlook};
+use zora_core::apps::{App, Item, PREFIX, Packages, Removal, Removed, Return, outlook};
 use zora_core::audit::Advice;
 
 use crate::run::UndoPlan;
@@ -47,7 +47,7 @@ fn view(app: &App) -> SettingView {
         notes: Vec::new(),
         facts: vec![
             ("Dá sa vrátiť", "aplikácia áno, jej údaje nie".to_owned()),
-            ("Miesto na disku", "neuvoľní sa".to_owned()),
+            ("Miesto na disku", "spravidla sa neuvoľní".to_owned()),
             ("Práva správcu", "nie".to_owned()),
         ],
         technical: vec![app.family.clone()],
@@ -74,9 +74,11 @@ pub fn preview(app: &App, cleanup: &Cleanup<'_>) -> Finding {
         Err(reason) => Finding::new(id, Kind::Unknown, "Nedá sa zistiť", Some(reason)),
         Ok(None) => Finding::new(id, Kind::AlreadySet, "Nie je v konte", None),
         Ok(Some(_)) => {
-            let stays = cleanup.packages.stays(&app.family).ok();
+            // Keď na nové kontá nečaká, rozhodnú iné kontá a tie odtiaľto nevidno.
+            let prepared = cleanup.packages.is_prepared(&app.family);
             let calm = "Jej súbory ostanú v počítači, vrátiť sa bude dať aj bez internetu";
-            let note = warning(stays).unwrap_or(calm).to_owned();
+            let note = warning((prepared == Ok(true)).then_some(true));
+            let note = note.unwrap_or(calm).to_owned();
             Finding {
                 changes: change("v konte", "odobratá"),
                 notes: vec![note],
@@ -90,11 +92,12 @@ pub fn preview(app: &App, cleanup: &Cleanup<'_>) -> Finding {
 fn warning(stays: Option<bool>) -> Option<&'static str> {
     match stays {
         Some(true) => None,
-        Some(false) => Some(
-            "Pozor, iné konto ju nemá a na nové nečaká: Windows jej súbory zmaže a vrátiť ju vie iba \
-             Microsoft Store cez internet",
+        Some(false) => {
+            Some("Jej súbory už v počítači nie sú, vrátiť ju vie iba Microsoft Store cez internet")
+        }
+        None => Some(
+            "Nie je isté, či jej súbory v počítači ostanú; ak nie, vráti ju iba Microsoft Store cez internet",
         ),
-        None => Some("Či sa dá vrátiť bez internetu, sa zistiť nedá"),
     }
 }
 
@@ -142,24 +145,24 @@ pub fn removed_lines(rows: &[Finding]) -> Vec<String> {
     lines
 }
 
-/// Aplikácie, ktoré ZORA tomuto kontu odobrala: označenie na stránke a rodinné meno.
-pub fn removed(cleanup: &Cleanup<'_>, data: &Path) -> Result<Vec<(String, String)>, String> {
+/// Aplikácie, ktoré ZORA tomuto kontu odobrala, a ich označenia na stránke.
+pub fn removed(cleanup: &Cleanup<'_>, data: &Path) -> Result<Vec<(String, Item)>, String> {
     if let Some(problem) = cleanup.problem {
         return Err(problem.to_owned());
     }
-    let families = Removed::new(data).families()?.into_iter();
-    let pair = |family: String| {
-        let app = cleanup.apps.iter().find(|app| app.family == family);
-        let id = app.map_or(&family, |app| &app.id).clone();
-        (id, family)
+    let items = Removed::new(data).items()?.into_iter();
+    let pair = |item: Item| {
+        let app = cleanup.apps.iter().find(|app| app.family == item.family);
+        let id = app.map_or(&item.family, |app| &app.id).clone();
+        (id, item)
     };
-    Ok(families.map(pair).collect())
+    Ok(items.map(pair).collect())
 }
 
 /// Vráti jednu z nich.
-pub fn restore(id: &str, family: &str, cleanup: &Cleanup<'_>, data: &Path) -> Finding {
+pub fn restore(id: &str, item: &Item, cleanup: &Cleanup<'_>, data: &Path) -> Finding {
     let removed = Removed::new(data);
-    let done = zora_core::apps::restore(family, cleanup.apps, cleanup.packages, &removed);
+    let done = zora_core::apps::restore(item, cleanup.apps, cleanup.packages, &removed);
     returned(id, done, false)
 }
 
@@ -195,7 +198,7 @@ fn returned(id: &str, outcome: Return, planned: bool) -> Finding {
 pub fn plan(cleanup: &Cleanup<'_>, data: &Path) -> Result<UndoPlan, String> {
     let rows: Vec<Finding> = removed(cleanup, data)?
         .into_iter()
-        .map(|(id, family)| returned(&id, outlook(&family, cleanup.apps, cleanup.packages), true))
+        .map(|(id, item)| returned(&id, outlook(&item, cleanup.apps, cleanup.packages), true))
         .collect();
     let some = rows
         .iter()

@@ -41,9 +41,11 @@ fn packages_agree_with_windows() {
     }
     assert!(
         !AccountPackages
-            .stays("Taka.Aplikacia_8wekyb3d8bbwe")
+            .is_prepared("Taka.Aplikacia_8wekyb3d8bbwe")
             .unwrap()
     );
+    let store = AccountPackages.find(STORE).unwrap();
+    assert!(store.is_none_or(|store| AccountPackages.is_staged(&store) == Ok(true)));
     assert!(AccountPackages.find("bez\0konca").is_err());
 }
 
@@ -75,7 +77,8 @@ fn app_is_removed_and_returned() {
     };
     let family = app.family.as_str();
     let full = here(family).unwrap();
-    let stays = packages.stays(family);
+    let there = || (packages.is_prepared(family), packages.is_staged(&full));
+    let before = there();
     let clock = Instant::now();
     packages.remove(&full).unwrap();
     let removed = clock.elapsed();
@@ -84,7 +87,7 @@ fn app_is_removed_and_returned() {
     // Druhý raz niet čo odobrať. Niektorý Windows to hlási ako chybu, iný nie; ZORA sa preto riadi
     // zoznamom, nie odpoveďou.
     let again = packages.remove(&full);
-    let after = packages.stays(family);
+    let after = there();
     let clock = Instant::now();
     packages.register(family).unwrap();
     let returned = clock.elapsed();
@@ -99,7 +102,11 @@ fn app_is_removed_and_returned() {
         "Balíky",
         &[
             format!("{full}: odobratie {removed:.1?}, vrátenie {returned:.1?}"),
-            format!("ostane v počítači: pred {stays:?}, po {after:?}"),
+            format!("čaká na nové kontá, súbory v počítači: pred {before:?}, po {after:?}"),
+            format!(
+                "balík, ktorý nie je: {:?}",
+                packages.is_staged(&format!("Taka{full}"))
+            ),
             format!("druhé odobratie: {again:?}"),
             format!("vrátenie neznámej: {nothing}"),
         ],

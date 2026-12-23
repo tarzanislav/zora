@@ -91,12 +91,6 @@ function Siet([bool] $ano) {
 }
 function MaSiet { try { $null = Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 8 -NoProxy; $true } catch { $false } }
 
-# Kde všade o hre hovorí register Windows a či je jej balík v počítači, očami obyčajného konta.
-function Stopy([string] $kedy) {
-    $kde = AkoIny $moje "Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore -Recurse | Where-Object Name -Match 'SolitaireCollection' | ForEach-Object { `$_.Name -replace '.*AppxAllUserStore\\' }; Add-Type -Namespace Z -Name P -MemberDefinition '[DllImport(`"kernel32.dll`", CharSet = CharSet.Unicode)] public static extern int GetStagedPackagePathByFullName(string meno, ref int dlzka, System.Text.StringBuilder cesta);'; `$d = 400; `$c = New-Object Text.StringBuilder 400; 'cesta: ' + [Z.P]::GetStagedPackagePathByFullName('$((Jedna $pred $hra).konto)', [ref] `$d, `$c) + ' ' + `$c"
-    $dobre.Add("stopy ${kedy}: $kde")
-}
-
 try {
     if (Test-Path $profil) { Remove-Item $profil -Recurse -Force }
     New-Item -ItemType Directory $vedla | Out-Null
@@ -115,17 +109,12 @@ try {
     $registracia = AkoIny $druhe "'$($hra.family)', '$($pocasie.family)' | ForEach-Object { try { Add-AppxPackage -RegisterByFamilyName -MainPackage `$_ -ErrorAction Stop; 'ma' } catch { `$_.Exception.Message } }"
     $pred = Baliky
     $maDruhy = (Jedna $pred $hra).ine.Contains($sidDruheho) -and (Jedna $pred $pocasie).ine.Contains($sidDruheho)
-    $dobre.Add("pred:`n$(Opis $pred)`nďalšie konto aplikácie $(if ($maDruhy) { 'má' } else { "nemá: $registracia" })")
-    if (-not $maDruhy) { Oznam warning 'Upratovanie Windows' "ďalšie konto aplikácie nedostalo: $registracia" }
+    $dobre.Add("pred:`n$(Opis $pred)`nďalšie konto aplikácie $(if ($maDruhy) { 'má' } else { "nemá" })")
+    Over $maDruhy "ďalšie konto aplikácie nedostalo: $registracia"
     # Údaje aplikácie v konte, o ktoré má človek podľa ZORY prísť.
     $udaje = "$env:LOCALAPPDATA\Packages\$($hra.family)\LocalState"
     New-Item -ItemType Directory $udaje -Force | Out-Null
     Set-Content "$udaje\zora-skuska.txt" 'rozohraná hra'
-
-    Stopy 'na začiatku'
-    # Čo z toho vidí obyčajné konto; podľa toho ZORA vopred hovorí, či sa aplikácia bude dať vrátiť.
-    $vidi = AkoIny $moje "`$k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore'; (Get-ChildItem `$k).PSChildName -join ', '; 'pripravenych ' + @(Get-ChildItem `$k\Applications).Count; try { `$null = [Windows.Management.Deployment.PackageManager, Windows.Management.Deployment, ContentType = WindowsRuntime]; 'FindProvisionedPackages ' + @([Windows.Management.Deployment.PackageManager]::new().FindProvisionedPackages()).Count } catch { 'FindProvisionedPackages: ' + `$_.Exception.Message }"
-    $dobre.Add("obyčajné konto vidí: $vidi")
 
     # ---- výber: nič samo, každá aplikácia povie, čo človek stratí ----
     Spusti
@@ -160,13 +149,11 @@ try {
     }
     Over ((Ostatne $po) -eq (Ostatne $pred)) "zmenili sa aj iné balíky: $(Ostatne $pred) → $(Ostatne $po)"
     Over (-not (Test-Path "$udaje\zora-skuska.txt")) 'údaje aplikácie ostali, ZORA však hovorí, že sa zmažú'
-    Over (((Get-Content $zaznam -Raw | ConvertFrom-Json).removed -join ' ') -eq "$($hra.family) $($pocasie.family)") 'záznam o odobratých nesedí'
+    Over (((Get-Content $zaznam -Raw | ConvertFrom-Json).removed.family -join ' ') -eq "$($hra.family) $($pocasie.family)") 'záznam o odobratých nesedí'
     Over (-not (Get-ChildItem "$profil\*.json" -Exclude aplikacie.json) -and -not (Get-ChildItem HKLM:\SOFTWARE\Zora -ErrorAction SilentlyContinue)) 'vznikol aj záznam o nastaveniach'
     $log = Get-ChildItem "$profil\logy" | Sort-Object CreationTimeUtc | Select-Object -Last 1 | Get-Content -Raw
     Over ($log.Contains('aplikácia: v konte → odobratá') -and -not $log.Contains('Povolenie na zmenu') -and -not $log.Contains($env:USERNAME, 'OrdinalIgnoreCase')) "záznam: $log"
     $dobre.Add("odobratie: $cas. $suhrn`n$(Opis $po)")
-
-    Stopy 'po odobratí'
 
     # ---- druhý beh nemá čo robiť a „Vrátiť zmeny“ o aplikáciách nevie ----
     NaVyber
@@ -199,49 +186,52 @@ try {
     $koren = (Ps5 "(Get-AppxPackage $($hra.family.Split('_')[0])).InstallLocation")
     $bezi = { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($koren, 'OrdinalIgnoreCase') }) }
     $spustenie = AkoIny $moje "Start-Process 'shell:AppsFolder\$($hra.family)!$appId'"
-    $spustena = try { Pockaj 'spustená aplikácia' $bezi 45 } catch { $null }
-    if ($spustena) {
-        IbaAplikacie @($hra.name)
-        Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
-        $cas = Pracuj '^Odobrať 1 aplikáciu$' 'Nepodarilo sa'
-        $preco = MaText '^práve beží'
-        Over ($preco -and (& $bezi) -and (Jedna (Baliky) $hra).konto) "bežiaca aplikácia: $preco, beží $(@(& $bezi).Count)"
-        $dobre.Add("bežiaca aplikácia ($(@(& $bezi).ProcessName -join ', ')) ostala: $preco")
-        $procesy = { (tasklist /apps /fo csv | Select-String SolitaireCollection) -join '; ' }
-        $dobre.Add("procesy aplikácie: $(& $procesy)")
-        & $bezi | Stop-Process -Force
-        $null = Pockaj 'koniec aplikácie' { -not (& $bezi) } 20
-        $dobre.Add("procesy po zatvorení: $(& $procesy)")
-        NaVyber
-    } else { Oznam warning 'Upratovanie Windows' "$($hra.name) sa na tomto stroji nespustila, bežiaca aplikácia sa v okne neskúšala: $spustenie; $appId; $koren" }
+    try { $null = Pockaj 'spustená aplikácia' $bezi 60 } catch { throw "$($hra.name) sa nespustila: $spustenie; $appId; $koren" }
+    IbaAplikacie @($hra.name)
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
+    $null = Pracuj '^Odobrať 1 aplikáciu$' 'Nepodarilo sa'
+    $preco = MaText '^práve beží'
+    Over ($preco -and (& $bezi) -and (Jedna (Baliky) $hra).konto) "bežiaca aplikácia: $preco, beží $(@(& $bezi).Count)"
+    $dobre.Add("bežiaca aplikácia ($(@(& $bezi).ProcessName -join ', ')) ostala: $preco")
+    & $bezi | Stop-Process -Force
+    $null = Pockaj 'koniec aplikácie' { -not (& $bezi) } 20
+    NaVyber
 
-    # ---- balík medzitým niekto odstránil všetkým; druhá aplikácia sa vráti aj tak ----
+    # ---- balík nečaká na nové kontá a má ho už iba iné konto: ZORA si istá nie je, vráti ho však ----
+    function OdoberObe {
+        IbaAplikacie $hra.name, $pocasie.name
+        Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
+        $null = Pracuj '^Odobrať 2 aplikácie$' 'Hotovo'
+    }
     $meno = $hra.family.Split('_')[0]
     $odstranenie = Ps5 "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -EQ $meno | Remove-AppxProvisionedPackage -Online | Out-Null"
-    Stopy 'nečaká na nové kontá'
     Stlac (Tlacidlo '^Zistiť znova$')
-    Start-Sleep 2
     (Policko $hra.name).SetFocus()
-    Start-Sleep 1
-    $dobre.Add("keď ju má už iba iné konto, okno hovorí: $(MaText '^(Jej súbory ostanú|Pozor, iné konto|Či sa dá vrátiť)')")
-    IbaAplikacie $hra.name, $pocasie.name
-    Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
-    $null = Pracuj '^Odobrať 2 aplikácie$' 'Hotovo'
-    Stopy 'má ju iba iné konto'
-    $odstranenie += Ps5 "Get-AppxPackage -AllUsers $meno | Remove-AppxPackage -AllUsers"
-    Stopy 'nemá ju nikto'
+    $null = Pockaj 'upozornenie, že návrat nie je istý' { MaText '^Nie je isté, či jej súbory v počítači ostanú' } 15
+    OdoberObe
+    NaVyber
+    Potvrdenie '^Vrátiť aplikácie$' 'Naozaj vrátiť aplikácie?'
+    $null = Pracuj '^Vrátiť aplikácie$' 'Hotovo'
+    $lenIne = Jedna (Baliky) $hra
+    Over ($lenIne.konto -and -not $lenIne.nove) "aplikácia, ktorú malo iba iné konto, sa nevrátila: $odstranenie $(Opis (Baliky))"
+    NaVyber
+    $dobre.Add('balík, ktorý má iba iné konto: ZORA vopred povie, že návrat nie je istý, a vráti ho')
+
+    # ---- balík medzitým niekto odstránil všetkým; druhá aplikácia sa vráti aj tak ----
+    OdoberObe
+    $odstranenie = Ps5 "Get-AppxPackage -AllUsers $meno | Remove-AppxPackage -AllUsers"
     $bez = Jedna (Baliky) $hra
     Over (-not $bez.ine -and -not $bez.nove) "balík sa nepodarilo odstrániť všetkým: $odstranenie $(Opis (Baliky))"
     NaVyber
     Potvrdenie '^Vrátiť aplikácie$' 'Naozaj vrátiť aplikácie?'
-    $dopredu = MaText '^(Nedá sa vrátiť|jej súbory medzitým)'
+    Over ([bool] (MaText '^Nedá sa vrátiť$')) "okno vopred nehovorí, že sa hra vrátiť nedá: $((Texty) -join ' | ')"
     $null = Pracuj '^Vrátiť aplikácie$' 'Hotovo iba čiastočne'
     Over ([bool] (MaText '^jej súbory medzitým niekto z počítača odstránil')) "okno nehovorí, prečo sa nevrátila: $((Texty) -join ' | ')"
     $koniec = Baliky
     Over ((Jedna $koniec $pocasie).konto -and -not (Jedna $koniec $hra).konto) "nevrátila sa druhá aplikácia:`n$(Opis $koniec)"
     Over (-not (Test-Path $zaznam)) 'zaniknutá aplikácia ostala v zázname'
     Zatvor
-    $dobre.Add("balík odstránený všetkým: vopred $(if ($dopredu) { $dopredu } else { 'nič' }); druhá aplikácia sa vrátila, záznam je prázdny")
+    $dobre.Add('balík odstránený všetkým: ZORA to povie vopred, druhá aplikácia sa vrátila a záznam je prázdny')
     Oznam notice 'Upratovanie Windows' ($dobre -join "`n")
 } catch {
     Oznam error 'Upratovanie Windows' "$_ [riadok $($_.InvocationInfo.ScriptLineNumber)]`ndovtedy: $($dobre -join "`n")`nv okne: $(try { (Texty) -join ' | ' } catch { 'nič' })"

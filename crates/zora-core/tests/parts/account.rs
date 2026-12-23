@@ -16,7 +16,9 @@ pub struct Account {
     /// Windows hlási chybu; s `works` napriek nej prácu urobí.
     pub error: Option<&'static str>,
     pub works: bool,
-    /// Či sa nedá zistiť, čo v počítači ostane.
+    /// Balíky, ktoré v počítači sú, ale na nové kontá nečakajú.
+    pub others_only: bool,
+    /// Či sa nedá zistiť, čo v počítači je.
     pub blind: bool,
     pub calls: RefCell<Vec<String>>,
 }
@@ -48,10 +50,15 @@ impl Packages for Account {
         Ok(found.map(|family| format!("{family}!1.0")))
     }
 
-    fn stays(&self, family: &str) -> Result<bool, String> {
+    fn is_prepared(&self, family: &str) -> Result<bool, String> {
+        Ok(self.is_staged(family)? && !self.others_only)
+    }
+
+    fn is_staged(&self, package: &str) -> Result<bool, String> {
         if self.blind {
             return Err("nedá sa zistiť".to_owned());
         }
+        let family = package.trim_end_matches("!1.0");
         Ok(self.computer.borrow().iter().any(|other| other == family))
     }
 

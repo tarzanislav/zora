@@ -276,9 +276,9 @@ pub fn restore(host: &Host<'_>, send: &dyn Fn(Progress)) -> Result<Summary, Stri
     let run = Run::start(host, hidden, send, what, removed.len(), Task::Restore);
     let run = RefCell::new(run);
     let result = catch_unwind(AssertUnwindSafe(|| {
-        for (id, family) in &removed {
+        for (id, item) in &removed {
             run.borrow_mut().note(&Reply::Started(id.clone()));
-            let row = apps::restore(id, family, &host.cleanup, data);
+            let row = apps::restore(id, item, &host.cleanup, data);
             run.borrow_mut().add(row);
         }
     }));

@@ -24,8 +24,11 @@ pub trait Packages {
     /// Celé meno balíka, ktorý z tejto rodiny konto má; `None`, keď žiadny.
     fn find(&self, family: &str) -> Result<Option<String>, String>;
 
-    /// Či balík ostane v počítači aj bez tohto konta: má ho iné konto alebo čaká na nové.
-    fn stays(&self, family: &str) -> Result<bool, String>;
+    /// Či balík tejto rodiny čaká na nové kontá. Jeho súbory potom v počítači ostanú.
+    fn is_prepared(&self, family: &str) -> Result<bool, String>;
+
+    /// Či sú súbory balíka s týmto celým menom v počítači, aj keď ho toto konto nemá.
+    fn is_staged(&self, package: &str) -> Result<bool, String>;
 
     /// Či aplikácia práve beží.
     fn is_running(&self, family: &str) -> Result<bool, String>;
@@ -42,7 +45,7 @@ pub trait Packages {
 pub enum Removal {
     /// Konto ju už nemá.
     Removed {
-        /// Či jej súbory ostali v počítači; `None`, keď sa to zistiť nedá.
+        /// Či jej súbory v počítači ostanú; `None`, keď to závisí od iných kont alebo sa to zistiť nedá.
         stays: Option<bool>,
     },
     /// Konto ju nemalo.
@@ -68,11 +71,21 @@ pub enum Return {
     Failed(String),
 }
 
+/// Odobratá aplikácia v zázname.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Item {
+    /// Rodinné meno, podľa neho sa aplikácia vráti.
+    pub family: String,
+    /// Celé meno balíka, ktorý konto malo. Slúži iba na otázku, či je ešte v počítači.
+    pub package: String,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
     format: u32,
-    removed: Vec<String>,
+    removed: Vec<Item>,
 }
 
 /// Záznam o tom, ktoré aplikácie ZORA kontu odobrala.
@@ -85,8 +98,8 @@ impl Removed {
         Self(data.join(FILE))
     }
 
-    /// Rodinné mená v poradí, v akom ich ZORA odobrala.
-    pub fn families(&self) -> Result<Vec<String>, String> {
+    /// Aplikácie v poradí, v akom ich ZORA odobrala.
+    pub fn items(&self) -> Result<Vec<Item>, String> {
         let unreadable = |reason: String| {
             format!(
                 "záznam o odobratých aplikáciách {} sa nedá prečítať: {reason}",
@@ -111,14 +124,16 @@ impl Removed {
         Ok(record.removed)
     }
 
-    /// Pridá aplikáciu do záznamu alebo ju z neho vyradí. Prázdny záznam sa zmaže.
-    fn note(&self, family: &str, removed: bool) -> Result<(), String> {
-        let mut families = self.families()?;
-        families.retain(|other| other != family);
-        if removed {
-            families.push(family.to_owned());
-        }
-        let done = if families.is_empty() {
+    /// Zapíše, že konto malo tento balík, alebo s `None` aplikáciu zo záznamu vyradí. Prázdny záznam sa
+    /// zmaže.
+    fn note(&self, family: &str, package: Option<String>) -> Result<(), String> {
+        let mut items = self.items()?;
+        items.retain(|item| item.family != family);
+        items.extend(package.map(|package| Item {
+            family: family.to_owned(),
+            package,
+        }));
+        let done = if items.is_empty() {
             match fs::remove_file(&self.0) {
                 Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
                 done => done,
@@ -126,7 +141,7 @@ impl Removed {
         } else {
             let record = Record {
                 format: FORMAT,
-                removed: families,
+                removed: items,
             };
             let text = serde_json::to_string_pretty(&record).map_err(|error| error.to_string())?;
             replace(&self.0, &text)
@@ -149,13 +164,17 @@ pub fn remove(app: &App, packages: &dyn Packages, removed: &Removed) -> Removal 
         if packages.is_running(family)? {
             return Ok(Removal::Running);
         }
-        removed.note(family, true)?;
+        removed.note(family, Some(package.clone()))?;
         let done = packages.remove(&package);
         if packages.find(family)?.is_none() {
-            let stays = packages.stays(family).ok();
+            let stays = match (packages.is_prepared(family), packages.is_staged(&package)) {
+                (Ok(true), _) => Some(true),
+                (Ok(false), Ok(false)) => Some(false),
+                _ => None,
+            };
             return Ok(Removal::Removed { stays });
         }
-        removed.note(family, false)?;
+        removed.note(family, None)?;
         done?;
         Err("Windows chybu neohlásil, ale aplikácia v konte ostala".to_owned())
     };
@@ -163,14 +182,16 @@ pub fn remove(app: &App, packages: &dyn Packages, removed: &Removed) -> Removal 
 }
 
 /// Vráti kontu aplikáciu, ktorú mu ZORA odobrala. Čo je vybavené, zo záznamu zmizne.
-pub fn restore(family: &str, list: &[App], packages: &dyn Packages, removed: &Removed) -> Return {
+pub fn restore(item: &Item, list: &[App], packages: &dyn Packages, removed: &Removed) -> Return {
+    let family = item.family.as_str();
     let work = || {
-        let outcome = match outlook(family, list, packages) {
-            Return::Returned | Return::Gone => {
+        let outcome = match outlook(item, list, packages) {
+            // Aj zdanlivo stratená sa skúsi vrátiť: iné konto mohlo dostať jej novšiu verziu.
+            expected @ (Return::Returned | Return::Gone) => {
                 let done = packages.register(family);
                 if packages.find(family)?.is_some() {
                     Return::Returned
-                } else if packages.stays(family) == Ok(false) {
+                } else if expected == Return::Gone {
                     Return::Gone
                 } else {
                     done?;
@@ -182,22 +203,25 @@ pub fn restore(family: &str, list: &[App], packages: &dyn Packages, removed: &Re
             Return::Present => Return::Present,
             other => return Ok(other),
         };
-        removed.note(family, false)?;
+        removed.note(family, None)?;
         Ok(outcome)
     };
     work().unwrap_or_else(Return::Failed)
 }
 
 /// Čo by [`restore`] urobilo. Iba číta.
-pub fn outlook(family: &str, list: &[App], packages: &dyn Packages) -> Return {
-    if list.iter().all(|app| app.family != family) {
+pub fn outlook(item: &Item, list: &[App], packages: &dyn Packages) -> Return {
+    let Item { family, package } = item;
+    if list.iter().all(|app| app.family != *family) {
         return Return::Unknown;
     }
+    // Keď sa to zistiť nedá, ukáže to až pokus.
+    let gone =
+        || packages.is_prepared(family) == Ok(false) && packages.is_staged(package) == Ok(false);
     match packages.find(family) {
         Err(reason) => Return::Failed(reason),
         Ok(Some(_)) => Return::Present,
-        // Keď sa to zistiť nedá, ukáže to až pokus.
-        Ok(None) if packages.stays(family) == Ok(false) => Return::Gone,
+        Ok(None) if gone() => Return::Gone,
         Ok(None) => Return::Returned,
     }
 }

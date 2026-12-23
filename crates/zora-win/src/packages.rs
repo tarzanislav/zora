@@ -11,9 +11,12 @@ use std::time::{Duration, Instant};
 
 use windows::Management::Deployment::{DeploymentOptions, PackageManager};
 use windows::core::HSTRING;
-use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+use windows_sys::Win32::Foundation::{
+    ERROR_INSTALL_PACKAGE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_FOUND, ERROR_SUCCESS,
+};
 use windows_sys::Win32::Storage::Packaging::Appx::{
-    FindPackagesByPackageFamily, GetPackageFamilyName, PACKAGE_FILTER_HEAD,
+    FindPackagesByPackageFamily, GetPackageFamilyName, GetStagedPackagePathByFullName,
+    PACKAGE_FILTER_HEAD,
 };
 use windows_sys::Win32::System::Registry::KEY_ENUMERATE_SUB_KEYS;
 use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
@@ -22,16 +25,13 @@ use zora_core::catalog::Hive;
 use zora_core::system::SystemError;
 
 use crate::error::{error, wide};
-use crate::process::{account_sid, processes};
+use crate::process::processes;
 use crate::registry::Key;
 
-/// Kde má Windows zoznam balíkov všetkých kont. Microsoft ho neopisuje, preto sa iba číta a to, čo
-/// sľubuje, sa po odobratí aj po vrátení overí.
-const STORE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore";
-/// Balíky pripravené pre nové kontá.
-const PREPARED: &str = "Applications";
-/// Začiatky SID skutočných ľudí: miestne a doménové kontá a kontá organizácie.
-const PEOPLE: [&str; 2] = ["S-1-5-21-", "S-1-12-1-"];
+/// Balíky, ktoré čakajú na nové kontá. Zdokumentovaná cesta k tomuto zoznamu chce práva správcu. Kľúč
+/// Microsoft neopisuje, preto sa iba číta a podľa neho sa nič nemení, iba upozorňuje.
+const PREPARED: &str =
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications";
 
 /// Najdlhšie čakanie na jeden balík. Bežne to trvá niekoľko sekúnd.
 const LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -52,8 +52,12 @@ impl Packages for AccountPackages {
         find(family).map_err(unknown)
     }
 
-    fn stays(&self, family: &str) -> Result<bool, String> {
-        stays(family).map_err(unknown)
+    fn is_prepared(&self, family: &str) -> Result<bool, String> {
+        is_prepared(family).map_err(unknown)
+    }
+
+    fn is_staged(&self, package: &str) -> Result<bool, String> {
+        is_staged(package).map_err(unknown)
     }
 
     fn is_running(&self, family: &str) -> Result<bool, String> {
@@ -116,37 +120,29 @@ fn find(family: &str) -> Result<Option<String>, SystemError> {
     Ok(first.map(String::from_utf16_lossy))
 }
 
-/// Či je balík pripravený pre nové kontá alebo ho má niekto iný.
-fn stays(family: &str) -> Result<bool, SystemError> {
+fn is_prepared(family: &str) -> Result<bool, SystemError> {
     let family = family.to_lowercase();
     let (name, publisher) = family.split_once('_').ok_or(SystemError::UnexpectedType)?;
     let (start, end) = (format!("{name}_"), format!("_{publisher}"));
-    let has = |key: &str| {
-        let packages = subkeys(&format!(r"{STORE}\{key}"))?;
-        let mut packages = packages.iter().map(|package| package.to_lowercase());
-        Ok(packages.any(|package| package.starts_with(&start) && package.ends_with(&end)))
+    let Some(all) = Key::open(Hive::LocalMachine, PREPARED, KEY_ENUMERATE_SUB_KEYS)? else {
+        // Zoznam nie je tam, kde ho ZORA pozná; to ešte neznamená, že je prázdny.
+        return Err(SystemError::Other("zoznam pre nové kontá chýba".to_owned()));
     };
-    let all = subkeys(STORE)?;
-    if all.is_empty() {
-        // Zoznam nie je tam, kde ho ZORA pozná; mlčať o tom by znamenalo „nikto ho nemá“.
-        return Err(SystemError::UnexpectedType);
-    }
-    let own = account_sid()?;
-    let others = all.iter().map(String::as_str);
-    let others =
-        others.filter(|sid| *sid != own && PEOPLE.iter().any(|start| sid.starts_with(start)));
-    for key in std::iter::once(PREPARED).chain(others) {
-        if has(key)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    let mut names = all.names()?.into_iter().map(|name| name.to_lowercase());
+    Ok(names.any(|name| name.starts_with(&start) && name.ends_with(&end)))
 }
 
-fn subkeys(key: &str) -> Result<Vec<String>, SystemError> {
-    match Key::open(Hive::LocalMachine, key, KEY_ENUMERATE_SUB_KEYS)? {
-        Some(key) => key.names(),
-        None => Ok(Vec::new()),
+fn is_staged(package: &str) -> Result<bool, SystemError> {
+    let package = wide(package)?;
+    let mut length = 0;
+    // SAFETY: `package` je ukončené nulou a `length` je miesto na výsledok. Dĺžka je nula, preto smie byť
+    // miesto na cestu nulové.
+    let code =
+        unsafe { GetStagedPackagePathByFullName(package.as_ptr(), &mut length, ptr::null_mut()) };
+    match code {
+        ERROR_SUCCESS | ERROR_INSUFFICIENT_BUFFER => Ok(true),
+        ERROR_NOT_FOUND | ERROR_INSTALL_PACKAGE_NOT_FOUND => Ok(false),
+        code => Err(error(code)),
     }
 }
 
