@@ -88,9 +88,10 @@ cargo xtask all           súkromie a katalóg
 | `crates/zora-core` | jadro nezávislé od systému: katalóg, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows |
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč a záznamy |
-| `crates/zora-update` | overenie novej verzie (zatiaľ prázdne) |
+| `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
 | `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad a ponuka Profil |
+| `nastroje/` | verejné kľúče a skripty, ktorými vlastník podpíše vydanie, pozri [docs/vydanie.md](docs/vydanie.md) |
 | `xtask/` | vlastné kontroly |
 
 Bezpečnostnú chybu nahlás podľa [SECURITY.md](SECURITY.md). Zmeny sú v [docs/zmeny.md](docs/zmeny.md).

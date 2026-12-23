@@ -21,6 +21,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a pri troch z nich 
 4. **Nastavenia konta:** patria tomu, kto pri počítači sedí, nie správcovi, ktorý iba potvrdil UAC.
 5. **Heslo k sieťovému disku:** z poľa v okne smie prejsť iba do Windows. Nesmie ostať v súbore, v zázname ani v chybe a nesmie odísť inak než cez SMB.
 6. **Čo konto k serverom už má:** cudzie zapamätané údaje a disky ZORA nemení ani nemaže.
+7. **Pôvod novej verzie:** ZORA smie prijať iba vydanie, ktoré podpísal vlastník projektu, nie to, čo mu niekto podstrčí na GitHub alebo do siete.
 
 ## Pred kým a ako
 
@@ -179,6 +180,18 @@ Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v
 
 Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
+## Podpísané vydanie
+
+Základ budúcej aktualizácie. Okno ho zatiaľ nepoužíva a nič sa nesťahuje.
+
+- **Vydanie opisuje `zora-vydanie.json`**: druh zoznamu, poradie, verzia a pri každom súbore procesor, veľkosť a SHA-256. V `zora-vydanie.podpis` je na riadku odtlačok verejného kľúča a podpis ECDSA P-256 zo surových bajtov zoznamu. Počíta ho Windows (CNG), rozhoduje `crates/zora-core/src/signed.rs` a `release.rs`.
+- **Poradie je pevné:** veľkosť (najviac 16 KB) → podpis → až potom JSON → druh → formát → vyššia verzia → poradie, ktoré neklesá → veľkosť a odtlačok súboru. Neznáme, opakované alebo chýbajúce pole je chyba. Novší formát znamená „stiahni ručne“.
+- **Dva kľúče**, hlavný a záložný, stačí podpis jedného. Verejné sú v `nastroje/verejne-kluce.txt` a zabudujú sa do programu. Kým nie sú nastavené oba, neplatí žiadny podpis a vydanie sa nedá zostaviť.
+- **Súkromné kľúče** má iba vlastník v dvoch zariadeniach. Nie sú na GitHube, v repozitári ani v skriptoch; skúšobný vznikne pri každej skúške nanovo na jednorazovom stroji.
+- **Kto ovládne GitHub**, môže zverejniť hocičo, ZORA to však bez podpisu neprijme. Vlastník preto podpisuje iba súbor, ktorý sám vyskúšal. Skript mu ukáže verziu a commit, ktoré prečíta z programu, a odmietne program s inými kľúčmi.
+- **Vydanie sa zostavuje iba zo značky** v hlavnej vetve, bez medzipamäte. Právo zapisovať má jediná úloha, v ktorej nie je kód z repozitára ani cudzia akcia, a výsledkom je koncept.
+- **Čo to nezaručí:** podpis nehovorí, že program nemá chybu. Commit v programe napísala zostava na GitHube, kto by ju ovládol, napísal by hocijaký. Uniknutému kľúču verí staršia ZORA, kým ju človek nevymení. Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
+
 ## Prehľad počítača
 
 „O počítači“ a začiatok záznamu ukazujú vydanie Windows, výrobcu, model, druh počítača, batériu, procesor, pamäť, disk s Windows, Modern Standby, zariadenia s chybou a či sa čaká na reštart.
@@ -198,6 +211,7 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 ## Ako sa to skúša
 
 - Na každom systéme: reč medzi časťami (hranice dĺžky, skrátené, cudzie a náhodné správy), odmietnuté označenia a názvy, podvrhnutý názov a zvuky v zázname, rozdelenie a spojenie výsledkov, odmietnuté UAC, pád skrytej časti uprostred, súbežné behy, posudzovanie práv priečinka, zlé, poškodené a náhodné profily, návratové kódy behu bez otázok.
+- Podpísaný zoznam: každý zmenený, chýbajúci aj pridaný bajt, cudzí kľúč, nenastavené kľúče, iný druh, staršia verzia, nižšie poradie, opakované a neznáme polia. Na Windows to isté so skutočným podpisom, ktorý vytvorili skripty vlastníka vo Windows PowerShell 5.1 aj v 7; ten istý priečinok overí aj `over-vydanie.ps1`, cez .NET a vlastným výpočtom.
 - Heslo: po celom behu aj po chybe sa hľadá v správach pre okno, v súhrne, v oboch záznamoch a vo výpise `zora-cli`. Profil ho neobsahuje a súbor s ním sa odmietne.
 - V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
 - Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`). Sieťový disk skúša `app/tests/disk.ps1`: pripojenie, stav po novom prihlásení, chyby a vrátenie. Výsledok porovná s tým, čo urobí `cmdkey` a `net use`. Server je tam ten istý počítač a k nemu sa Windows hlási prihláseným kontom, nech sú údaje zapamätané akokoľvek; či použije tie zapamätané, preto overí vlastný skúšobný server na inom porte, ktorý sa tvári ako iný počítač (`crates/zora-win/src/tests/cudzi-server.rs`). Nakoniec sa hľadá heslo vo všetkých súboroch ZORY, WebView2 aj v dočasných. Profil a beh bez otázok pod kontom, s právami správcu, pod kontom SYSTEM aj bez človeka pri obrazovke skúša `app/tests/profil.ps1`.

@@ -8,7 +8,9 @@ xtask = "run --quiet --locked --package xtask --"
 #    svoje vlastné knižnice hľadali aj vedľa programu, na tie DEPENDENTLOADFLAG neplatí, a comctl32
 #    by sa dala podvrhnúť priečinkom „<program>.local“. Prvý riadok programu to už zakáže
 #    (zora_helper::windows::start);
-#  - control-flow-guard: ochrana proti zneužitiu nepriamych volaní.
+#  - control-flow-guard: ochrana proti zneužitiu nepriamych volaní;
+#  - Brepro: namiesto času zostavenia je v súbore odtlačok obsahu, takže rovnaký commit dá rovnaký
+#    súbor (docs/vydanie.md).
 # Premenná prostredia RUSTFLAGS tieto riadky potichu nahradí. Preto výsledný súbor vždy
 # kontroluje `cargo xtask verify-exe`.
 [target.x86_64-pc-windows-msvc]
@@ -16,6 +18,7 @@ rustflags = [
     "-C", "target-feature=+crt-static",
     "-C", "control-flow-guard=yes",
     "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+    "-C", "link-arg=/Brepro",
     "-C", "link-arg=/DELAYLOAD:bcrypt.dll",
     "-C", "link-arg=/DELAYLOAD:cfgmgr32.dll",
     "-C", "link-arg=/DELAYLOAD:comctl32.dll",
@@ -35,6 +38,7 @@ rustflags = [
     "-C", "target-feature=+crt-static",
     "-C", "control-flow-guard=yes",
     "-C", "link-arg=/DEPENDENTLOADFLAG:0x800",
+    "-C", "link-arg=/Brepro",
     "-C", "link-arg=/DELAYLOAD:bcrypt.dll",
     "-C", "link-arg=/DELAYLOAD:cfgmgr32.dll",
     "-C", "link-arg=/DELAYLOAD:comctl32.dll",

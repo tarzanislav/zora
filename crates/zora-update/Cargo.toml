@@ -1,6 +1,6 @@
 [package]
 name = "zora-update"
-description = "ZORA: overenie novej verzie"
+description = "ZORA: zistenie a stiahnutie novej verzie"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

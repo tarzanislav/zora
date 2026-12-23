@@ -106,10 +106,8 @@ jobs:
         run: |
           cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
             | sed -E -f .github/anotacie.sed
-      - name: Zostavenie
-        run: cargo build --release --locked 2>&1 | sed -E -f .github/anotacie.sed
-      - name: Ochrany hotového programu
-        run: cargo xtask verify-exe target/release/Zora.exe
+      - name: Zostavenie a ochrany hotového programu
+        uses: ./.github/actions/zostavenie
       - name: Okno ukazuje voľby a bez potvrdenia nič nemení
         shell: pwsh
         run: ./app/tests/okno.ps1 -Zora target/release/Zora.exe
@@ -135,11 +133,6 @@ jobs:
             echo "::error::Zora.exe sa po spustení hneď ukončil (kód $code)"
             exit 1
           fi
-      - name: SHA-256
-        run: |
-          cd target/release
-          sha256sum Zora.exe > SHA256SUMS.txt
-          echo "::notice::$(cat SHA256SUMS.txt), $(stat -c %s Zora.exe) bajtov"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Zora-vyvojova-verzia

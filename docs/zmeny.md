@@ -73,3 +73,8 @@
 - Heslo do profilu nepatrí: ZORA ho tam nikdy nezapíše a súbor s poľom na heslo odmietne.
 - Beh bez otázok pre viac počítačov: `Zora.exe --bez-otazok <profil>` a `--iba-ukaz <profil>`, bez okna, s návratovým kódom a záznamom. S právami správcu alebo pod kontom SYSTEM mení iba počítač a namiesto záznamu uloží krátky výsledok do registra. Názov počítača berie iba z profilu, ktorý sa volá rovnako. Opakované behy, ktoré nič nezmenia, záznamy nehromadia. Predtým `Zora.exe` parametre nečítal, teraz pri akomkoľvek parametri okno neotvorí.
 - „O počítači“ ukáže, čo je to za počítač a či je slabší, bežný alebo výkonný; rovnaký prehľad je na začiatku záznamu. Po zmenách, ktoré potrebujú reštart alebo nové prihlásenie, ho súhrn ponúkne tlačidlom, bez otázok sa nereštartuje nikdy.
+- Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Okno ho zatiaľ nepoužíva a kľúče ešte nie sú nastavené, takže overenie vždy zlyhá a vydanie sa nedá zostaviť.
+- Skripty, ktorými vlastník vytvorí kľúče, podpíše vydanie a nezávisle ho overí. Postup je v `docs/vydanie.md`.
+- Program v sebe nesie verziu, commit a verejné kľúče ako čitateľný text; stráži to `verify-exe`.
+- Vydanie sa zostavuje iba zo značky, bez medzipamäte, a výsledkom je koncept.
+- Vzorky záznamov na vrátenie: čo nastavila staršia verzia, musí vedieť vrátiť každá ďalšia. Voľba, ktorá v nich je, z katalógu nesmie zmiznúť.

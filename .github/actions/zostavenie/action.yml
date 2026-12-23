@@ -1,0 +1,22 @@
+name: Zostavenie Zora.exe
+description: Spoločné pre kontroly aj vydanie, takže sa vydáva program zostavený rovnako ako ten, ktorý sa skúša.
+
+runs:
+  using: composite
+  steps:
+    # Commit ide do programu, aby ho vlastník videl skôr, než podpíše.
+    - name: Commit
+      shell: bash
+      run: echo "ZORA_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+    - name: Zostavenie
+      shell: bash
+      run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
+    - name: Ochrany, verzia, commit a kľúče hotového programu
+      shell: bash
+      run: cargo xtask verify-exe target/release/Zora.exe
+    - name: SHA-256
+      shell: bash
+      run: |
+        cd target/release
+        sha256sum Zora.exe > SHA256SUMS.txt
+        echo "::notice::$(cat SHA256SUMS.txt), $(stat -c %s Zora.exe) bajtov"

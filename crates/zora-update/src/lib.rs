@@ -1,4 +1,5 @@
-//! Overenie novej verzie ZORY.
+//! Zistenie a stiahnutie novej verzie ZORY.
 //!
-//! Zatiaľ prázdne. Bude overovať podpis zoznamu verzií dvoma zabudovanými verejnými kľúčmi
-//! (hlavným a záložným) a odmietne staršiu verziu. Súkromné kľúče do repozitára nikdy nepatria.
+//! Zatiaľ prázdne. Podpis zoznamu verzií, poradie a odtlačok súboru overuje už `zora-core`
+//! (`signed`, `release`), počíta ich `zora-win` (`signature`). Súkromné kľúče do repozitára nikdy
+//! nepatria.
