@@ -108,13 +108,23 @@ function Utok([string[]] $mena, [scriptblock] $obsah) {
     [pscustomobject]@{ Spravy = $spravy; Kod = $proces.ExitCode; Text = ($spravy | ConvertTo-Json -Depth 9 -Compress) }
 }
 
+# Skúška, ktorá zlyhala uprostred, nesmie pokaziť ďalšiu: zavrie okienko a ukončí, čo po nej beží.
+function Pokus([string] $nazov, [scriptblock] $telo) {
+    $zlych = $chyby.Count
+    Skuska $nazov $telo
+    if ($chyby.Count -eq $zlych) { return }
+    if ((NajdiOkienko) -ne [IntPtr]::Zero) { try { Klikni (NajdiOkienko) 7 } catch { } }
+    Get-Process zora-cli -ErrorAction SilentlyContinue | Stop-Process -Force
+    Procesy "$pf\Zora-*" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 $dobryObsah = [IO.File]::ReadAllBytes("$praca\instalator.exe")
 $bezny = NoveHeslo zora-skuska3 -nove
 $null = Prihlaseny
 
 # ---- celá cesta ----
 
-Skuska 'inštalátor sa bez ZORY dá oklamať (kontrola skúšky)' {
+Pokus 'inštalátor sa bez ZORY dá oklamať (kontrola skúšky)' {
     $env:ZORA_NACITANE = $praca
     rustc --edition 2024 -A unexpected_cfgs --crate-type cdylib -C target-feature=+crt-static -o "$odlozene\pomoc.dll" "$koren\crates\zora-win\src\tests\podstrcena.rs"
     New-Item -Force HKCU:\Software\ZoraSkuska | Out-Null
@@ -130,7 +140,7 @@ Skuska 'inštalátor sa bez ZORY dá oklamať (kontrola skúšky)' {
     Obsahuje $sprava 'kniznica=true'
     Remove-Item "$zoznam\Oklamany" -Recurse
 }
-Skuska 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neostane' {
+Pokus 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neostane' {
     Prichystaj dobry
     $utok = @{
         TEMP = "$praca\temp"; TMP = "$praca\temp"; ProgramFiles = "$praca\inde"; ProgramW6432 = "$praca\inde"
@@ -154,12 +164,12 @@ Skuska 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neost
     Cisto
     "$(([regex]::Matches($sprava, '(?m)^env ')).Count) premenných, okienko: $(($script:text -replace '\s+', ' ').Trim())"
 }
-Skuska 'druhý raz sa neinštaluje ani nepýta' {
+Pokus 'druhý raz sa neinštaluje ani nepýta' {
     $vystup = AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.dobry --naozaj; 'kod ' + `$LASTEXITCODE"
     Obsahuje $vystup 'v počítači je verzia 1.0'
     Obsahuje $vystup 'kod 0'
 }
-Skuska 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
+Pokus 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
     Prichystaj dlhy
     $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.dlhy --naozaj" 'beh'
     $okienko = CakajNaOkienko $proces
@@ -180,7 +190,7 @@ Skuska 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
 
 # ---- útoky cez kanál ----
 
-Skuska 'iný obsah v správnej dĺžke sa nespustí, ani keď sa zmení až uprostred' {
+Pokus 'iný obsah v správnej dĺžke sa nespustí, ani keď sa zmení až uprostred' {
     foreach ($kde in 0, [int] ($velkost / 2), ($velkost - 1)) {
         $podvrh = [byte[]] $dobryObsah.Clone()
         $podvrh[$kde] = $podvrh[$kde] -bxor 1
@@ -190,7 +200,7 @@ Skuska 'iný obsah v správnej dĺžke sa nespustí, ani keď sa zmení až upro
         Cisto
     }
 }
-Skuska 'kratší obsah a odpojenie nespustia nič a po sebe upracú' {
+Pokus 'kratší obsah a odpojenie nespustia nič a po sebe upracú' {
     foreach ($kolko in 0, 100000) {
         $script:kolko = $kolko
         $odpoved = Utok dlhy { if ($script:kolko) { $cast = $dobryObsah[0..($script:kolko - 1)]; $kanal.WriteAsync([byte[]] $cast, 0, $cast.Length).Wait(30000) | Out-Null }; $null }
@@ -198,7 +208,7 @@ Skuska 'kratší obsah a odpojenie nespustia nič a po sebe upracú' {
         Cisto
     }
 }
-Skuska 'do chráneného priečinka sa počas prenosu nedostane nikto iný' {
+Pokus 'do chráneného priečinka sa počas prenosu nedostane nikto iný' {
     $odpoved = Utok presmerovany {
         $polovica = [int] ($velkost / 2)
         $kanal.WriteAsync($dobryObsah, 0, $polovica).Wait(30000) | Out-Null
@@ -220,7 +230,7 @@ Skuska 'do chráneného priečinka sa počas prenosu nedostane nikto iný' {
 
 # ---- nehody ----
 
-Skuska 'zabité okno: rozbehnutý program sa dokončí a zapíše, ďalší sa nezačne' {
+Pokus 'zabité okno: rozbehnutý program sa dokončí a zapíše, ďalší sa nezačne' {
     Prichystaj dlhy, iny
     $proces = Zacni 'nastav program.dlhy program.iny'
     Vyprsi 'inštalátor beží' 60 { Procesy "$pf\Zora-*\dlhy-1.0.exe" }
@@ -234,7 +244,7 @@ Skuska 'zabité okno: rozbehnutý program sa dokončí a zapíše, ďalší sa n
     # Stiahnuté súbory po zabitom okne uprace až jeho ďalšie spustenie, chránený priečinok sa uprace hneď.
     Over (-not (Chranene)) 'ostal chránený priečinok'
 }
-Skuska 'odinštalovanie: iba programy od ZORY a iba ich vlastným odinštalátorom' {
+Pokus 'odinštalovanie: iba programy od ZORY a iba ich vlastným odinštalátorom' {
     New-Item "$zoznam\Cudzi program" | Out-Null
     Set-ItemProperty "$zoznam\Cudzi program" DisplayName 'Cudzi program 1.0'
     Set-ItemProperty "$zoznam\Cudzi program" UninstallString "$praca\instalator.exe"
@@ -253,7 +263,7 @@ Skuska 'odinštalovanie: iba programy od ZORY a iba ich vlastným odinštalátor
     Over (Test-Path "$zoznam\Cudzi program") 'zmizol cudzí program'
     Cisto
 }
-Skuska 'dva behy naraz: druhý sa odmietne; po páde skrytej časti ďalší beh uprace' {
+Pokus 'dva behy naraz: druhý sa odmietne; po páde skrytej časti ďalší beh uprace' {
     Prichystaj dlhy, dobry
     $proces = Zacni 'nastav program.dlhy'
     Vyprsi 'inštalátor beží' 60 { Procesy "$pf\Zora-*\dlhy-1.0.exe" }
@@ -276,7 +286,7 @@ Skuska 'dva behy naraz: druhý sa odmietne; po páde skrytej časti ďalší beh
     $vystup = Beh 'odinstaluj'
     Over (-not (Test-Path "$pf\Skuska dlha") -and -not (Test-Path $zaznamy)) "program zo začatej inštalácie ostal: $vystup"
 }
-Skuska 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalší sa nezačne' {
+Pokus 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalší sa nezačne' {
     Prichystaj chybny, zaseknuty, dobry
     $vystup = Beh 'nastav program.chybny program.zaseknuty program.dobry'
     Obsahuje $vystup 'skončil s chybou 5'
@@ -294,8 +304,8 @@ Skuska 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalš
 
 # ---- sťahovanie ----
 
-Remove-Item "$vedla\*"
-Skuska 'sťahovanie: iba dôveryhodné https, presná dĺžka a obsah' {
+Remove-Item "$vedla\*" -ErrorAction SilentlyContinue
+Pokus 'sťahovanie: iba dôveryhodné https, presná dĺžka a obsah' {
     $certifikat = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My
     $server = Start-Process (Get-Command pwsh).Source -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$PSScriptRoot\server.ps1", $certifikat.Thumbprint, "$praca\instalator.exe", $praca
     try {
