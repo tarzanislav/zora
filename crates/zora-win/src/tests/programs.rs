@@ -146,9 +146,9 @@ fn vaults() -> Vec<PathBuf> {
 #[ignore = "zakladá priečinky v Program Files"]
 fn vault_is_closed_to_others_and_disappears() {
     let _permitted = permitted();
-    let refused = || Turn::take().unwrap_err().to_string();
+    let refused = |why: &str| Turn::take().expect_err(why).to_string();
     let turn = Turn::take().unwrap();
-    assert!(refused().contains("iná ZORA"));
+    assert!(refused("inštaluje iná ZORA").contains("iná ZORA"));
     let mut vault = Vault::create().unwrap();
     let folder = vault.folder().to_owned();
     let access = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
@@ -182,7 +182,7 @@ fn vault_is_closed_to_others_and_disappears() {
     // Kým je v priečinku z minula čokoľvek otvorené, nezmaže sa z neho nič a ďalší sa nezačne.
     drop(turn);
     fs::write(folder.join("a.tmp"), "docasny").unwrap();
-    assert!(refused().contains("ešte neskončil"));
+    assert!(refused("otvorený súbor").contains("ešte neskončil"));
     assert!(folder.join("a.tmp").is_file() && path.is_file());
     // To isté, keď v ňom program iba pracuje a žiadny súbor nedrží.
     vault.keep();
@@ -193,7 +193,9 @@ fn vault_is_closed_to_others_and_disappears() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    assert!(refused().contains("ešte neskončil"));
+    // Priečinok si program otvorí až po štarte.
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(refused("pracovný priečinok").contains("ešte neskončil"));
     assert!(folder.join("a.tmp").is_file() && path.is_file());
     child.kill().unwrap();
     child.wait().unwrap();
