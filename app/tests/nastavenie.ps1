@@ -405,9 +405,9 @@ try {
         $vNastaveniach = @(OknoSpustenia 'Registry Editor')
         Spusti
         # Všetkých päť skúšobných položiek spúšťa ten istý program Windows, majú teda aj rovnaký názov.
-        $pocty = foreach ($skupina in 'konto', 'počítač') {
-            Stlac (Tlacidlo "^Po štarte: $skupina")
-            $moje = @(Pockaj "položky $skupina" { Policko 'Registry Editor' } 10)
+        $pocty = foreach ($miesto in 'konto', 'počítač') {
+            Stlac (Tlacidlo "^Po štarte: $miesto")
+            $moje = @(Pockaj "položky $miesto" { Policko 'Registry Editor' } 10)
             $moje | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
             $moje.Count
         }
