@@ -50,7 +50,7 @@ function Rozdiel([string] $a, [string] $b) {
 }
 
 # Čo voľby konta samy o sebe zmenia; zvyšok stavu je počítač.
-function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky|lepkave|katalog HKCU)' }) -join "`n" }
+function IbaPocitac([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -notmatch '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky|lepkave|pozadie|katalog HKCU)' }) -join "`n" }
 
 # Čo udalosti hrajú a ktorá schéma je vybraná; ostatné je iba pamäť okna Zvuk.
 function Hra([string] $stav) { ($stav -split "`r?`n" | Where-Object { $_ -match '^zvuky\\Schemes( \[\]|\\Apps\\.*\\\.Current \[\]) = ' }) -join "`n" }
@@ -327,7 +327,14 @@ try {
     $programy = Pockaj 'rada k programom po štarte' { MaText '^Prejdi si programy po štarte, lebo sa ich samo spúšťa veľa' } 10
     Over ($programy -match '0-skuska-1,' -and -not $programy.Contains('0-skuska-2,')) "programy po štarte: $programy"
     Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue
-    Stlac (Tlacidlo '^Otvoriť programy po štarte$')
+    # Rada vedie do zoznamu v okne, odtiaľ sa dá ísť aj do Nastavení.
+    Stlac (Tlacidlo '^Ukázať programy po štarte$')
+    $null = Pockaj 'programy po štarte v okne' { Policko '0-skuska-1' } 10
+    Over (-not (JeZaskrtnute '0-skuska-1') -and [bool] (MaText '^Zaškrtnuté sa už samo nespustí')) 'program po štarte je vopred zaškrtnutý alebo chýba vysvetlenie'
+    Stlac (Tlacidlo '^Po štarte: počítač')
+    $null = Pockaj 'Zabezpečenie Windows v zozname' { Policko 'Zabezpečenie Windows' } 10
+    Over (-not (Policko 'Zabezpečenie Windows').Current.IsEnabled) 'Zabezpečenie Windows sa dá zaškrtnúť'
+    Stlac (Tlacidlo '^Otvoriť Nastavenia$')
     $null = Pockaj 'Nastavenia Windows' {
         $uia::RootElement.FindAll($dieta, (Podmienka $uia::ClassNameProperty 'ApplicationFrameWindow')) | Where-Object { $_.Current.Name -eq 'Settings' }
     } 40
@@ -386,6 +393,66 @@ try {
     if ($vypnuteBolo) { Remove-ItemProperty $vypnute '0-skuska-2' } else { Remove-Item $vypnute }
     $dobre.Add("návrh vidno za $navrhZa ms: $zaver Šablóna $($sablona.name) použitá, nastavená, overená a vrátená ($($patria.Count) volieb, v sieti spí po 60 min); potom $plati Nastavenia sa otvorili bez práv správcu.")
 
+    # ---- programy po štarte a aplikácia na pozadí: výber v okne, tri nezávislé pohľady, vrátenie ----
+    $programy = { param($co) @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/programy.ps1" @co) }
+    & $programy '-Vytvor' | Out-Null
+    try {
+        $pozadie = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/stav.ps1") -match '^pozadie ' }
+        $predStartom = & $programy
+        $predPozadim = & $pozadie
+        $vNastaveniach = @(OknoSpustenia 'Registry Editor')
+        Spusti
+        # Všetkých päť skúšobných položiek spúšťa ten istý program Windows, majú teda aj rovnaký názov.
+        $pocty = foreach ($skupina in 'konto', 'počítač') {
+            Stlac (Tlacidlo "^Po štarte: $skupina")
+            $moje = @(Pockaj "položky $skupina" { Policko 'Registry Editor' } 10)
+            $moje | ForEach-Object { $_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle() }
+            $moje.Count
+        }
+        Over ("$pocty" -eq '2 3') "položiek v konte a v počítači: $pocty"
+        Stlac (Tlacidlo '^Aplikácie na pozadí')
+        $aplikacia = 'Počasie nebeží na pozadí'
+        (Pockaj $aplikacia { Policko $aplikacia } 10).GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        # Ostatné voľby treba z výberu odobrať, ide iba o tieto.
+        foreach ($pokus in 0..30) {
+            $skupiny = @(Prvky $druhy::Button | Where-Object { $_.Current.Name -match 'vybrané [1-9]\d* z \d+' -and $_.Current.Name -notmatch '^(Po štarte|Aplikácie na pozadí)' })
+            if (-not $skupiny) { break }
+            Stlac $skupiny[0]
+            Start-Sleep -Milliseconds 300
+            Stlac (Pockaj 'tlačidlo celej skupiny' { Tlacidlo '^(Zrušiť|Označiť) celú skupinu$' } 10)
+            Start-Sleep -Milliseconds 300
+        }
+        Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+        Over ([bool] (MaText '^Zmení sa 6 volieb: 3 v počítači, 3 v konte\.$')) "potvrdenie: $(MaText '^Zmen(í|ia) sa')"
+        Stlac (Tlacidlo '^Nastaviť 6 volieb$')
+        Nadpis 'Hotovo'
+        Over ([bool] (MaText '^Programy po štarte sa zmenia až pri ďalšom prihlásení\.$')) 'súhrn nehovorí, kedy sa zmena prejaví'
+        $nove = @(& $programy | Where-Object { $_ -notin $predStartom })
+        Over ($nove.Count -eq 5 -and -not ($nove -notmatch 'StartupApproved.*\[ZoraSkuska.*\] = Binary 3 0 0 0 ')) "v registri: $($nove -join '; ')"
+        $poNastaveni = @(OknoSpustenia 'Registry Editor')
+        Over ($poNastaveni.Count -eq $vNastaveniach.Count -and $vNastaveniach.Count -ge 1 -and "$($vNastaveniach | Select-Object -Unique)" -eq 'On' -and "$($poNastaveni | Select-Object -Unique)" -eq 'Off') "Nastavenia ukazujú: $vNastaveniach → $poNastaveni"
+        $zmenene = @(& $pozadie | Where-Object { $_ -notin $predPozadim })
+        Over ("$zmenene" -eq 'pozadie Microsoft.BingWeather_8wekyb3d8bbwe = 1 1 1 0 0') "aplikácie na pozadí: $zmenene"
+        $textStartu = Log 'Hotovo'
+        Over ($textStartu.Contains('Registry Editor [konto.run:ZoraSkuska\konto žltá]') -and $textStartu.Contains('spustenie po prihlásení: zapnuté → vypnuté') -and -not $textStartu.Contains('regedit')) "záznam: $textStartu"
+        # Správca úloh poznámky prepíše už otvorením; vrátiť sa musí všetko aj tak.
+        Start-Process taskmgr.exe '/7 /startup'
+        Start-Sleep 12
+        Stop-Process -Name Taskmgr -Force -ErrorAction SilentlyContinue
+        $spravca = @(& $programy | Where-Object { $_ -match 'StartupApproved' -and $_ -notin $nove -and $_ -notin $predStartom }).Count
+        Potvrdenie '^Vrátiť zmeny$' 'Naozaj vrátiť posledné zmeny?'
+        Stlac (Tlacidlo '^Vrátiť zmeny$')
+        Nadpis 'Hotovo'
+        $mojePo = @(& $programy) -match 'ZoraSkuska'
+        $rozdiel = Compare-Object (@($predStartom) -match 'ZoraSkuska') $mojePo | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+        Over (-not $rozdiel) "po vrátení: $($rozdiel -join '; ')"
+        Over (-not (Compare-Object $predPozadim (& $pozadie))) 'aplikácia na pozadí sa nevrátila presne'
+        $poVrateni = @(OknoSpustenia 'Registry Editor')
+        Over ("$poVrateni" -eq "$vNastaveniach") "Nastavenia po vrátení: $poVrateni"
+        Zatvor
+    } finally { & $programy '-Zmaz' | Out-Null }
+    $dobre.Add("programy po štarte: päť miest v okne vypnutých a presne vrátených; Nastavenia ukázali $vNastaveniach → $poNastaveni → $poVrateni; Správca úloh medzitým prepísal poznámok: $spravca; Počasie na pozadí nikdy a späť")
+
     # ---- čo po ZORE ostane ----
     $nove = Obsahy | Where-Object { $_ -notin $predtym } | ForEach-Object { $_ -replace [regex]::Escape($env:USERPROFILE), '~' }
     $webview = Get-ChildItem "$profil\WebView2" -Recurse -Force -File | Measure-Object Length -Sum
@@ -394,7 +461,7 @@ try {
     Over ($priProgrameJe -eq 'logy, Zora.exe') "vedľa programu je: $priProgrameJe"
     Over (-not (Test-Path "$env:LOCALAPPDATA\io.github.tarzanislav.zora")) 'WebView2 má súbory aj inde'
     $kluc = Test-Path HKLM:\SOFTWARE\Zora
-    $dobre.Add("po ôsmich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
+    $dobre.Add("po deviatich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
 } catch {
     $vidno = try { (Texty | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' | ' } catch { 'nič' }
     $vidno = $vidno -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%'

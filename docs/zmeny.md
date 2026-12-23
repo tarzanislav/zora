@@ -77,3 +77,9 @@
 - Šablóny Slabý, Kancelársky a Výkonný počítač. „Použiť návrh“ zmení iba zaškrtnutie, neuložený výber sa bez opýtania nestratí a napísané texty ostanú. Vkus, názvy a sieťový disk do šablón nepatria.
 - Nová voľba „Spánok aj v sieti“: obrazovka sa vypne po 15 minútach a počítač po hodine zaspí. Vylučuje sa s voľbou „Obrazovka a spánok“. Protichodné voľby sa naraz nedajú zaškrtnúť a odmietne ich aj profil, beh bez otázok a skrytá časť.
 - Prehľad počítača a záznam ukážu aj počet programov po štarte, koľko kapacity ostalo batérii a ako dlho Windows beží bez reštartu.
+- Programy po štarte: okno ukáže všetko, čo sa po prihlásení spúšťa samo z kľúčov Run a z priečinkov Po spustení, zvlášť pre konto a pre počítač. Pri každom je rada – navrhujem vypnúť, ponechať alebo rozhodni sám – s dôvodom, vydavateľ z údajov súboru a či má platný podpis. Nič nie je zaškrtnuté vopred, neznámy program ostáva na človeku.
+- Vypnutie je to isté, čo robí Správca úloh, takže sa dá zrušiť aj tam. „Vrátiť zmeny“ vráti presne pôvodný stav, aj keď Správca úloh záznam medzitým prepísal; odinštalovaný program neprekáža. Zabezpečenie Windows a známe antivírusy ZORA nevypne, ani keby si to skrytá časť niekto vypýtal.
+- Výber programov sa ukladá do profilu podľa názvu, na inom počítači sa použijú iba tie, ktoré tam sú. Platí to aj pre beh bez otázok.
+- Aplikácie na pozadí: „Nikdy“ pre Počasie, Správy, Solitaire, Clipchamp, Centrum pripomienok, Získať pomoc, Media Player, To Do a Prepojenie s telefónom, každá zvlášť. Prvých šesť navrhuje šablóna pre slabý počítač.
+- Návrh pre tento počítač menuje programy po štarte, ktoré stačí otvoriť podľa potreby, a dovedie k ich zoznamu v okne. Aplikácie zo Store sa zatiaľ vypínajú v Nastaveniach.
+- V Dlaždiciach majú skupiny iné poradie farieb, aby sa ani dvanásť skupín navzájom nepodobalo.

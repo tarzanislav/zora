@@ -144,3 +144,17 @@ function OknoNastaveni {
         $stavy -join ' '
     } finally { Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue }
 }
+
+# Prepínače programov s týmto názvom na strane Nastavenia > Aplikácie > Spustenie. Nič neprepína.
+function OknoSpustenia([string] $program) {
+    try {
+        Start-Process 'ms-settings:startupapps'
+        $najdene = Pockaj "$program v Nastaveniach" {
+            $nastavenia = $uia::RootElement.FindAll($dieta, (Podmienka $uia::ClassNameProperty 'ApplicationFrameWindow')) | Where-Object { $_.Current.Name -eq 'Settings' } | Select-Object -First 1
+            $vsetky = $nastavenia.FindAll([Windows.Automation.TreeScope]::Descendants, (Podmienka $uia::IsTogglePatternAvailableProperty $true))
+            $moje = @($vsetky | Where-Object { $_.Current.Name -match "^$([regex]::Escape($program))" })
+            if ($moje) { Start-Sleep 3; , $moje }
+        } 40
+        $najdene | ForEach-Object { "$($_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)" }
+    } finally { Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue; Start-Sleep 1 }
+}
