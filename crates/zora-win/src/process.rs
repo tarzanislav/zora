@@ -20,7 +20,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSFreeMemory, WTSQuerySessionInformationW,
-    WTSUserName,
+    WTSSendMessageW, WTSUserName,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
@@ -30,7 +30,8 @@ use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MB_ICONWARNING, MB_OK, MB_SERVICE_NOTIFICATION, MessageBoxW, SW_HIDE,
+    IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_SERVICE_NOTIFICATION,
+    MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SW_HIDE,
 };
 use windows_sys::core::{PWSTR, w};
 use zora_core::system::SystemError;
@@ -50,7 +51,8 @@ pub fn harden() -> Result<(), SystemError> {
         .map_err(|error| SystemError::Other(error.to_string()))
 }
 
-fn system_folder() -> Result<PathBuf, SystemError> {
+/// Systémový priečinok, zvyčajne `C:\Windows\System32`. Od premenných prostredia nezávisí.
+pub fn system_folder() -> Result<PathBuf, SystemError> {
     let mut path = vec![0; MAX_PATH];
     // SAFETY: `path` je miesto na výsledok a jeho dĺžka je skutočná.
     let length = unsafe { GetSystemDirectoryW(path.as_mut_ptr(), MAX_PATH as u32) };
@@ -301,6 +303,35 @@ pub fn show_message(text: &str) {
         // ktorému okienko patrí, nulové.
         unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w!("ZORA"), style) };
     }
+}
+
+/// Opýta sa v systémovom okienku na obrazovke tejto relácie a počká na odpoveď. Predvolené je Nie
+/// a to platí aj vtedy, keď do `seconds` nikto neodpovie.
+///
+/// Aj toto okienko kreslí Windows. Program bez práv správcu mu odpoveď poslať nemôže, lebo správy
+/// programom s vyššími právami Windows neprepustí.
+pub fn ask(text: &str, seconds: u32) -> Result<bool, SystemError> {
+    let title = wide("ZORA")?;
+    let text = wide(text)?;
+    let bytes = |text: &[u16]| u32::try_from(size_of_val(text)).unwrap_or(0);
+    let mut answer = 0;
+    // SAFETY: oba texty volanie prežijú a ich dĺžky v bajtoch sú skutočné, `answer` je miesto na
+    // výsledok; ostatné sú konštanty pre tento počítač a túto reláciu.
+    check_bool(unsafe {
+        WTSSendMessageW(
+            WTS_CURRENT_SERVER_HANDLE,
+            WTS_CURRENT_SESSION,
+            title.as_ptr(),
+            bytes(&title),
+            text.as_ptr(),
+            bytes(&text),
+            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND,
+            seconds,
+            &mut answer,
+            1,
+        )
+    })?;
+    Ok(answer == IDYES)
 }
 
 /// Pripravené rozhranie COM. Spúšťanie programov ho podľa Microsoftu môže potrebovať.

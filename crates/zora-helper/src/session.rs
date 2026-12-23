@@ -1,22 +1,32 @@
-//! Rozdelenie volieb medzi okno a skrytú časť a spojenie výsledkov. Beží bez práv správcu.
+//! Rozdelenie volieb medzi okno a skrytú časť a spojenie výsledkov. Beží bez práv správcu. Programy
+//! inštaluje vždy skrytá časť, okno jej pošle iba ich obsah.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
+use zora_core::choice::Choice;
 use zora_core::plan::{Status, plan};
 use zora_core::record::{ComputerRun, Record};
 use zora_core::system::System;
 
 use crate::part::{self, Run};
-use crate::protocol::{MAX_REPLY, Reply, Request, SetReport, SetResult, UndoResult, receive, send};
+use crate::programs::{UNINSTALL_MINUTES, send_content};
+use crate::protocol::{
+    MAX_REPLY, ProgramReport, ProgramResult, Reply, Request, SetReport, SetResult, UndoResult,
+    receive, send,
+};
 use crate::store::{last_number, newest};
+use crate::supply::Ready;
 use crate::{Folder, Link, Records};
 
 /// Najdlhšie čakanie na ďalšiu správu. Jedna voľba môže zastavovať viac služieb a pri neúspechu
 /// ich aj spúšťať späť, na každú sa čaká najviac pol minúty.
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
+
+/// Pripraví programy na inštaláciu. Čo sa pripraviť nedalo, ohlási sama.
+pub type Supply<'a, 'p> = &'a mut dyn FnMut(&mut dyn FnMut(&Reply)) -> Vec<Ready<'p>>;
 
 /// Spustí skrytú časť a vráti spojenie s ňou, alebo dôvod, prečo to nešlo.
 type Start<'a> = Box<dyn FnMut() -> Result<Box<dyn Link>, String> + 'a>;
@@ -77,7 +87,9 @@ pub struct Undone {
 /// Výsledky, ktoré postupne prichádzajú z oboch častí.
 struct Results<'a> {
     done: BTreeMap<String, SetResult>,
-    /// Voľba, ktorá sa začala a ešte neskončila.
+    /// Programy, s ktorými je hotovo.
+    programs: Vec<String>,
+    /// Voľba alebo program, ktorý sa začal a ešte neskončil.
     started: Option<String>,
     progress: &'a mut dyn FnMut(&Reply),
 }
@@ -91,7 +103,30 @@ impl Results<'_> {
                 self.started = None;
                 self.done.insert(result.setting.clone(), result);
             }
+            Reply::Program(result) => {
+                self.started = None;
+                self.programs.push(result.program);
+            }
             _ => {}
+        }
+    }
+
+    /// Doplní výsledok programom, o ktorých skrytá časť nepovedala nič.
+    fn finish_programs(&mut self, programs: &[String], reason: &str) {
+        let started = self.started.take();
+        for program in programs {
+            if self.programs.contains(program) {
+                continue;
+            }
+            let report = if started.as_ref() == Some(program) {
+                ProgramReport::Failed(format!(
+                    "{reason}; ako to dopadlo, uvidíš pri ďalšom spustení"
+                ))
+            } else {
+                ProgramReport::Skipped(reason.to_owned())
+            };
+            let program = program.clone();
+            self.note(Reply::Program(ProgramResult { program, report }));
         }
     }
 
@@ -108,14 +143,17 @@ impl Results<'_> {
 impl Session<'_> {
     /// Nastaví vybrané voľby a vráti výsledky v ich poradí.
     ///
-    /// Skrytá časť sa spustí najviac raz a iba vtedy, keď na počítači naozaj je čo meniť.
+    /// Skrytá časť sa spustí najviac raz a iba vtedy, keď na počítači naozaj je čo meniť. Programy
+    /// pripraví `supply` ešte pred ňou; ich výsledky dostane iba `progress`.
     pub fn set(
         &mut self,
         settings: &[&Setting],
+        supply: Supply<'_, '_>,
         progress: &mut dyn FnMut(&Reply),
     ) -> Vec<SetResult> {
         let mut results = Results {
             done: BTreeMap::new(),
+            programs: Vec::new(),
             started: None,
             progress,
         };
@@ -140,11 +178,13 @@ impl Session<'_> {
         if let Ok(run) = &mut run {
             run.relate(relation(&*self.computer, None));
         }
-        // Heslo k sieťovému disku nemá čakať, kým človek odpovie na otázku Windows.
+        // Heslo k sieťovému disku nemá čakať, kým sa sťahujú programy a človek odpovie na otázku
+        // Windows.
         set_account(&mut *self.system, &mut run, &drives, &mut results);
         self.system.forget_password();
-        if !remote.is_empty() {
-            let same = set_computer(&mut self.helper, &remote, &mut results);
+        let mut ready = supply(&mut |reply| results.note(reply.clone()));
+        if !remote.is_empty() || !ready.is_empty() {
+            let same = set_computer(&mut self.helper, &remote, &mut ready, &mut results);
             if let Ok(run) = &mut run {
                 run.relate(relation(&*self.computer, same));
             }
@@ -154,6 +194,23 @@ impl Session<'_> {
             .iter()
             .filter_map(|setting| results.done.get(&setting.id).cloned())
             .collect()
+    }
+
+    /// Odinštaluje programy, ktoré pridala ZORA. Výsledok každého dostane `progress`.
+    pub fn uninstall(&mut self, ids: &[String], progress: &mut dyn FnMut(&Reply)) {
+        let mut results = Results {
+            done: BTreeMap::new(),
+            programs: Vec::new(),
+            started: None,
+            progress,
+        };
+        let request = Request::Uninstall(ids.to_vec());
+        let done = remote(&mut self.helper, &request, &mut [], &mut |reply| {
+            if is_about(&reply, ids) {
+                results.note(reply);
+            }
+        });
+        results.finish_programs(ids, &done.err().unwrap_or_else(silence));
     }
 
     /// Nájde posledný beh, ktorý sa dá vrátiť. Iba číta.
@@ -217,7 +274,7 @@ impl Session<'_> {
         };
         if let Some((record, _)) = last.computer {
             let request = Request::Undo { record, close };
-            let done = remote(&mut self.helper, &request, &mut note);
+            let done = remote(&mut self.helper, &request, &mut [], &mut note);
             undone.problems.extend(done.err());
         }
         if let (Some(run), Ok(records)) = (&last.account, &self.account) {
@@ -283,32 +340,53 @@ fn set_account(
     }
 }
 
-/// Nastaví voľby počítača cez skrytú časť. Výsledok dostane každá, aj keď skrytá časť zlyhá. Vráti
-/// číslo, pod ktorým skrytá časť beh zapísala.
+/// Prečo výsledok chýba, keď skrytá časť skončila bez chyby.
+fn silence() -> String {
+    "skrytá časť o tom nepodala správu".to_owned()
+}
+
+/// Či správa o programe patrí niektorému z tých, ktoré okno poslalo.
+fn is_about(reply: &Reply, programs: &[String]) -> bool {
+    match reply {
+        Reply::Started(id) => programs.contains(id),
+        Reply::Program(result) => programs.contains(&result.program),
+        Reply::Confirming => true,
+        _ => false,
+    }
+}
+
+/// Nastaví voľby počítača a nainštaluje pripravené programy cez skrytú časť. Výsledok dostane
+/// všetko, aj keď skrytá časť zlyhá. Vráti číslo, pod ktorým skrytá časť beh zapísala.
 fn set_computer(
     helper: &mut Start<'_>,
     settings: &[&Setting],
+    ready: &mut [Ready<'_>],
     results: &mut Results<'_>,
 ) -> Option<u64> {
     let mut record = None;
-    let choices = settings.iter().map(|setting| setting.choice()).collect();
-    let done = remote(helper, &Request::Set(choices), &mut |reply| {
-        let id = match &reply {
-            Reply::Started(id) => id,
-            Reply::Set(result) => &result.setting,
+    let programs: Vec<String> = ready.iter().map(|r| r.program.id.clone()).collect();
+    let wanted = programs.iter().map(|id| Choice {
+        id: id.clone(),
+        text: None,
+    });
+    let choices = settings.iter().map(|setting| setting.choice());
+    let request = Request::Set(choices.chain(wanted).collect());
+    let done = remote(helper, &request, ready, &mut |reply| {
+        let own = match &reply {
+            Reply::Started(id) => settings.iter().any(|setting| setting.id == *id),
+            Reply::Set(result) => settings.iter().any(|s| s.id == result.setting),
             Reply::Record(number) => {
                 record = Some(*number);
-                return;
+                false
             }
-            _ => return,
+            _ => false,
         };
-        if settings.iter().any(|setting| setting.id == *id) {
+        if own || is_about(&reply, &programs) {
             results.note(reply);
         }
     });
-    let reason = done.err();
-    let reason = reason.unwrap_or_else(|| "skrytá časť o voľbe nepodala správu".to_owned());
-    let started = results.started.take();
+    let reason = done.err().unwrap_or_else(silence);
+    let started = results.started.clone();
     for setting in settings {
         if results.done.contains_key(&setting.id) {
             continue;
@@ -324,28 +402,49 @@ fn set_computer(
         };
         results.add(setting, report, Vec::new());
     }
+    results.started = started;
+    results.finish_programs(&programs, &reason);
     record
 }
 
-/// Spustí skrytú časť, pošle jej žiadosť a odovzdáva jej správy, kým neskončí.
+/// Spustí skrytú časť, pošle jej žiadosť a odovzdáva jej správy, kým neskončí. Obsah programu jej
+/// pošle, iba keď si ho vypýta, a každý najviac raz.
 fn remote(
     helper: &mut Start<'_>,
     request: &Request,
+    ready: &mut [Ready<'_>],
     sink: &mut dyn FnMut(Reply),
 ) -> Result<(), String> {
     let broken = |error| format!("spojenie so skrytou časťou s právami správcu zlyhalo: {error}");
+    let unexpected = || "skrytá časť poslala nečakanú správu".to_owned();
     let mut link = helper()?;
-    let mut ready = false;
+    let mut started = false;
+    let mut left: Vec<&mut Ready<'_>> = ready.iter_mut().collect();
+    let minutes = |minutes: u32| Duration::from_secs(u64::from(minutes) * 60) + PATIENCE;
+    // Odinštalovanie sa neohlási dopredu, preto sa naň čaká dlhšie od začiatku.
+    let usual = match request {
+        Request::Uninstall(_) => minutes(UNINSTALL_MINUTES),
+        _ => PATIENCE,
+    };
+    let mut patience = usual;
     loop {
-        match receive(&mut *link, PATIENCE, MAX_REPLY).map_err(broken)? {
-            Reply::Ready if !ready => {
-                ready = true;
+        let reply = receive(&mut *link, patience, MAX_REPLY).map_err(broken)?;
+        patience = usual;
+        match reply {
+            Reply::Ready if !started => {
+                started = true;
                 send(&mut *link, PATIENCE, request).map_err(broken)?;
             }
             Reply::Refused(reason) => return Err(reason),
-            Reply::Finished if ready => return Ok(()),
-            reply if ready => sink(reply),
-            _ => return Err("skrytá časť poslala nečakanú správu".to_owned()),
+            Reply::Finished if started => return Ok(()),
+            Reply::Content(id) if started => {
+                let wanted = left.iter().position(|ready| ready.program.id == id);
+                let ready = left.remove(wanted.ok_or_else(unexpected)?);
+                send_content(&mut *link, ready.program, &mut ready.content).map_err(broken)?;
+                patience = minutes(ready.program.minutes);
+            }
+            reply if started => sink(reply),
+            _ => return Err(unexpected()),
         }
     }
 }

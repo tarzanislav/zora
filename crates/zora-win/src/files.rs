@@ -1,13 +1,36 @@
-//! Otváranie súboru programu a jeho priečinka.
+//! Otváranie súboru programu a jeho priečinka, voľné miesto na disku.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::Path;
+use std::ptr;
 
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    GetDiskFreeSpaceExW,
 };
+
+use crate::security::wide_path;
+
+/// Voľné miesto na disku, na ktorom je tento priečinok.
+pub fn free_space(folder: &Path) -> Option<u64> {
+    let folder = wide_path(folder.as_os_str()).ok()?;
+    space(&folder).map(|(_, free)| free)
+}
+
+/// Veľkosť a voľné miesto disku s týmto priečinkom; `folder` je text ukončený nulou.
+pub(crate) fn space(folder: &[u16]) -> Option<(u64, u64)> {
+    if folder.last() != Some(&0) {
+        return None;
+    }
+    let (mut size, mut free) = (0, 0);
+    // SAFETY: `folder` je ukončený nulou, `size` a `free` sú miesta na výsledok; miesto pre toto
+    // konto netreba, ten ukazovateľ smie byť nulový.
+    let done =
+        unsafe { GetDiskFreeSpaceExW(folder.as_ptr(), ptr::null_mut(), &mut size, &mut free) };
+    (done != 0).then_some((size, free))
+}
 
 /// Otvorí súbor na čítanie. Kým je otvorený, nedá sa prepísať, premenovať ani zmazať.
 pub fn lock_file(path: &Path) -> io::Result<File> {

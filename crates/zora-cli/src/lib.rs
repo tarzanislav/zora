@@ -3,6 +3,8 @@
 //! Zatiaľ ho používa iba vývojový program `zora-cli`. Neskôr ho spustí ten istý `Zora.exe`.
 
 use std::io::{self, Write};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 
 use zora_core::catalog::Setting;
 use zora_core::choice::{Choice, choose};
@@ -10,12 +12,15 @@ use zora_core::describe::{Words, takes_effect};
 use zora_core::drive::{Drive, Form, Password, fill};
 use zora_core::names::before_restart;
 use zora_core::plan::{Status, current, plan};
+use zora_core::programs::{Added, PREFIX, Program};
 use zora_core::record::Change;
 use zora_core::secret::Secret;
 use zora_core::state::State;
 use zora_core::system::System;
 use zora_helper::Session;
-use zora_helper::protocol::{SetReport, UndoReport};
+use zora_helper::programs::resolve;
+use zora_helper::protocol::{ProgramReport, ProgramResult, Reply, SetReport, UndoReport};
+use zora_helper::supply::{Downloads, Shop, Step};
 
 const HELP: &str = "\
 Použitie: zora-cli <príkaz>
@@ -24,10 +29,12 @@ Použitie: zora-cli <príkaz>
   nastav <id…> [--naozaj]     nastaví vybrané voľby a uloží záznam na vrátenie
   vrat [--naozaj]             vráti zmeny posledného behu
   uzavri --naozaj             to isté, ale beh uzavrie, aj keď sa niečo vrátiť nedá
+  odinstaluj [--naozaj]       odinštaluje programy, ktoré pridala ZORA
 
 Voľba, ktorá potrebuje text, sa píše spolu s ním, napríklad pocitac.skupina=SKUPINA.
 Sieťový disk: konto.sietovy-disk=<písmeno>:<cesta> --meno=<konto>, cesta je napríklad \\\\server\\adresar.
 Heslo sa tu nepíše, program si ho vypýta.
+Program na inštaláciu má označenie program.<názov>; pred ňou sa ZORA opýta v okienku.
 Bez --naozaj sa iba ukáže, čo by sa stalo.";
 
 const REALLY: &str = "--naozaj";
@@ -43,11 +50,22 @@ pub struct Network<'a> {
     pub connect: fn(Drive, Secret) -> Box<dyn System>,
 }
 
+/// Programy a kde sa hľadajú ich súbory.
+pub struct Goods<'a> {
+    /// Zoznam programov a čo je nainštalované.
+    pub shop: Shop<'a>,
+    /// Priečinok s programom ZORA.
+    pub beside: Option<PathBuf>,
+    /// Priečinok ZORY v profile konta.
+    pub data: PathBuf,
+}
+
 /// Vykoná príkaz a vráti, či sa všetko podarilo.
 pub fn run(
     args: &[String],
     session: &mut Session<'_>,
     network: &mut Network<'_>,
+    goods: &Goods<'_>,
     out: &mut dyn Write,
 ) -> Result<bool, String> {
     let really = args.iter().any(|arg| arg == REALLY);
@@ -62,20 +80,33 @@ pub fn run(
     }
     let catalog = session.catalog;
     let done = match args[..] {
-        [] | ["ukaz"] if !really => show(&words(session), catalog, out),
+        [] | ["ukaz"] if !really => {
+            let programs = goods.shop.programs.iter().collect::<Vec<_>>();
+            show(&words(session), catalog, out)
+                .and_then(|ok| show_programs(goods, &programs, ok, out))
+        }
         ["ukaz", ref ids @ ..] if !really => {
-            let settings = select(session, ids, user, true)?.0;
+            let (programs, ids) = select_programs(goods, ids)?;
+            let settings = select(session, &ids, user, true)?.0;
             show(&words(session), &settings, out)
+                .and_then(|ok| show_programs(goods, &programs, ok, out))
         }
         ["nastav", ref ids @ ..] if !ids.is_empty() => {
-            let (mut settings, form) = select(session, ids, user, false)?;
+            let (programs, ids) = select_programs(goods, ids)?;
+            let (mut settings, form) = select(session, &ids, user, false)?;
             if really {
                 sign_in(session, network, &mut settings, form)?;
-                set(session, &settings.iter().collect::<Vec<_>>(), out)
+                let settings: Vec<&Setting> = settings.iter().collect();
+                set(session, &settings, goods, &programs, out)
             } else {
                 show(&words(session), &settings, out)
+                    .and_then(|ok| show_programs(goods, &programs, ok, out))
                     .and_then(|ok| writeln!(out, "{ONLY_SHOWN}").map(|()| ok))
             }
+        }
+        ["odinstaluj"] => {
+            let added = goods.shop.inventory.added()?;
+            uninstall(session, goods, &added, really, out)
         }
         ["vrat"] if really => undo(session, false, out),
         ["uzavri"] if really => undo(session, true, out),
@@ -83,6 +114,101 @@ pub fn run(
         _ => return Err(HELP.to_owned()),
     };
     done.map_err(|error| format!("Výpis sa nepodaril: {error}"))
+}
+
+/// Oddelí programy od volieb. Neznámy alebo opakovaný program je chyba.
+fn select_programs<'a, 'b>(
+    goods: &Goods<'a>,
+    ids: &[&'b str],
+) -> Result<(Vec<&'a Program>, Vec<&'b str>), String> {
+    let (wanted, others): (Vec<&str>, Vec<&str>) =
+        ids.iter().partition(|id| id.starts_with(PREFIX));
+    let mut programs: Vec<&Program> = Vec::new();
+    for id in wanted {
+        let program = goods.shop.programs.iter().find(|program| program.id == id);
+        let program = program.filter(|program| programs.iter().all(|other| other.id != program.id));
+        programs
+            .push(program.ok_or_else(|| format!("Program {id} ZORA nepozná alebo je dvakrát"))?);
+    }
+    Ok((programs, others))
+}
+
+fn show_programs(
+    goods: &Goods<'_>,
+    programs: &[&Program],
+    ok: bool,
+    out: &mut dyn Write,
+) -> io::Result<bool> {
+    let mut ok = ok;
+    for program in programs {
+        writeln!(out, "{} [{}]", program.title(), program.id)?;
+        match goods.shop.judge(program) {
+            None => writeln!(out, "  nainštaluje sa, {}", program.megabytes())?,
+            Some(report) => ok &= write_program(Some(program), &report, out)?,
+        }
+    }
+    Ok(ok)
+}
+
+/// Povie, ako program dopadol, a vráti, či dobre.
+fn write_program(
+    program: Option<&Program>,
+    report: &ProgramReport,
+    out: &mut dyn Write,
+) -> io::Result<bool> {
+    let restart = |restart: &bool| if *restart { ", treba reštart" } else { "" };
+    let (text, ok) = match report {
+        ProgramReport::Installed { restart: need } => {
+            (format!("nainštalovaný a overený{}", restart(need)), true)
+        }
+        ProgramReport::Present(version) => {
+            let text = program.map(|program| program.describe_present(version.as_deref()));
+            (text.unwrap_or_default(), true)
+        }
+        ProgramReport::Removed { restart: need } => {
+            (format!("odinštalovaný{}", restart(need)), true)
+        }
+        ProgramReport::Gone => ("medzi nainštalovanými už nebol".to_owned(), true),
+        ProgramReport::Failed(reason) => (format!("nepodarilo sa: {reason}"), false),
+        ProgramReport::Skipped(reason) => (format!("vynechané: {reason}"), false),
+    };
+    writeln!(out, "  {text}")?;
+    Ok(ok)
+}
+
+fn uninstall(
+    session: &mut Session<'_>,
+    goods: &Goods<'_>,
+    added: &[(String, Added)],
+    really: bool,
+    out: &mut dyn Write,
+) -> io::Result<bool> {
+    let ids: Vec<String> = added.iter().map(|(id, _)| id.clone()).collect();
+    if ids.is_empty() || !really {
+        for (id, added) in added {
+            let known = goods.shop.programs.iter().find(|program| program.id == *id);
+            let there = match resolve(goods.shop.inventory, added, known) {
+                Ok(Some(_)) => "odinštaluje sa",
+                Ok(None) => "medzi nainštalovanými už nie je",
+                Err(_) => "nedá sa zistiť, či ešte je nainštalovaný",
+            };
+            writeln!(out, "{} {} [{id}]\n  {there}", added.name, added.version)?;
+        }
+        writeln!(out, "{ONLY_SHOWN}")?;
+        return Ok(true);
+    }
+    let mut results = Vec::new();
+    session.uninstall(&ids, &mut |reply| {
+        if let Reply::Program(result) = reply {
+            results.push(result.clone());
+        }
+    });
+    let mut ok = true;
+    for ProgramResult { program, report } in &results {
+        writeln!(out, "{program}")?;
+        ok &= write_program(None, report, out)?;
+    }
+    Ok(ok)
 }
 
 /// Nájde voľby podľa označení, prípadne aj s textom za rovnítkom. Pri chybe sa nevykoná nič.
@@ -203,10 +329,34 @@ fn show<'a>(
     Ok(ok)
 }
 
-fn set(session: &mut Session<'_>, settings: &[&Setting], out: &mut dyn Write) -> io::Result<bool> {
+fn set(
+    session: &mut Session<'_>,
+    settings: &[&Setting],
+    goods: &Goods<'_>,
+    programs: &[&Program],
+    out: &mut dyn Write,
+) -> io::Result<bool> {
     let mut ok = true;
     let mut changed = false;
-    let results = session.set(settings, &mut |_| {});
+    let mut done = Vec::new();
+    let downloads = Downloads::new(&goods.data);
+    let mut supply = |note: &mut dyn FnMut(&Reply)| {
+        let mut step = |program: &Program, step| {
+            if let Step::Done(report) = step {
+                let program = program.id.clone();
+                note(&Reply::Program(ProgramResult { program, report }));
+            }
+        };
+        let (beside, stop) = (goods.beside.as_deref(), AtomicBool::new(false));
+        goods
+            .shop
+            .prepare(programs, beside, &downloads, &stop, &mut step)
+    };
+    let results = session.set(settings, &mut supply, &mut |reply| {
+        if let Reply::Program(result) = reply {
+            done.push(result.clone());
+        }
+    });
     for (setting, result) in settings.iter().zip(&results) {
         title(setting, out)?;
         match &result.report {
@@ -247,9 +397,15 @@ fn set(session: &mut Session<'_>, settings: &[&Setting], out: &mut dyn Write) ->
         write_waiting(&*session.system, setting, out)?;
         write_left_out(&result.left_out, out)?;
     }
+    for program in programs {
+        writeln!(out, "{} [{}]", program.title(), program.id)?;
+        for result in done.iter().filter(|result| result.program == program.id) {
+            ok &= write_program(Some(program), &result.report, out)?;
+        }
+    }
     if changed {
         writeln!(out, "Zmeny vráti príkaz „vrat“.")?;
-    } else {
+    } else if !settings.is_empty() {
         writeln!(out, "Nič sa nezmenilo, vracať netreba nič.")?;
     }
     Ok(ok)

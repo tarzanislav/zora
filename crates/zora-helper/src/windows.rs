@@ -8,26 +8,37 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use zora_core::catalog::{Setting, embedded};
+use zora_core::programs::{Added, Day, Entry, Found, Identity, Program, embedded as programs};
 use zora_core::record::Record;
 use zora_core::system::SystemError;
-use zora_win::ThisComputer;
-use zora_win::files::{lock_file, open_folder};
+use zora_win::files::{free_space, lock_file, open_folder};
 use zora_win::pipe::{self, Pipe};
 pub use zora_win::process::show_message;
 use zora_win::process::{self, Rights};
-use zora_win::records::ComputerRecords;
+use zora_win::records::{ComputerRecords, ProgramRecords};
 use zora_win::screen::has_screen;
 use zora_win::security::{describe, local_app_data, random_key};
+use zora_win::vault::{self, Turn, program_files, program_files_32};
+use zora_win::{ThisComputer, download, hash, installed, launch};
 
 use crate::access::{self, FolderAccess};
+use crate::programs::{Ended, Inventory, Launch, Vault, Workshop};
 use crate::protocol::{Reply, send};
-use crate::{Folder, Link, Records, Session, Wire, run_number, serve};
+use crate::supply::Source;
+use crate::{Folder, Helper, Link, Records, Session, Wire, run_number, serve};
 
 /// Prvý parameter skrytej časti, za ním nasleduje kľúč kanála. Nikomu inému neslúži.
 const SWITCH: &str = "--skryta-cast";
 
 /// Najdlhšie čakanie na druhú časť. Program z pomalého USB kľúča kontroluje aj antivírus.
 const CONNECT: Duration = Duration::from_secs(60);
+
+/// Ako dlho čaká okienko so zoznamom programov na odpoveď, v sekundách. Je to menej, než koľko okno
+/// čaká na ďalšiu správu.
+const ANSWER: u32 = 4 * 60;
+
+/// Koľko času dostane, čo po inštalátore ostalo bežať.
+const REST: Duration = Duration::from_secs(30);
 
 const REFUSED: &str = "práva správcu neboli potvrdené, na počítači sa nič nezmenilo";
 const ELEVATED: &str = "ZORA beží s právami správcu, takže by voľby konta mohla zapísať inému \
@@ -81,6 +92,180 @@ impl Records for ComputerRecords {
 
 fn unusable(reason: impl ToString) -> String {
     format!("záznamy počítača v registri: {}", reason.to_string())
+}
+
+/// Zoznam nainštalovaných programov a záznamy ZORY na tomto počítači.
+#[derive(Debug)]
+pub struct Installed {
+    /// Či pozerať aj na programy iba pre konto, pod ktorým ZORA beží.
+    account: bool,
+}
+
+impl Installed {
+    /// Ako ho vidí okno: aj s programami prihláseného konta.
+    pub const WINDOW: Self = Self { account: true };
+}
+
+impl Inventory for Installed {
+    fn find(&self, identity: &Identity) -> Result<Option<Found>, String> {
+        installed::find(identity, self.account).map_err(unlisted)
+    }
+
+    fn entry(&self, entry: &Entry) -> Result<Option<Found>, String> {
+        installed::entry(entry).map_err(unlisted)
+    }
+
+    fn added(&self) -> Result<Vec<(String, Added)>, String> {
+        let all = ProgramRecords::default().all().map_err(unusable)?;
+        let read = |(id, text): (String, String)| Ok((id, Added::from_json(&text)?));
+        all.into_iter().map(read).collect()
+    }
+}
+
+fn unlisted(error: SystemError) -> String {
+    format!("zoznam nainštalovaných programov sa nedá prečítať: {error}")
+}
+
+/// Inštalovanie na tomto počítači; iba v skrytej časti.
+struct ThisWorkshop {
+    installed: Installed,
+    turn: Option<Turn>,
+}
+
+impl Inventory for ThisWorkshop {
+    fn find(&self, identity: &Identity) -> Result<Option<Found>, String> {
+        self.installed.find(identity)
+    }
+
+    fn entry(&self, entry: &Entry) -> Result<Option<Found>, String> {
+        self.installed.entry(entry)
+    }
+
+    fn added(&self) -> Result<Vec<(String, Added)>, String> {
+        self.installed.added()
+    }
+}
+
+impl Workshop for ThisWorkshop {
+    fn today(&self) -> Day {
+        Day::today()
+    }
+
+    fn confirm(&mut self, question: &str) -> Result<bool, String> {
+        process::ask(question, ANSWER)
+            .map_err(|error| format!("Windows neukázal okienko na potvrdenie: {error}"))
+    }
+
+    fn open(&mut self) -> Result<(), String> {
+        self.turn = Turn::take().map_err(text)?;
+        match self.turn {
+            Some(_) => Ok(()),
+            None => Err("programy práve mení iná ZORA; skús to, keď skončí".to_owned()),
+        }
+    }
+
+    fn roots(&self) -> Result<Vec<String>, String> {
+        let roots = [program_files(), program_files_32()];
+        let text = |root: Result<PathBuf, SystemError>| {
+            root.map(|root| root.display().to_string()).map_err(text)
+        };
+        roots.into_iter().map(text).collect()
+    }
+
+    fn is_used(&self, folder: &str) -> Result<bool, String> {
+        match fs::read_dir(program_files().map_err(text)?.join(folder)) {
+            Ok(mut inside) => Ok(inside.next().is_some()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(format!("priečinok {folder} v Program Files: {error}")),
+        }
+    }
+
+    fn note(&mut self, id: &str, added: Option<&Added>) -> Result<(), String> {
+        let record = added.map(Added::to_json).transpose()?;
+        let records = ProgramRecords::default();
+        records.write(id, record.as_deref()).map_err(unusable)
+    }
+
+    fn vault(&mut self) -> Result<Box<dyn Vault>, String> {
+        let vault = vault::Vault::create();
+        let vault = vault.map_err(|error| format!("chránený priečinok nevznikol: {error}"))?;
+        Ok(Box::new(vault))
+    }
+}
+
+impl Vault for vault::Vault {
+    fn create(&mut self, name: &str) -> Result<(), String> {
+        self.create_file(name).map_err(text)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.write(bytes).map_err(text)
+    }
+
+    fn seal(&mut self) -> Result<String, String> {
+        self.seal().map_err(text)
+    }
+
+    fn run(&mut self, launch: &Launch<'_>, limit: Duration) -> Result<Ended, String> {
+        let path = |path: Result<PathBuf, SystemError>| {
+            path.map(|path| path.display().to_string()).map_err(text)
+        };
+        let file = self.file().map(|file| file.display().to_string());
+        let (program, line) = launch.command(
+            &file.unwrap_or_default(),
+            &path(program_files())?,
+            &path(process::system_folder())?,
+        );
+        let rest = matches!(launch, Launch::Install(_)).then_some(REST);
+        let code = launch::run(Path::new(&program), &line, self.folder(), limit, rest);
+        let code = code.map_err(|error| format!("spustiť sa ho nepodarilo: {error}"))?;
+        Ok(code.map_or(Ended::Running, Ended::Code))
+    }
+}
+
+/// Sťahovanie a súbory pre okno.
+#[derive(Debug)]
+pub struct Internet;
+
+impl Source for Internet {
+    fn download(
+        &self,
+        program: &Program,
+        file: &mut File,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<(), String> {
+        let (host, path) = program.address().ok_or("adresa nie je https")?;
+        download::download(host, path, program.size, file, progress)
+    }
+
+    fn hold(&self, path: &Path) -> std::io::Result<File> {
+        lock_file(path)
+    }
+
+    fn sha256(&self, file: &mut File) -> std::io::Result<String> {
+        hash::sha256(file)
+    }
+
+    fn free_space(&self, folder: &Path) -> Option<u64> {
+        free_space(folder)
+    }
+}
+
+/// Celá práca skrytej časti na tomto počítači.
+fn serve_computer(link: &mut dyn Link) -> Result<(), String> {
+    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let programs = programs().map_err(|_| "zoznam programov je chybný")?;
+    let helper = Helper {
+        system: &mut ThisComputer,
+        catalog: &catalog.settings,
+        records: &ComputerRecords::default(),
+        programs: &programs.programs,
+        workshop: &mut ThisWorkshop {
+            installed: Installed { account: false },
+            turn: None,
+        },
+    };
+    serve(link, helper).map_err(text)
 }
 
 /// Ktorá časť programu sa práve spustila.
@@ -144,9 +329,7 @@ fn run_helper(args: &[OsString]) -> Result<(), String> {
         let reason = "Windows nepridelil práva správcu".to_owned();
         return send(&mut pipe, CONNECT, &Reply::Refused(reason)).map_err(text);
     }
-    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
-    let records = ComputerRecords::default();
-    serve(&mut pipe, &mut ThisComputer, &catalog.settings, &records).map_err(text)
+    serve_computer(&mut pipe)
 }
 
 /// Program bez práv správcu. Kým žije, súbor programu sa nedá vymeniť.
@@ -288,12 +471,8 @@ fn serve_here() -> Result<Box<dyn Link>, String> {
     if !process::is_administrator().map_err(text)? {
         return Err("Windows nepridelil práva správcu".to_owned());
     }
-    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
     let (window, mut link) = Wire::pair().map_err(text)?;
-    std::thread::spawn(move || {
-        let records = ComputerRecords::default();
-        serve(&mut link, &mut ThisComputer, &catalog.settings, &records)
-    });
+    std::thread::spawn(move || serve_computer(&mut link));
     Ok(Box::new(window))
 }
 

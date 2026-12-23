@@ -8,7 +8,6 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
     CM_Get_DevNode_Status, CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW,
     CM_LOCATE_DEVNODE_NORMAL, CM_Locate_DevNodeW, CR_SUCCESS, DN_HAS_PROBLEM,
 };
-use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::System::IO::DeviceIoControl;
 use windows_sys::Win32::System::Ioctl::{
     IOCTL_STORAGE_QUERY_PROPERTY, PropertyStandardQuery, STORAGE_PROPERTY_QUERY,
@@ -117,12 +116,7 @@ fn usable_memory() -> Option<u64> {
 }
 
 fn disk() -> Option<(u64, u64)> {
-    let root = volume::root().ok()?;
-    let (mut size, mut free) = (0, 0);
-    // SAFETY: `root` je ukončený nulou, `size` a `free` sú miesta na výsledok; miesto pre toto konto
-    // netreba, ten ukazovateľ smie byť nulový.
-    let done = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), ptr::null_mut(), &mut size, &mut free) };
-    (done != 0).then_some((size, free))
+    files::space(&volume::root().ok()?)
 }
 
 /// Či disk s Windows nemá hlavičku, ktorá sa musí presúvať, teda je to SSD.
