@@ -106,3 +106,4 @@
 - V Dlaždiciach majú susedné skupiny jasne iné farby a ani štrnásť skupín sa navzájom nepodobá. Žltá a žltozelená sú svetlejšie, aby nevyzerali olivovo.
 - Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
 - Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.
+- Uchová sa posledných 50 záznamov behov a 20 správ pre vývojára z každého počítača, staršie ZORA zmaže. Do denníka sa nedostane text z poľa ani pri páde programu a názov programu po štarte iba vtedy, keď ho ZORA v počítači našla.
