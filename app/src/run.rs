@@ -18,6 +18,7 @@ use zora_core::describe::{Private, Words, count, takes_effect};
 use zora_core::drive::{Connection, Login};
 use zora_core::names::{Name, Named, current, is_active};
 use zora_core::programs::Program;
+use zora_core::startup::{Found, Item, find};
 use zora_core::state::{Place, State};
 use zora_core::system::Reading;
 use zora_helper::Session;
@@ -38,6 +39,8 @@ pub struct Host<'a> {
     pub shop: Shop<'a>,
     /// Aplikácie, ktoré vie ZORA kontu odobrať a vrátiť.
     pub cleanup: Cleanup<'a>,
+    /// Programy po štarte; ich voľby sú na konci katalógu v `words`.
+    pub startup: Found,
     /// Priečinok ZORY v profile konta. `None` pri behu bez otázok s právami správcu: ten nezapisuje
     /// ani sem, ani vedľa programu.
     pub data: Option<PathBuf>,
@@ -158,6 +161,15 @@ pub fn set(
     let run = RefCell::new(Run::start(host, hidden, send, &what, total, Task::Set));
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
+        // Bez priečinka konta nie je kam zapísať, čo treba vrátiť, preto sa neodoberie nič.
+        // Najprv aplikácie: zákaz behu na pozadí sa potom tej odobratej už netýka.
+        if let Some(data) = &host.data {
+            for app in apps {
+                run.borrow_mut().note(&Reply::Started(app.id.clone()));
+                let row = apps::remove(app, &host.cleanup, data);
+                run.borrow_mut().add(row);
+            }
+        }
         // Priečinok konta chýba iba pri behu bez otázok a ten programy neinštaluje.
         let downloads = host.data.as_deref().map(Downloads::new);
         let mut supply = |note: &mut dyn FnMut(&Reply)| match &downloads {
@@ -167,14 +179,6 @@ pub fn set(
         session.set(settings, &mut supply, &mut |reply| {
             run.borrow_mut().note(reply);
         });
-        // Bez priečinka konta nie je kam zapísať, čo treba vrátiť, preto sa neodoberie nič.
-        if let Some(data) = &host.data {
-            for app in apps {
-                run.borrow_mut().note(&Reply::Started(app.id.clone()));
-                let row = apps::remove(app, &host.cleanup, data);
-                run.borrow_mut().add(row);
-            }
-        }
     }));
     drop(session);
     let mut run = run.into_inner();
@@ -682,10 +686,13 @@ impl<'a> Run<'a> {
 
     fn write_row(&mut self, row: &Finding) {
         let (number, total) = (self.done + 1, self.total);
-        let name = self.name(&row.id);
-        // Názov je z katalógu, nie z počítača.
-        self.log
-            .line(&format!("{number}/{total} {name} [{}]", row.id));
+        let line = format!("{number}/{total} {} [{}]", self.name(&row.id), row.id);
+        if Item::parse(&row.id).is_some() {
+            self.write(&line);
+        } else {
+            // Názov je z katalógu, nie z počítača.
+            self.log.line(&line);
+        }
         let took = self.began.take().map(|began| seconds(began.elapsed()));
         let took = took.map_or_else(String::new, |took| format!(" ({took})"));
         let reason = row.reason.as_ref();
@@ -718,8 +725,7 @@ impl<'a> Run<'a> {
     }
 
     fn name(&self, id: &str) -> String {
-        let mut catalog = self.words.catalog.iter();
-        let setting = catalog.find(|setting| setting.id == id);
+        let setting = find(self.words.catalog, id);
         let mut programs = self.host.shop.programs.iter();
         let program = programs.find(|program| program.id == id);
         let name = setting.map(|setting| setting.name.clone());
@@ -849,10 +855,17 @@ fn summarize(mut rows: Vec<Finding>, task: Task, unattended: bool, words: Words<
 
     let mut later: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut needs = Vec::new();
+    let mut next = None;
     for row in rows.iter().filter(|row| row.kind == Kind::Changed) {
         let Some(setting) = words.catalog.iter().find(|setting| setting.id == row.id) else {
             continue;
         };
+        if setting.restart == Restart::NextSignIn {
+            // Ich názvy nie sú z katalógu, tento riadok sa však do záznamu nečistí.
+            let line = "Programy po štarte sa zmenia až pri ďalšom prihlásení.";
+            next.get_or_insert(line.to_owned());
+            continue;
+        }
         let waits = !is_active(words.system, setting);
         if let Some(when) = takes_effect(setting.restart).filter(|_| waits) {
             later.entry(when).or_default().push(&setting.name);
@@ -862,6 +875,7 @@ fn summarize(mut rows: Vec<Finding>, task: Task, unattended: bool, words: Words<
     for (when, names) in later {
         lines.push(format!("Až {when} sa prejaví: {}.", names.join(", ")));
     }
+    lines.extend(next);
     if rows.iter().any(|row| row.restart) {
         needs.push(Restart::Computer);
         lines.push("Práca s programami sa dokončí až po reštarte počítača.".to_owned());

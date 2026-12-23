@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::background::Background;
 use crate::catalog::{
     ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, VisualEffect,
     is_guid, is_time_zone_id,
@@ -11,6 +12,7 @@ use crate::catalog::{
 use crate::drive::{Connection, Letter, Login, Server};
 use crate::names::{Name, Named, may_be_label};
 use crate::sounds::Sounds;
+use crate::startup::{Item, Mark};
 
 /// Najdlhší text z registra, ktorý ZORA uloží do záznamu (v bajtoch).
 const MAX_REGISTRY_TEXT: usize = 32 * 1024;
@@ -57,6 +59,10 @@ pub enum Place {
     NetworkLogin(Server),
     /// Sieťový disk konta pod týmto písmenom.
     NetworkDrive(Letter),
+    /// Beh aplikácie s týmto rodinným menom balíka na pozadí.
+    BackgroundApp(String),
+    /// Program, ktorý sa spúšťa po prihlásení.
+    Startup(Item),
 }
 
 impl Place {
@@ -105,6 +111,10 @@ pub enum State {
     NetworkLogin(Option<Login>),
     /// Čo je pod písmenom disku; `None` znamená, že je voľné.
     NetworkDrive(Option<Connection>),
+    /// Beh aplikácie na pozadí.
+    BackgroundApp(Background),
+    /// Poznámka, či sa program po štarte spúšťa.
+    Startup(Mark),
 }
 
 /// Stav služby.
@@ -217,7 +227,9 @@ impl State {
             | Self::Switch(_)
             | Self::Name(_)
             | Self::NetworkLogin(_)
-            | Self::NetworkDrive(_) => true,
+            | Self::NetworkDrive(_)
+            | Self::BackgroundApp(_)
+            | Self::Startup(_) => true,
         }
     }
 }
@@ -244,6 +256,8 @@ impl Operation {
             Self::Text(field) => field.name.place(),
             Self::NetworkLogin(login) => Place::NetworkLogin(login.drive.as_ref()?.path.server()),
             Self::NetworkDrive(drive) => Place::NetworkDrive(drive.drive.as_ref()?.letter),
+            Self::BackgroundApp(app) => Place::BackgroundApp(app.package.clone()),
+            Self::Startup(startup) => Place::Startup(startup.item.clone()),
             Self::Special(_) => return None,
         })
     }
@@ -323,6 +337,12 @@ impl Operation {
                 }
                 State::NetworkDrive(goal)
             }
+            (Self::BackgroundApp(_), State::BackgroundApp(_)) => {
+                State::BackgroundApp(Background::NEVER)
+            }
+            // Vypnutá ostane s pôvodným časom, nemá sa čo meniť.
+            (Self::Startup(_), State::Startup(mark)) if !mark.is_on() => State::Startup(*mark),
+            (Self::Startup(_), State::Startup(_)) => State::Startup(Mark::off()),
             _ => return None,
         })
     }
@@ -343,6 +363,8 @@ impl Operation {
                 field.name.check(name).is_ok()
             }
             (_, State::Sounds(sounds)) => sounds.is_silenced(),
+            (_, State::BackgroundApp(now)) => *now == Background::NEVER,
+            (_, State::Startup(mark)) => !mark.is_on(),
             _ => *applied != State::Registry(None),
         }
     }

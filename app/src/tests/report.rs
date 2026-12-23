@@ -46,10 +46,8 @@ fn state(bench: &Bench) -> Result<Vec<Finding>, String> {
         id: setting.id.clone(),
         text: None,
     });
-    let catalog = zora_core::catalog::embedded().unwrap();
     inspect(
-        &catalog,
-        host.words.system,
+        host.words,
         &host.shop,
         &host.cleanup,
         choices.collect(),

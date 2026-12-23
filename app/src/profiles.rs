@@ -14,6 +14,7 @@ use zora_core::choice::Choice;
 use zora_core::names::Named;
 use zora_core::profile::{Address, Loaded, Profile, Theme, check_name};
 use zora_core::record::replace;
+use zora_core::startup::Item;
 
 use crate::diary;
 use crate::log::{hold, own_folder};
@@ -164,12 +165,23 @@ pub fn load(
     let Profile {
         look,
         theme,
-        choices,
+        mut choices,
         drive,
         diary,
     } = loaded.profile;
     if diary == Some(false) {
         notes.push("Podrobný denník je podľa profilu vypnutý.".to_owned());
+    }
+    let all = choices.len();
+    // Programy a aplikácie na odobratie, ktoré táto verzia nepozná, vynechalo už čítanie.
+    choices.retain(|choice| {
+        Item::parse(&choice.id).is_none() || catalog.iter().any(|setting| setting.id == choice.id)
+    });
+    if choices.len() < all {
+        let missing = all - choices.len();
+        notes.push(format!(
+            "Programy, ktoré sa tu po štarte nespúšťajú, sa vynechali: {missing}."
+        ));
     }
     if choices.iter().any(|choice| is_unique(choice, catalog)) {
         notes.push(

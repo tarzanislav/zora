@@ -16,6 +16,7 @@ use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::choose;
 use zora_core::profile::{Loaded, check_name};
 use zora_core::programs::PREFIX;
+use zora_core::startup::{Item, find};
 use zora_helper::Session;
 
 use crate::diary;
@@ -155,15 +156,19 @@ fn result(host: &Host<'_>, code: u8, lines: &[String], hidden: &Hidden) -> Strin
 
 /// Čo sa nepodarilo a prečo; voľby s rovnakým dôvodom sú spolu.
 fn missed(summary: &Summary, hidden: &Hidden) -> Vec<String> {
-    let mut reasons: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
+    let mut reasons: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     for row in summary.rows.iter().filter(|row| is_missed(row.kind)) {
         let reason = row.reason.as_deref().unwrap_or_default();
         reasons
             .entry((row.label, reason))
             .or_default()
-            .push(&row.id);
+            // V označení programu po štarte je jeho názov a v tom môže byť meno konta.
+            .push(match Item::parse(&row.id) {
+                Some(_) => hidden.clean(&row.id),
+                None => row.id.clone(),
+            });
     }
-    let line = |((label, reason), ids): ((&str, &str), Vec<&str>)| {
+    let line = |((label, reason), ids): ((&str, &str), Vec<String>)| {
         let reason = if reason.is_empty() {
             String::new()
         } else {
@@ -266,8 +271,8 @@ fn is_missed(kind: Kind) -> bool {
 /// Návratový kód podľa toho, čo po behu platí.
 fn judge(summary: &Summary, host: &Host<'_>, elevated: bool) -> u8 {
     let in_computer = |id: &str| {
-        let mut catalog = host.words.catalog.iter();
-        catalog.any(|setting| setting.id == id && setting.scope == Scope::Computer)
+        let setting = find(host.words.catalog, id);
+        setting.is_some_and(|setting| setting.scope == Scope::Computer)
     };
     let all = summary
         .rows

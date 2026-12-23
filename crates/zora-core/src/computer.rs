@@ -7,6 +7,7 @@
 use serde::Deserialize;
 
 use crate::describe::count;
+use crate::drive::is_hidden;
 use crate::system::Windows;
 
 pub(crate) const GB: u64 = 1 << 30;
@@ -58,6 +59,8 @@ pub struct Computer {
     pub wifi: Option<bool>,
     /// Programy, ktoré sa spúšťajú po prihlásení.
     pub startup: Option<Vec<String>>,
+    /// Tie z nich, ktoré ZORA navrhuje vypnúť.
+    pub needless: Vec<String>,
     /// Či Windows čaká na reštart.
     pub restart: Option<bool>,
     /// Koľko dní Windows beží bez reštartu.
@@ -217,10 +220,10 @@ impl Computer {
     }
 }
 
-/// Názov, ktorý do Windows zapísal výrobca: na jednom riadku, bez zbytočných medzier a nie dlhší než
+/// Názov, ktorý do Windows alebo do súboru zapísal výrobca: na jednom riadku, bez zbytočných medzier a nie dlhší než
 /// [`MAX_NAME`]. Prázdny a nevyplnený je `None`.
 pub fn name(text: &str) -> Option<String> {
-    let text = text.replace(char::is_control, " ");
+    let text = text.replace(is_hidden, " ");
     let words: Vec<&str> = text.split_whitespace().collect();
     let text: String = words.join(" ").chars().take(MAX_NAME).collect();
     let blank = [
@@ -260,13 +263,6 @@ pub fn battery_health(original: u32, today: u32) -> Option<u8> {
     let known = |n| n > 0 && n < u32::MAX;
     let percent = 100 * u64::from(today) / u64::from(original.max(1));
     (known(original) && known(today)).then_some(percent.min(100) as u8)
-}
-
-/// Či sa program po prihlásení naozaj spustí. Windows si poznačí iba voľbu človeka a hovorí o nej
-/// najnižší bit: nastavený znamená vypnutý.
-pub fn starts(note: Option<&[u8]>) -> bool {
-    note.and_then(<[u8]>::first)
-        .is_none_or(|first| first & 1 == 0)
 }
 
 pub(crate) fn days(n: u32) -> String {

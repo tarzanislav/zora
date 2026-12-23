@@ -8,6 +8,7 @@
 pub mod apply;
 pub mod apps;
 pub mod audit;
+pub mod background;
 pub mod catalog;
 pub mod choice;
 pub mod computer;
@@ -24,6 +25,7 @@ pub mod secret;
 pub mod signed;
 pub mod sounds;
 pub mod stamp;
+pub mod startup;
 pub mod state;
 pub mod system;
 pub mod templates;

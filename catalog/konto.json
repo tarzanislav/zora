@@ -412,6 +412,195 @@
           }
         }
       ]
+    },
+    {
+      "id": "konto.pozadie-pocasie",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Počasie nebeží na pozadí",
+      "description": "Aplikácia Počasie neobnoví predpoveď, kým ju neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Upozornenia na počasie neprídu a po otvorení chvíľu trvá, kým sa predpoveď načíta.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Počasie", "package": "Microsoft.BingWeather_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-spravy",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Správy nebeží na pozadí",
+      "description": "Aplikácia Správy nesťahuje články, kým ju neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Upozornenia na nové články neprídu.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Správy", "package": "Microsoft.BingNews_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-solitaire",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Solitaire nebeží na pozadí",
+      "description": "Hra Solitaire nerobí nič, kým ju neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Pripomienky denných úloh z hry neprídu.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Solitaire", "package": "Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-clipchamp",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Clipchamp nebeží na pozadí",
+      "description": "Editor videa Clipchamp nerobí nič, kým ho neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Kým ukladáš hotové video, nechaj okno otvorené. Či by sa ukladanie po minimalizovaní zastavilo, ZORA neoverila.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Clipchamp", "package": "Clipchamp.Clipchamp_yxz26nhyzhsrt" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-centrum-pripomienok",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Centrum pripomienok nebeží na pozadí",
+      "description": "Centrum pripomienok, ktorým sa posielajú hlásenia Microsoftu, nerobí nič, kým ho neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Odpovede na tvoje hlásenia uvidíš, až keď ho otvoríš.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Centrum pripomienok", "package": "Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-ziskat-pomoc",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Získať pomoc nebeží na pozadí",
+      "description": "Aplikácia Získať pomoc nerobí nič, kým ju neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Správy od podpory uvidíš, až keď ju otvoríš. Riešenie problémov v Nastaveniach funguje ďalej.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Získať pomoc", "package": "Microsoft.GetHelp_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-media-player",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Media Player nebeží na pozadí",
+      "description": "Prehrávač Media Player nerobí nič, kým ho neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Hudba po minimalizovaní okna možno prestane hrať, ZORA to neoverila. Keď v ňom počúvaš hudbu, voľbu nechaj.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Media Player", "package": "Microsoft.ZuneMusic_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-to-do",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "To Do nebeží na pozadí",
+      "description": "Aplikácia To Do nesťahuje úlohy, kým ju neotvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Pripomienky úloh neprídu. Keď ju používaš, voľbu nechaj.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "To Do", "package": "Microsoft.Todos_8wekyb3d8bbwe" } }
+      ]
+    },
+    {
+      "id": "konto.pozadie-telefon",
+      "group": "pozadie",
+      "recommended": false,
+      "name": "Prepojenie s telefónom nebeží na pozadí",
+      "description": "Aplikácia Prepojenie s telefónom sa k telefónu pripojí, až keď ju otvoríš. V Nastaveniach je to voľba „Nikdy“ pri aktivite na pozadí. Aplikácia ostane a otvoríš ju kedykoľvek.",
+      "side_effect": "Správy, hovory a oznámenia z telefónu na počítač neprídu. Keď ju používaš, voľbu nechaj.",
+      "restart": "none",
+      "scope": "account",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.microsoft.com/en-us/windows/experience/performance-optimization/manage-background-activity-for-apps-in-windows"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "background-app": { "label": "Prepojenie s telefónom", "package": "Microsoft.YourPhone_8wekyb3d8bbwe" } }
+      ]
     }
   ]
 }

@@ -32,8 +32,8 @@ pub fn group(apps: &[App]) -> Option<GroupView> {
     (!apps.is_empty()).then(|| GroupView {
         name: GROUP.to_owned(),
         settings: apps.iter().map(view).collect(),
-        programs: false,
         cleanup: Some(LITE),
+        ..GroupView::default()
     })
 }
 
@@ -41,20 +41,15 @@ fn view(app: &App) -> SettingView {
     SettingView {
         id: app.id.clone(),
         name: app.name.clone(),
-        recommended: false,
         description: app.description.clone(),
         side_effect: app.loses.clone(),
-        notes: Vec::new(),
         facts: vec![
             ("Dá sa vrátiť", "áno, bez údajov".to_owned()),
             ("Miesto na disku", "spravidla sa neuvoľní".to_owned()),
             ("Práva správcu", "nie".to_owned()),
         ],
         technical: vec![app.family.clone()],
-        computer: false,
-        takes_effect: None,
-        field: None,
-        drive: None,
+        ..SettingView::default()
     }
 }
 

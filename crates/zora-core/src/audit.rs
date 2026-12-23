@@ -265,17 +265,29 @@ fn memory(computer: &Computer) -> Option<Advice> {
 
 fn startup(computer: &Computer) -> Option<Advice> {
     let programs = computer.startup.as_ref()?;
+    let shown = |names: &[String]| {
+        let shown = names.iter().take(SHOWN_PROGRAMS).cloned().collect();
+        listed(shown, names.len())
+    };
     let weaker = matches!(computer.strength(), Some((Strength::Weaker, _)));
     let [few, many] = MANY_PROGRAMS;
-    if programs.len() < if weaker { few } else { many } {
+    let needless = &computer.needless;
+    let why = if programs.len() >= if weaker { few } else { many } {
+        let amount = count(programs.len(), ["program", "programy", "programov"]);
+        let what = if needless.is_empty() {
+            format!("{}. Vypni tie, ktoré nepoužívaš", shown(programs))
+        } else {
+            format!("{}. Navrhujem vypnúť: {}", shown(programs), shown(needless))
+        };
+        format!("sa ich samo spúšťa veľa ({amount}): {what}")
+    } else if !needless.is_empty() {
+        format!(
+            "tieto stačí otvoriť, keď ich potrebuješ: {}",
+            shown(needless)
+        )
+    } else {
         return None;
-    }
-    let shown = programs.iter().take(SHOWN_PROGRAMS).cloned().collect();
-    let amount = count(programs.len(), ["program", "programy", "programov"]);
-    let why = format!(
-        "sa ich samo spúšťa veľa ({amount}): {}. Vypni tie, ktoré nepoužívaš",
-        listed(shown, programs.len())
-    );
+    };
     let page = Some(Page::StartupApps);
     Some(advice("Prejdi si programy po štarte", why, page))
 }

@@ -17,6 +17,7 @@ mod programs;
 mod report;
 mod run;
 mod site;
+mod startup;
 mod steps;
 mod suggestion;
 mod unattended;
@@ -36,12 +37,14 @@ use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
 use zora_core::programs::{embedded as embedded_programs, separate};
 use zora_core::secret::Secret;
+use zora_core::startup::Item;
 
 use diary::Activity;
 use profiles::{Draft, Listed, Opened, Saved, Shelf};
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
 use site::Site;
+use startup::StartupView;
 use suggestion::Suggestion;
 use view::{Finding, Overview};
 
@@ -150,15 +153,14 @@ fn inspect(
     diary::command("inspect", &typed, || {
         let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
             view::inspect(
-                &catalog,
-                host.words.system,
+                host.words,
                 &host.shop,
                 &host.cleanup,
                 choices,
                 drive.as_ref(),
             )
         };
-        let findings = program.with(&catalog, 0, look)??;
+        let findings = program.with_startup(&catalog, 0, look)??;
         diary::findings(&findings, &typed);
         Ok(findings)
     })
@@ -186,10 +188,10 @@ fn apply(
             diary::progress(&message);
             let _ = progress.send(message);
         };
-        let done = program.with(&catalog, owner(&window), |mut session, host| {
+        let done = program.with_startup(&catalog, owner(&window), |mut session, host| {
             let (programs, choices) = separate(host.shop.programs, choices)?;
             let (apps, choices) = zora_core::apps::separate(host.cleanup.apps, choices)?;
-            let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
+            let mut settings = choose(host.words.system, host.words.catalog, &choices)?;
             program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
             let settings: Vec<&Setting> = settings.iter().collect();
             run::set(
@@ -269,7 +271,7 @@ fn restore(
 #[tauri::command(async)]
 fn last(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<UndoPlan, String> {
     diary::command("last", &[], || {
-        program.with(&catalog, 0, |session, host| {
+        program.with_startup(&catalog, 0, |session, host| {
             run::undo_plan(&session, host.words, |time| program::local_time(Some(time)))
         })
     })
@@ -292,7 +294,7 @@ fn undo(
             diary::progress(&message);
             let _ = progress.send(message);
         };
-        let done = program.with(&catalog, owner(&window), |session, host| {
+        let done = program.with_startup(&catalog, owner(&window), |session, host| {
             run::undo(session, close, host, &send)
         });
         work.finish(done?)
@@ -329,8 +331,8 @@ fn load_profile(
     name: String,
 ) -> Result<Opened, String> {
     diary::command("load_profile", std::slice::from_ref(&name), || {
-        program.with(&catalog, 0, |_, host| {
-            let opened = profiles::load(host, shelf, &name, &catalog.settings)?;
+        program.with_startup(&catalog, 0, |_, host| {
+            let opened = profiles::load(host, shelf, &name, host.words.catalog)?;
             if let Some(on) = opened.diary {
                 diary::switch(on);
             }
@@ -349,7 +351,7 @@ fn save_profile(
     let typed = [draft.name.clone()];
     diary::command("save_profile", &typed, || {
         program.with(&catalog, 0, |_, host| {
-            profiles::save(host, draft, &catalog.settings)
+            profiles::save(host, draft, host.words.catalog)
         })?
     })
 }
@@ -373,6 +375,23 @@ fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Sug
         }
         Ok(made)
     })
+}
+
+/// Programy po štarte: čo sa spúšťa samo a čo s tým. Iba číta.
+#[tauri::command(async)]
+fn startup_programs(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+) -> Result<StartupView, String> {
+    diary::command("startup_programs", &[], || {
+        program.with_startup(&catalog, 0, |_, host| startup::view(&host.startup))
+    })
+}
+
+/// Čo Windows hovorí o podpise súboru, ktorý položka spúšťa. Cestu k nemu si nájde program.
+#[tauri::command(async)]
+fn signature(item: Item) -> Result<&'static str, String> {
+    diary::command("signature", &[], || Ok(program::signature(&item)))
 }
 
 /// Otvorí jedno z troch miest v Nastaveniach Windows. Adresu pozná iba program.
@@ -578,6 +597,8 @@ fn main() -> ExitCode {
             load_profile,
             save_profile,
             audit,
+            startup_programs,
+            signature,
             open_settings,
             restart,
             note_activity,

@@ -11,6 +11,7 @@ mod records;
 mod samples;
 mod secret;
 mod sounds;
+mod startup;
 
 use std::collections::BTreeMap;
 

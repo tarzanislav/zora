@@ -21,6 +21,7 @@ use serde_json::error::Category;
 use crate::catalog::{Setting, is_valid_id};
 use crate::choice::{Choice, conflict};
 use crate::drive::{Field, Form, Password, Problem};
+use crate::startup::{Item, find};
 
 /// Podporovaná verzia formátu. Staršie sa čítajú ďalej.
 const FORMAT: u64 = 2;
@@ -31,7 +32,7 @@ const WITHOUT_DIARY: u64 = 1;
 /// Najväčší súbor. Profil s celým katalógom má niekoľko KB.
 const MAX_FILE: usize = 64 * 1024;
 
-/// Najdlhšie označenie voľby, aj neznámej.
+/// Najdlhšie označenie voľby, aj neznámej. Program po štarte má vlastné pravidlo.
 const MAX_ID: usize = 64;
 
 /// Najdlhší názov profilu.
@@ -145,7 +146,8 @@ impl<'de> Deserialize<'de> for Entry {
             Some(Value::String(text)) => Ok(Some(text)),
             Some(_) => Err(D::Error::custom("")),
         };
-        let id = text("id")?.filter(|id| id.len() <= MAX_ID && is_valid_id(id));
+        let valid = |id: &String| id.len() <= MAX_ID && is_valid_id(id);
+        let id = text("id")?.filter(|id| valid(id) || Item::parse(id).is_some());
         Ok(Self {
             id: id.ok_or_else(|| D::Error::custom(""))?,
             text: text("text")?,
@@ -244,7 +246,7 @@ impl Profile {
             {
                 return Err(format!("Voľba č. {number} je v profile druhýkrát."));
             }
-            let Some(setting) = catalog.iter().find(|setting| setting.id == id) else {
+            let Some(setting) = find(catalog, &id) else {
                 if let Some((_, name)) = others.iter().find(|(other, _)| *other == id) {
                     if foreign || text.is_some() || address != (None, None, None) {
                         return Err(format!(
@@ -292,7 +294,9 @@ impl Profile {
                     continue;
                 }
             };
-            return Err(format!("{} (voľba č. {number}): {problem}", setting.name));
+            // Názov programu po štarte je zo súboru, nie z katalógu.
+            let name = Item::parse(&id).map_or(setting.name.as_str(), |_| "Program po štarte");
+            return Err(format!("{name} (voľba č. {number}): {problem}"));
         }
         let known = |choice: &Choice| catalog.iter().find(|setting| setting.id == choice.id);
         if let Some(problem) = conflict(choices.iter().filter_map(known)) {

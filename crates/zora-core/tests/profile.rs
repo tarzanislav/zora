@@ -488,3 +488,30 @@ fn programs_and_apps_are_saved_by_their_id_alone() {
         assert!(other.left_out().is_some() && other.profile.choices.is_empty());
     }
 }
+
+/// Názvy programov po štarte sú v profile tak, ako ich má Windows; či na počítači sú, rieši až beh.
+#[test]
+fn startup_programs_are_kept_by_name() {
+    let id = |id: &str| serde_json::to_string(id).unwrap();
+    let entry = |name: &str| format!(r#"{{"id":{}}}"#, id(name));
+    let names = [r"konto.run:C:\Žltý\kôň", "pocitac.priecinok:Odkaz.lnk"];
+    let loaded = with(&names.map(entry).join(",")).unwrap();
+    assert!(loaded.unknown.is_empty());
+    let ids: Vec<_> = loaded.profile.choices.iter().map(|own| &own.id).collect();
+    assert_eq!(ids, names);
+    let text = loaded.profile.to_json(&catalog(), &[]).unwrap();
+    assert_eq!(read(&text).unwrap(), loaded);
+
+    for wrong in [
+        "konto.run:",
+        "konto.runonce:X",
+        "konto.run:a\u{202e}b",
+        "konto.run: a",
+    ] {
+        assert!(with(&entry(wrong)).is_err(), "{wrong}");
+    }
+    assert!(with(&[entry("konto.run:X"), entry("konto.run:X")].join(",")).is_err());
+    // Chyba povie, kde je, nie čo v súbore stojí.
+    let secret = with(r#"{"id":"konto.run:Tajné","text":"a"}"#).unwrap_err();
+    assert!(secret.contains("Program po štarte (voľba č. 1)") && !secret.contains("Tajné"));
+}

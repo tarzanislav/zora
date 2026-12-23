@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use zora_core::catalog::{Setting, embedded};
+use zora_core::catalog::{Scope, Setting, embedded};
 use zora_core::programs::{Added, Day, Entry, Found, Identity, Program, embedded as programs};
 use zora_core::record::Record;
+use zora_core::startup::with_programs;
 use zora_core::system::SystemError;
 use zora_win::files::{free_space, lock_file, open_folder};
 use zora_win::pipe::{self, Pipe};
@@ -18,6 +19,7 @@ pub use zora_win::process::{Rights, show_message};
 use zora_win::records::{ComputerRecords, ProgramRecords};
 use zora_win::screen::has_screen;
 use zora_win::security::{describe, local_app_data, random_key};
+use zora_win::startup;
 use zora_win::vault::{self, Turn, program_files, program_files_32};
 use zora_win::{ThisComputer, download, hash, installed, launch};
 
@@ -285,11 +287,11 @@ pub fn crash_on_purpose(place: &str) {
 fn serve_computer(link: &mut dyn Link) -> Result<(), String> {
     #[cfg(feature = "skusobny-pad")]
     crash_on_purpose("skryta-cast");
-    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let settings = own_settings()?;
     let programs = programs().map_err(|_| "zoznam programov je chybný")?;
     let helper = Helper {
         system: &mut ThisComputer,
-        catalog: &catalog.settings,
+        catalog: &settings,
         records: &ComputerRecords::default(),
         programs: &programs,
         workshop: &mut ThisWorkshop {
@@ -366,6 +368,14 @@ fn run_helper(args: &[OsString]) -> Result<(), String> {
         return send(&mut pipe, CONNECT, &Reply::Refused(reason)).map_err(text);
     }
     serve_computer(&mut pipe)
+}
+
+/// Z čoho si skrytá časť vyberá: zabudovaný katalóg a programy po štarte, ktoré v počítači sama našla
+/// a sama posúdila. Okno jej o nich nepovie nič okrem označenia.
+fn own_settings() -> Result<Vec<Setting>, String> {
+    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let found = startup::list(&[Scope::Computer], false);
+    Ok(with_programs(&catalog.settings, &found.programs))
 }
 
 /// Program bez práv správcu. Kým žije, súbor programu sa nedá vymeniť.

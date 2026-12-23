@@ -3,8 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::background::{Background, Mode};
 use crate::catalog::{
-    ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting, VisualEffect,
+    ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting,
+    StartupOperation, VisualEffect,
 };
 use crate::state::{Place, PowerValues, State};
 use crate::system::System;
@@ -43,6 +45,7 @@ pub fn takes_effect(restart: Restart) -> Option<&'static str> {
         Restart::None => None,
         Restart::Explorer => Some("po novom spustení Prieskumníka"),
         Restart::SignOut => Some("po odhlásení a prihlásení"),
+        Restart::NextSignIn => Some("pri ďalšom prihlásení"),
         Restart::Computer => Some("po reštarte počítača"),
     }
 }
@@ -62,10 +65,7 @@ pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
 pub fn technical(operation: &Operation) -> Option<String> {
     Some(match operation {
         Operation::Registry(registry) | Operation::Policy(registry) => {
-            let hive = match registry.hive {
-                Hive::LocalMachine => "HKLM",
-                Hive::CurrentUser => "HKCU",
-            };
+            let hive = hive(registry.hive);
             let (kind, data) = match &registry.data {
                 RegistryData::Dword(number) => ("REG_DWORD", number.to_string()),
                 RegistryData::Qword(number) => ("REG_QWORD", number.to_string()),
@@ -81,12 +81,29 @@ pub fn technical(operation: &Operation) -> Option<String> {
         Operation::SoundScheme(_) => r"zvuky v HKCU\AppEvents\Schemes".to_owned(),
         Operation::NetworkLogin(_) => "Správca poverení: heslo k serveru".to_owned(),
         Operation::NetworkDrive(_) => r"HKCU\Network\<písmeno>".to_owned(),
+        Operation::BackgroundApp(app) => {
+            let key =
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications";
+            format!(r"{key}\{}\DisabledByUser = 1 (REG_DWORD)", app.package)
+        }
+        Operation::Startup(StartupOperation { item, .. }) => {
+            let source = item.source();
+            let (hive, key) = (hive(source.hive()), source.notes());
+            format!(r"{hive}\{key}\{} (REG_BINARY)", short(item.name()))
+        }
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::StickyKeysShortcut(_)
         | Operation::Text(_)
         | Operation::Special(_) => return None,
     })
+}
+
+fn hive(hive: Hive) -> &'static str {
+    match hive {
+        Hive::LocalMachine => "HKLM",
+        Hive::CurrentUser => "HKCU",
+    }
 }
 
 /// Odkiaľ sú slová pre človeka: z katalógu a od Windows. Čo nepozná ani jeden, to sa ukáže tak, ako
@@ -189,7 +206,9 @@ impl Words<'_> {
             | State::Label(_)
             | State::Sounds(_)
             | State::NetworkLogin(_)
-            | State::NetworkDrive(_) => vec![(name, simple(state, operation))],
+            | State::NetworkDrive(_)
+            | State::BackgroundApp(_)
+            | State::Startup(_) => vec![(name, simple(state, operation))],
         }
     }
 
@@ -259,6 +278,14 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
         Place::VolumeLabel => "názov disku s Windows",
         Place::NetworkLogin(_) => "údaje k serveru",
         Place::NetworkDrive(letter) => return format!("disk {}", char::from(*letter)),
+        Place::BackgroundApp(package) => {
+            let label = match operation {
+                Some(Operation::BackgroundApp(app)) => &app.label,
+                _ => package,
+            };
+            return format!("{label} na pozadí");
+        }
+        Place::Startup(_) => "spustenie po prihlásení",
     };
     known.to_owned()
 }
@@ -355,6 +382,8 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
         State::NetworkDrive(Some(now)) if now.remembered => now.path.to_string(),
         State::NetworkDrive(Some(now)) => format!("{} iba do odhlásenia", now.path),
         State::NetworkLogin(None) | State::NetworkDrive(None) => network(state).to_owned(),
+        State::BackgroundApp(now) => background(*now).to_owned(),
+        State::Startup(mark) => switch(mark.is_on()).to_owned(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
     }
@@ -403,6 +432,15 @@ fn short(text: &str) -> String {
         short.push('…');
     }
     short
+}
+
+/// V Nastaveniach je to Nikdy, Optimalizované pre napájanie a Vždy.
+fn background(now: Background) -> &'static str {
+    match now.mode() {
+        Mode::Never => "nikdy",
+        Mode::Optimized => "úsporne",
+        Mode::Always => "vždy",
+    }
 }
 
 fn switch(enabled: bool) -> &'static str {

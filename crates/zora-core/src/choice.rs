@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Operation, Setting, TextOperation};
 use crate::names::clash;
+use crate::startup::find;
 use crate::state::required;
 use crate::system::System;
 
@@ -115,7 +116,7 @@ pub fn choose(
 ) -> Result<Vec<Setting>, String> {
     let mut chosen: Vec<Setting> = Vec::new();
     for Choice { id, text } in choices {
-        let setting = catalog.iter().find(|setting| setting.id == *id);
+        let setting = find(catalog, id);
         let setting = setting.ok_or_else(|| format!("Voľba {id} v katalógu nie je"))?;
         if chosen.iter().any(|other| other.id == *id) {
             return Err(format!("Voľba {id} je uvedená dvakrát"));

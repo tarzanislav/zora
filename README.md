@@ -7,7 +7,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 ## Ako sa používa
 
 1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
-2. Vyber voľby. „Návrh pre tento počítač“ ho preskúma a povie, čo na ňom nastaviť, čo urobiť mimo ZORY a čo nie, vždy aj prečo; výber podľa šablóny pre slabý, kancelársky alebo výkonný počítač použije na jedno kliknutie a nič pritom nenastaví. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
+2. Vyber voľby. „Návrh pre tento počítač“ ho preskúma a povie, čo na ňom nastaviť, čo urobiť mimo ZORY a čo nie, vždy aj prečo; výber podľa šablóny pre slabý, kancelársky alebo výkonný počítač použije na jedno kliknutie a nič pritom nenastaví. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Programy, ktoré sa po prihlásení spúšťajú samy, sú na konci zoznamu, každý s radou; zaškrtnutý sa už sám nespustí. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
 4. V skupine Programy vyber, čo sa má nainštalovať. ZORA súbory najprv stiahne a overí; po povolení Windows ukáže malé okienko so zoznamom, ten potvrď tiež. Programy, ktoré pridala, odinštaluje tlačidlo pod ich zoznamom.
 5. Skupina Upratovanie Windows odoberie z tvojho konta predinštalované hry a aplikácie aj s ich údajmi; samotné aplikácie vráti tlačidlo pod nimi, bez internetu.
@@ -59,8 +59,8 @@ ZORA si píše podrobný denník: čo si v okne stlačil, čo robila ona, ako dl
 
 - Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
 - Každé nastavenie prejde štyrmi krokmi: **zisti → ukáž → nastav → over**. Pôvodný stav sa uloží, aby sa dal vrátiť.
-- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu a k trom z nich overený názov. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
-- Voľby na jednom mieste: názvy, časové pásmo, napájanie, nepotrebné služby, súkromie a reklamy, Štart a panel úloh, plocha a Prieskumník, zvuky a klávesnica, Edge. Čo Microsoft sľubuje iba pre niektoré edície, to má napísané v popise alebo sa na ostatných ukáže ako „Netýka sa“.
+- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu, k trom z nich overený názov a programy po štarte, ktoré si v počítači sama nájde. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
+- Voľby na jednom mieste: názvy, časové pásmo, napájanie, nepotrebné služby, súkromie a reklamy, Štart a panel úloh, plocha a Prieskumník, zvuky a klávesnica, Edge, aplikácie na pozadí a programy po štarte. Čo Microsoft sľubuje iba pre niektoré edície, to má napísané v popise alebo sa na ostatných ukáže ako „Netýka sa“.
 - Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
 - Okno má tri vzhľady – Obzor, Svetlá v oknách a Dlaždice – na deň aj na noc. Celé sa dá ovládať klávesnicou.
 
@@ -107,7 +107,7 @@ cargo xtask all           súkromie a katalóg
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
-| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil, návrh pre počítač a Nastavenia |
+| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil, návrh pre počítač, programy po štarte, Upratovanie a Nastavenia |
 | `nastroje/` | verejné kľúče a skripty, ktorými vlastník podpíše vydanie, pozri [docs/vydanie.md](docs/vydanie.md) |
 | `xtask/` | vlastné kontroly |
 

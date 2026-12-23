@@ -394,7 +394,7 @@ pub fn compose(
     site: &site::Site,
     note: &str,
 ) -> Result<String, String> {
-    program.with(catalog, 0, |session, host| {
+    program.with_startup(catalog, 0, |session, host| {
         let settings = host.words.catalog.iter().map(|setting| &setting.id);
         let programs = host.shop.programs.iter().map(|program| &program.id);
         let apps = host.cleanup.apps.iter().map(|app| &app.id);
@@ -403,14 +403,7 @@ pub fn compose(
             text: None,
         });
         let choices = choices.collect();
-        let findings = inspect(
-            catalog,
-            host.words.system,
-            &host.shop,
-            &host.cleanup,
-            choices,
-            None,
-        );
+        let findings = inspect(host.words, &host.shop, &host.cleanup, choices, None);
         build(&session, host, &Facts::collect(site, findings), note)
     })
 }

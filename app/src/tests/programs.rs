@@ -14,9 +14,9 @@ use crate::view::{Finding, overview};
 
 impl Bench {
     fn look(&self, id: &str) -> Finding {
-        let (catalog, shop) = (embedded().unwrap(), self.host().shop);
+        let shop = self.host().shop;
         let choices = vec![support::choice(id, None)];
-        let found = inspect(&catalog, &self.computer, &shop, &NO_APPS, choices, None);
+        let found = inspect(self.words(), &shop, &NO_APPS, choices, None);
         found.unwrap().remove(0)
     }
 

@@ -98,3 +98,11 @@
 - Miesto na disku sa odobratím pre jedno konto neuvoľní a počítač nie je rýchlejší. ZORA to povie.
 - Obchod, zabezpečenie, Edge, kodeky a nástroje na bežnú prácu sa odobrať nedajú, stráži to kontrola zoznamu.
 - Bežiacu aplikáciu ZORA nezatvorí. Bez otázok sa upratovanie vynechá, návrh pre tento počítač ho iba spomenie.
+- Programy po štarte: okno ukáže všetko, čo sa po prihlásení spúšťa samo z kľúčov Run a z priečinkov Po spustení, zvlášť pre konto a pre počítač. Pri každom je rada – navrhujem vypnúť, ponechať alebo rozhodni sám – s dôvodom, vydavateľ z údajov súboru a či má platný podpis. Nič nie je zaškrtnuté vopred, neznámy program ostáva na človeku.
+- Vypnutie je to isté, čo robí Správca úloh, takže sa dá zrušiť aj tam. „Vrátiť zmeny“ vráti presne pôvodný stav, aj keď Správca úloh záznam medzitým prepísal; odinštalovaný program neprekáža. Zabezpečenie Windows a známe antivírusy ZORA nevypne, ani keby si to skrytá časť niekto vypýtal.
+- Výber programov sa ukladá do profilu podľa názvu, na inom počítači sa použijú iba tie, ktoré tam sú. Platí to aj pre beh bez otázok.
+- Aplikácie na pozadí: „Nikdy“ pre Počasie, Správy, Solitaire, Clipchamp, Centrum pripomienok, Získať pomoc, Media Player, To Do a Prepojenie s telefónom, každá zvlášť. Prvých šesť navrhuje šablóna pre slabý počítač.
+- Návrh pre tento počítač menuje programy po štarte, ktoré stačí otvoriť podľa potreby, a dovedie k ich zoznamu v okne. Aplikácie zo Store sa zatiaľ vypínajú v Nastaveniach.
+- V Dlaždiciach majú susedné skupiny jasne iné farby a ani štrnásť skupín sa navzájom nepodobá. Žltá a žltozelená sú svetlejšie, aby nevyzerali olivovo.
+- Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
+- Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.

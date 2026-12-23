@@ -19,6 +19,21 @@ function addCleanup({ section }, intro) {
 
 const isApp = ({ group }) => !!group.cleanup;
 
+/** Aplikácia, ktorá sa práve odoberie, na pozadí bežať nebude: jej zákaz sa ukáže ako „Netýka sa“. */
+function withoutPointless(shown) {
+  const removed = shown.filter((setting) => isApp(setting) && setting.finding?.kind === "change");
+  const families = removed.map(({ view }) => view.technical[0]);
+  const isPointless = (setting) =>
+    !isApp(setting) &&
+    setting.finding?.kind === "change" &&
+    families.some((family) => setting.view.technical.some((text) => text.includes(family)));
+  const reason = "aplikáciu práve odoberieš";
+  const nothing = { kind: "not-applicable", label: "Netýka sa", reason, changes: [], notes: [] };
+  return shown.map((setting) =>
+    isPointless(setting) ? { ...setting, finding: { ...setting.finding, ...nothing } } : setting,
+  );
+}
+
 /** Riadok náhľadu a potvrdenia; pri aplikácii povie aj to, čo človek stratí. */
 const rowOf = (setting) => {
   const { finding, view } = setting;

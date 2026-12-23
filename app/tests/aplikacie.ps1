@@ -197,6 +197,21 @@ try {
     $null = Pockaj 'koniec aplikácie' { -not (& $bezi) } 20
     NaVyber
 
+    # ---- aplikácia sa odoberá a zároveň nemá bežať na pozadí: zákaz sa jej už netýka ----
+    IbaAplikacie @($pocasie.name)
+    Stlac (Tlacidlo '^Aplikácie na pozadí')
+    $null = Pockaj 'zákaz behu na pozadí' { Policko 'Počasie nebeží na pozadí' } 10
+    Prepni 'Počasie nebeží na pozadí'
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
+    Over ([bool] (MaText '^aplikáciu práve odoberieš')) "náhľad zákazu: $((Texty) -join ' | ')"
+    $null = Pracuj '^Odobrať 1 aplikáciu$' 'Hotovo'
+    Over ([bool] (MaText '^aplikácia v tomto konte nie je')) "výsledok zákazu: $((Texty) -join ' | ')"
+    NaVyber
+    Potvrdenie '^Vrátiť aplikácie$' 'Naozaj vrátiť aplikácie?'
+    $null = Pracuj '^Vrátiť aplikácie$' 'Hotovo'
+    NaVyber
+    $dobre.Add('odobratie a zákaz behu na pozadí naraz: hotovo, zákaz sa odobratej aplikácie netýka')
+
     # ---- balík nečaká na nové kontá a má ho už iba iné konto: ZORA si istá nie je, vráti ho však ----
     function OdoberObe {
         IbaAplikacie $hra.name, $pocasie.name

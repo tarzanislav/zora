@@ -11,12 +11,12 @@
 
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý. Záznam konta si pamätá číslo posledného záznamu počítača a či patrí k tomu istému behu. Poradie behov sa pri vrátení pozná podľa toho, hodiny o ňom nerozhodujú. Záznam počítača bez záznamu konta sa vráti ako samostatný beh.
 
-Spája ich pomenovaný kanál. Okno pošle označenia volieb a programov, pri troch voľbách aj názov, ktorý napísal človek, a na výzvu obsah programu; skrytá časť vracia priebeh a výsledky.
+Spája ich pomenovaný kanál. Okno pošle označenia volieb a programov, pri troch voľbách aj názov, ktorý napísal človek; pri programe po štarte je označením jedno z troch miest a názov položky. Na výzvu pošle aj obsah programu. Skrytá časť vracia priebeh a výsledky.
 
 ## Čo chránime
 
 1. **Práva správcu:** ZORA nesmie byť cestou, ako ich získa program alebo konto, ktoré ich nemá.
-2. **Nastavenia počítača:** zmeniť sa smie iba to, čo je v zabudovanom katalógu, a iba na hodnotu z katalógu alebo späť na pôvodnú. Jedinou výnimkou je názov počítača, pracovnej skupiny a disku s Windows, ten píše človek.
+2. **Nastavenia počítača:** zmeniť sa smie iba to, čo je v zabudovanom katalógu, a iba na hodnotu z katalógu alebo späť na pôvodnú. Výnimky sú dve: názov počítača, pracovnej skupiny a disku s Windows píše človek a program po štarte, ktorý v počítači je, sa dá vypnúť a vrátiť.
 3. **Záznam na vrátenie:** nikto bez práv správcu nesmie určiť, čo skrytá časť vráti.
 4. **Nastavenia konta:** patria tomu, kto pri počítači sedí, nie správcovi, ktorý iba potvrdil UAC.
 5. **Heslo k sieťovému disku:** z poľa v okne smie prejsť iba do Windows. Nesmie ostať v súbore, v zázname ani v chybe a nesmie odísť inak než cez SMB.
@@ -33,7 +33,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a programov, pri tr
 | Vymení `Zora.exe`, kým človek číta otázku UAC | Okno drží súbor od svojho štartu až do konca otvorený, takže sa nedá prepísať, zmazať ani premenovať. |
 | Vydáva sa za skrytú časť | Kanál má náhodný názov (256 bitov), jedinú inštanciu, prístup iba pre konto okna, Administrators a SYSTEM a nepripustí nikoho z iného počítača. Okno prijme iba proces, ktorý samo spustilo; iného odpojí. |
 | Vydáva sa za okno | Skrytá časť hovorí iba s procesom, ktorý ju spustil, a pripája sa tak, že druhá strana nemôže konať v jej mene. Z akého súboru okno beží, sa neoveruje: program pod tým istým kontom môže ovládnuť aj pravé okno, takže by to nič nedokázalo. Bráni sa riadok nižšie. |
-| Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“, „vráť posledné zmeny počítača“ a „odinštaluj tieto programy, ktoré pridala ZORA“, a to raz za jedno potvrdenie UAC. O programoch viac v časti [Inštalácia programov](#inštalácia-programov). S druhou žiadosťou príde aj číslo záznamu, ktorý chce okno vrátiť. Skrytá časť mu neverí: ktorý záznam je posledný, zistí sama a pri inom čísle nevráti nič. Záznam zmaže, až keď je vrátený, alebo na žiadosť človeka, pozri [Keď sa beh vrátiť nedá](#keď-sa-beh-vrátiť-nedá). Označenia hľadá vo vlastnom katalógu medzi voľbami počítača a vo vlastnom zozname programov. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača, pracovnej skupiny a disku, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
+| Ovládne okno alebo hovorí jeho rečou | Skrytá časť prijme iba „nastav tieto označenia“, „vráť posledné zmeny počítača“ a „odinštaluj tieto programy, ktoré pridala ZORA“, a to raz za jedno potvrdenie UAC. O programoch viac v časti [Inštalácia programov](#inštalácia-programov). S druhou žiadosťou príde aj číslo záznamu, ktorý chce okno vrátiť. Skrytá časť mu neverí: ktorý záznam je posledný, zistí sama a pri inom čísle nevráti nič. Záznam zmaže, až keď je vrátený, alebo na žiadosť človeka, pozri [Keď sa beh vrátiť nedá](#keď-sa-beh-vrátiť-nedá). Označenia hľadá vo vlastnom katalógu medzi voľbami počítača, medzi programami po štarte, ktoré v `HKLM` sama našla, a vo vlastnom zozname programov na inštaláciu. Cestu, príkaz ani záznam prijať nevie a text iba pri názve počítača, pracovnej skupiny a disku, pozri nižšie. Neznáma, poškodená alebo pridlhá správa spojenie ukončí. |
 | Podvrhne, zmení alebo vopred zablokuje záznam počítača | Do `HKLM\SOFTWARE` bežné konto nezapíše a nič v ňom nevytvorí. Záznam iného druhu, poškodený alebo pridlhý sa odmietne s dôvodom. Bez uloženého záznamu sa nič nezmení. Dve ZORY naraz nikdy nedostanú ten istý záznam. |
 | Zmení premenné prostredia konta | Skrytá časť ich nepoužíva: register, systémový priečinok ani knižnice od nich nezávisia. |
 | Podvrhne záznam konta, aby ZORA zmazala cudzie heslo alebo odpojila cudzí disk | Zmaže iba údaje, pri ktorých je v Správcovi poverení značka ZORY a čas zápisu, aký tam zapísal Windows. Odpojí iba sieťový disk s presne tou cestou, akú uvádza záznam; písmeno, server aj cesta musia spĺňať pravidlá. |
@@ -95,6 +95,21 @@ Voľba „Bez zvukov Windows“ je jediná, pri ktorej názvy kľúčov registra
 - **Zvuk** je iba text do 1024 bajtov. ZORA ho vráti do registra, súbor neotvára ani nehľadá. Prehrá ho až Windows, rovnako ako ktorýkoľvek zvuk, ktorý si konto nastaví samo.
 - **Skrytá časť** zvuky ani ikony konta nemení, ani keď ich dostane v zázname alebo v žiadosti.
 
+## Programy po štarte
+
+Voľby pre programy, ktoré sa po prihlásení spúšťajú samy, v katalógu nie sú, každý počítač má iné. Pravidlá sú v `crates/zora-core/src/startup.rs`.
+
+- **Miesta** sú pevne vymenované: `Run` konta, `Run` počítača v 64-bitovej aj 32-bitovej vetve a oba priečinky Po spustení. `RunOnce` a naplánované úlohy ZORA neukazuje ani nemení, aplikácie zo Store zatiaľ tiež nie.
+- **Zapisuje sa iba poznámka** v `StartupApproved`: dvanásť bajtov pod názvom položky, rovnako ako to robí Správca úloh. Položka, príkaz ani súbor sa nemenia a nemažú. ZORA programy iba vypína; zapne len pri vrátení ten, ktorý sama vypla.
+- **Program konta** vypne okno, program počítača skrytá časť. Tá si položky nájde v `HKLM` sama a sama ich posúdi, z okna má iba označenie miesta a názov. Čo nenašla, to nevypne. Názov musí mať najviac 255 znakov a nesmie v ňom byť riadiaci ani neviditeľný znak, ani taký, ktorý mení smer písma; cesta sa z neho nikdy neskladá, takže lomky neprekážajú.
+- **Zabezpečenie Windows a známe antivírusy** skrytá časť nevypne, ani keď si to okno pýta. Spozná ich podľa názvu položky, súboru, priečinka alebo odkazu. Zoznam je v `startup/judge.rs`.
+- **S právami správcu sa súbory programov neotvárajú.** Skrytá časť číta iba register, názvy v spoločnom priečinku a ciele odkazov v ňom; premenné prostredia konta nepoužíva.
+- **Názov, vydavateľ a podpis** ukazuje iba okno. Prvé dva si môže do súboru napísať ktokoľvek, preto je pri nich „tvrdí to súbor“. Podpis overuje Windows bez siete a až pri vybranom programe. O rade nerozhoduje: „ponechať“ podľa výrobcu platí iba pre súbor v priečinku Windows alebo Program Files, neznámy program nechá ZORA na človeka. Súbor na sieťovom ani vymeniteľnom disku neotvára.
+- **Čo tým získa program, ktorý ovládne okno.** Po potvrdení UAC vie vypnúť programy počítača, ktoré ZORA nechráni, aj antivírus, ktorý v jej zozname nie je. Vypne tým program po prihlásení, nie jeho službu; je to v zázname, vidno to v Správcovi úloh a dá sa to vrátiť. Zapnúť nič nevie, ani to, čo si človek vypol, a vlastný program takto spustiť nedokáže.
+- **Vrátenie** porovnáva iba význam poznámky, lebo Správca úloh ju prepíše už otvorením. Zapíše presne pôvodné bajty, alebo poznámku zmaže, ak nebola. Program, ktorý medzitým zmizol, je vybavený.
+
+**Aplikácie na pozadí** sú obyčajné voľby konta z katalógu, pre vymenované aplikácie zo Store. Zapíše sa päť čísel do `HKCU\…\BackgroundAccessApplications\<rodinné meno>`, rovnako ako po voľbe „Nikdy“ v Nastaveniach. Aplikáciu, ktorú konto nemá, ZORA vynechá. Politiku pre všetky aplikácie nepoužíva, zamkla by voľbu človeku.
+
 ## Politiky a chránené nastavenia
 
 - **Politiky konta** (`HKCU\Software\Policies` a `…\CurrentVersion\Policies`) Windows bežnému kontu zapísať nedovolí a skrytá časť do konta nezapisuje. Katalóg ich preto odmietne už pri overení a používa iba politiky počítača.
@@ -113,7 +128,7 @@ Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skorš
 
 ## Čo smie stránka okna
 
-Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto dvadsaťdva príkazov, iné povolenie nemá:
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto dvadsaťštyri príkazov, iné povolenie nemá:
 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
@@ -132,6 +147,8 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `load_profile` | názov profilu a ktoré z dvoch miest | prečíta a overí ho, výber zmení až stránka |
 | `save_profile` | názov, miesto, vzhľad a výber | uloží ho; existujúci prepíše iba po potvrdení |
 | `audit` | nič | zistí prehľad počítača a stav volieb a zostaví z nich návrh, iba číta |
+| `startup_programs` | nič | vypíše programy po štarte s radou, iba číta |
+| `signature` | označenie programu po štarte | povie, či má jeho súbor platný podpis; súbor si nájde program |
 | `open_settings` | jedno z troch označení | otvorí voliteľné aktualizácie, úložisko alebo programy po štarte v Nastaveniach Windows |
 | `restart` | nič | požiada Windows o bežný reštart, ak ho potrebuje posledný beh a nič nebeží |
 | `note_activity` | druh činnosti, označenie a krátky text, pri chybe stránky jej text | zapíše riadok do denníka, iné neurobí nič |
@@ -218,6 +235,7 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 - **Heslo:** formát preň nemá miesto. Zo sieťového disku sa uloží iba písmeno, cesta a meno; heslo stránka pri ukladaní ani neposiela a program by také pole odmietol. Súbor s poľom, ktorého názov hovorí o hesle, sa odmietne celý, aj keby bol inak v poriadku. Heslo zapísané pod iným názvom alebo ako názov skupiny ZORA rozpoznať nevie.
 - Voľba, ktorú táto verzia nepozná, sa vynechá a povie sa to.
 - Pole `dennik` hovorí, či si ZORA má písať podrobný denník. ZORA ho zapíše, iba keď je denník vypnutý; taký profil má verziu formátu 2. Staršie profily platia bez zmeny.
+- Program po štarte je v profile iba ako miesto a názov. Použije sa, len keď na počítači taký je, a chránený sa nevypne ani z profilu.
 - Stránka posiela iba názov: písmená latinky, číslice, medzera, pomlčka a podčiarkovník, najviac 40 znakov, nie vyhradené meno Windows. Cestu z neho zloží program, a to iba vedľa seba alebo do `%LOCALAPPDATA%\Zora\profily`.
 - Odkaz namiesto súboru sa neprečíta a cez odkaz sa nezapíše. Ukladá sa cez dočasný súbor a premenovanie.
 - Načítanie nič nenastaví. Zmeny treba potvrdiť tak ako vždy, preto aj cudzí `Zora.json` vedľa programu iba ponúkne iný výber.
@@ -272,10 +290,13 @@ Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kó
 - Ak si pripojil sieťový disk: údaje k serveru v Správcovi poverení s poznámkou „ZORA“ a `HKCU\Network\<písmeno>`. Oboje zmizne po vrátení. Prieskumník si môže disk poznačiť aj sám.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh` a po páde skrytej časti `PoslednaChyba`. Keď skrytú časť niečo ukončí hneď po začatí behu, ostane po nej prázdny záznam; pri vracaní sa preskočí.
 - Ak ZORA pridala program: `HKLM\SOFTWARE\Zora\Programy\<označenie>` s názvom, verziou a miestom v zozname nainštalovaných. Zmizne po odinštalovaní cez ZORU. Po výpadku počas inštalácie aj priečinok `Program Files\Zora-<číslice>`, uprace ho ďalšia inštalácia alebo odinštalovanie.
+- Prázdny kľúč v `…\Explorer\StartupApproved`, ak pred vypnutím programu nebol. Keď program po vypnutí odinštaluješ, ostane po ňom aj poznámka Windows, rovnako ako po Správcovi úloh.
 - Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať, a profily, ktoré si tam človek uložil. Nič iné tam ZORA nedáva.
 
 V záznamoch na vrátenie je pôvodný aj nový názov počítača, pracovnej skupiny a disku, inak by sa vrátiť nedali. Záznam konta obsahuje aj cesty k jeho vlastným zvukom a pri sieťovom disku písmeno, cestu a meno; v `logy` je iba druh schémy, písmeno disku a výsledok. Heslo nie je nikde. Tieto záznamy ostávajú iba v počítači a z neho ich ZORA nikam neposiela. V `HKLM` ich prečíta každé konto, rovnako ako dnešný názov.
+
+V zázname na vrátenie aj v `logy` sú názvy programov po štarte, ktoré ZORA menila; cesty k nim nie. Meno konta v takom názve sa v `logy` nahradí značkou.
 
 Záznam v `logy` je obyčajný text. Meno počítača je iba v názve súboru; v obsahu sa mená konta, počítača a pracovnej skupiny, cesta k profilu a cesty v sieti nahradia značkou, aj keď prídu v texte chyby od Windows. Pri zmene názvu, aj názvu disku, je v ňom iba „názov počítača: <pôvodný> → <nový>“. Vždy vzniká nový súbor, existujúci sa neprepíše. Priečinok, ktorý je v skutočnosti odkazom inam, sa odmietne a počas zakladania súboru ho nikto nevymení. Kto môže zapisovať do priečinka programu, môže tam záznam zmeniť alebo zmazať; ZORA z neho nikdy nič nečíta.
 
@@ -300,13 +321,13 @@ Základ budúcej aktualizácie. Okno ho zatiaľ nepoužíva a nič sa nesťahuje
 - Číta sa cez funkcie Windows a register pod prihláseným kontom, bez práv správcu a bez iných programov. Nič sa podľa neho samo nemení ani neodosiela.
 - **Návrh** tvoria pevné pravidlá v `crates/zora-core/src/audit.rs` a šablóny v `catalog/sablony.json`, zabudované do programu a overené ako katalóg. „Použiť návrh“ zmení iba zaškrtnutie, nastaví sa až po „Spustiť“ a potvrdení. Do profilu sa ukladá výsledný výber, nie šablóna.
 - **Ovládače** ZORA iba číta a radí. Nesťahuje ich ani nemení.
-- **Programy po štarte** sa čítajú z kľúčov `Run` a z priečinkov Po spustení. Ich názvy vidí iba človek v okne, v zázname je len počet. Ktoré si človek vypol, si Windows značí v `StartupApproved`; Microsoft to neopisuje, preto sa to iba číta.
+- **Programy po štarte:** v prehľade v zázname je len ich počet. Návrh menuje tie, ktoré navrhuje vypnúť, a dovedie k ich zoznamu; „Použiť návrh“ ich nezaškrtne, vyberá si ich vždy človek.
 - Sériové čísla, adresy ani mená sa nečítajú. Pri zariadení sa berie názov z ovládača, nie ten, ktorý mu dal človek; celý prehľad navyše prejde tým istým čistením ako ostatný záznam. Výrobca a model v zázname sú.
 - Výsledok krátkeho behu v `HKLM` prehľad neobsahuje.
 
 ## Čo ZORA ochrániť nevie
 
-- **Program, ktorý už beží pod kontom používateľa.** Môže zmeniť, čo okno ukazuje, alebo spustiť pravú ZORU a poslať skrytej časti vlastnú žiadosť. Človek uvidí bežnú otázku UAC pre ZORU. Ak ju potvrdí, takýto program dosiahne nanajvýš to, že sa vykonajú voľby počítača z katalógu, počítač alebo skupina dostanú iný povolený názov alebo sa vrátia posledné zmeny; čo z nich vrátiť nejde, na to môže ZORA zabudnúť. Program zo zoznamu pridá alebo odinštaluje, iba keď to človek potvrdí ešte v okienku skrytej časti. Preto do katalógu nepatrí nič, čo by sa takto dalo zneužiť na získanie práv.
+- **Program, ktorý už beží pod kontom používateľa.** Môže zmeniť, čo okno ukazuje, alebo spustiť pravú ZORU a poslať skrytej časti vlastnú žiadosť. Človek uvidí bežnú otázku UAC pre ZORU. Ak ju potvrdí, takýto program dosiahne nanajvýš to, že sa vykonajú voľby počítača z katalógu, vypnú sa niektoré programy po štarte, počítač alebo skupina dostanú iný povolený názov alebo sa vrátia posledné zmeny; čo z nich vrátiť nejde, na to môže ZORA zabudnúť. Program zo zoznamu pridá alebo odinštaluje, iba keď to človek potvrdí ešte v okienku skrytej časti. Preto do katalógu nepatrí nič, čo by sa takto dalo zneužiť na získanie práv.
 - **Vymenený súbor ešte pred spustením.** Kto môže zapisovať do priečinka s programom, môže doň dať iný `Zora.exe`. ZORA na taký priečinok upozorní, podvrhnutý program však neupozorní na nič. Kým nie je vydanie podpísané, UAC ukazuje neznámeho vydavateľa a pomôže iba porovnať SHA-256.
 - **Správcu počítača** a kohokoľvek, kto jeho práva už má. Patrí sem aj konto, ktoré ich má stále (vypnuté UAC, vstavaný správca): na vlastnej ploche sa mu okno otvorí s nimi a program pod tým istým kontom ho môže ovládnuť.
 - **Rovnaké meno konta v dvoch doménach.** Či program beží pod prihláseným kontom, sa pozná iba podľa mena.
@@ -321,4 +342,4 @@ Základ budúcej aktualizácie. Okno ho zatiaľ nepoužíva a nič sa nesťahuje
 - Programy na jednorazovom Windows 11: `crates/zora-cli/tests/programy.ps1` s vlastným malým inštalátorom prejde útoky z tabuľky, sťahovanie zo skúšobného servera, zabité okno aj skrytú časť, dva behy naraz, limit, balík MSI, povolenie od iného konta správcu a odinštalovanie. Pravé programy zo zoznamu stiahne, nainštaluje a odinštaluje `crates/zora-cli/tests/zoznam.ps1` a prvý z nich v okne hotového programu `app/tests/programy.ps1`, iba pri zmene zoznamu a raz týždenne.
 - Upratovanie na každom systéme: zakázané balíky, prísne čítanie zoznamu aj záznamu, chyba Windows, bežiaca aplikácia a balík, ktorý medzitým zanikol. Na jednorazovom Windows 11 `app/tests/aplikacie.ps1`: odobratie dvoch aplikácií, vrátenie s vypnutou sieťou, bežiaca aplikácia, balík, ktorý má už iba iné konto, a balík, ktorý niekto odstránil všetkým; čo konto má, hovorí PowerShell.
 - V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
-- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`). Sieťový disk skúša `app/tests/disk.ps1`: pripojenie, stav po novom prihlásení, chyby a vrátenie. Výsledok porovná s tým, čo urobí `cmdkey` a `net use`. Server je tam ten istý počítač a k nemu sa Windows hlási prihláseným kontom, nech sú údaje zapamätané akokoľvek; či použije tie zapamätané, preto overí vlastný skúšobný server na inom porte, ktorý sa tvári ako iný počítač (`crates/zora-win/src/tests/cudzi-server.rs`). Nakoniec sa hľadá heslo vo všetkých súboroch ZORY, WebView2 aj v dočasných. Profil a beh bez otázok pod kontom, s právami správcu, pod kontom SYSTEM aj bez človeka pri obrazovke skúša `app/tests/profil.ps1`.
+- Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`). Sieťový disk skúša `app/tests/disk.ps1`: pripojenie, stav po novom prihlásení, chyby a vrátenie. Výsledok porovná s tým, čo urobí `cmdkey` a `net use`. Server je tam ten istý počítač a k nemu sa Windows hlási prihláseným kontom, nech sú údaje zapamätané akokoľvek; či použije tie zapamätané, preto overí vlastný skúšobný server na inom porte, ktorý sa tvári ako iný počítač (`crates/zora-win/src/tests/cudzi-server.rs`). Nakoniec sa hľadá heslo vo všetkých súboroch ZORY, WebView2 aj v dočasných. Profil a beh bez otázok pod kontom, s právami správcu, pod kontom SYSTEM aj bez človeka pri obrazovke skúša `app/tests/profil.ps1`. Programy po štarte skúšajú vlastné neškodné položky na všetkých piatich miestach (`crates/zora-win/src/tests/programy.ps1`): celú cestu cez UAC aj podvrhnutú žiadosť o vypnutie Zabezpečenia Windows `skryta-cast.ps1`, okno a stranu Spustenie v Nastaveniach `nastavenie.ps1`, profil `profil.ps1`.

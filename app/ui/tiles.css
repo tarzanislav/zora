@@ -21,17 +21,19 @@
 
   /*
    * Každá skupina je rodina pastelových odtieňov, ktorými jej dlaždice plynule prechádzajú: modrá,
-   * slnečná, orgovánová, tyrkysová, koralová, belasá, jarná zelená, ružová a ďalšie. Text je na
-   * všetkých tmavý. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek. Programy nie sú
+   * zelená, slnečná, ružová, fialová, tyrkysová, jarná zelená, broskyňová, orchideová a ďalšie. Text je
+   * na všetkých tmavý. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek. Programy nie sú
    * nastavenia, preto sú bledšie než ostatné.
    */
   .group,
   .group li,
   #parts i,
   #sheet tbody {
-    /* Krok 138,5° dá susedným skupinám rôzne farby a trinástim takmer rovnaké rozostupy. */
-    --hue: calc(236deg - 138.5deg * var(--group) + 26deg * var(--place));
-    --light: calc(87.5% - 3% * var(--place));
+    /* Tri štrnástiny kruhu: susedné skupiny sú vždy iné a odtiene sa začnú opakovať až po štrnástich. */
+    --hue: calc(236deg - 360deg * 3 / 14 * var(--group) + 26deg * var(--place));
+    /* Žltá a žltozelená sú o niečo svetlejšie, inak by vyzerali olivovo. */
+    --sun: max(0, cos(var(--hue) - 108deg));
+    --light: calc(87.5% - 3% * var(--place) + 5.5% * var(--sun));
     --dusk: calc(var(--light) - 3.5%);
     --chroma: calc(0.086 - 0.054 * var(--calm));
     --tint: light-dark(

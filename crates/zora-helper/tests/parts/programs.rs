@@ -28,7 +28,7 @@ fn exchange(
     sends: &dyn Fn(&str) -> Option<Vec<u8>>,
 ) -> (Vec<Reply>, bool) {
     let folder = TestFolder::new(&format!("programy-{:?}", std::thread::current().id()));
-    let (mut window, helper) = start_with(&Computer::default(), &folder.0, store);
+    let (mut window, helper) = start_with(&Computer::default(), &folder.0, catalog(), store);
     let next = |window: &mut Wire| receive::<Reply>(window, TIME, MAX_REPLY);
     assert_eq!(next(&mut window).unwrap(), Reply::Ready);
     send(&mut window, TIME, request).unwrap();
@@ -192,7 +192,7 @@ fn shorter_content_ends_everything_and_longer_never_reaches_the_file() {
         };
         // Okno pošle menej a odíde.
         let folder = TestFolder::new(&format!("kratky-{missing}"));
-        let (mut window, helper) = start_with(&Computer::default(), &folder.0, &store);
+        let (mut window, helper) = start_with(&Computer::default(), &folder.0, catalog(), &store);
         assert_eq!(
             receive::<Reply>(&mut window, TIME, MAX_REPLY).unwrap(),
             Reply::Ready
@@ -306,7 +306,7 @@ fn vanished_window_stops_only_the_next_program() {
     let store = Store::default();
     // Okno pošle obsah a hneď skončí.
     let folder = TestFolder::new("zmiznute");
-    let (mut window, helper) = start_with(&Computer::default(), &folder.0, &store);
+    let (mut window, helper) = start_with(&Computer::default(), &folder.0, catalog(), &store);
     let _: Reply = receive(&mut window, TIME, MAX_REPLY).unwrap();
     send(&mut window, TIME, &install(&[FIRST, SECOND])).unwrap();
     while !matches!(
@@ -576,7 +576,8 @@ impl Bench {
             account: Ok(Folder::new(self.data.0.clone())),
             computer: Box::new(self.shared.records()),
             helper: Box::new(|| {
-                let (window, _) = start_with(&Computer::default(), &self.shared.0, &self.store);
+                let (window, _) =
+                    start_with(&Computer::default(), &self.shared.0, catalog(), &self.store);
                 Ok(Box::new(window))
             }),
         };

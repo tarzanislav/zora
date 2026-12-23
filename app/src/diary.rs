@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use zora_core::choice::Choice;
+use zora_core::startup::Item;
 
 use crate::log::{Hidden, create_with, dated, listed, read, safe};
 use crate::run::{Host, Progress, Summary};
@@ -180,8 +181,12 @@ pub fn cut(text: &str, max: usize) -> String {
     short
 }
 
-/// Označenie, ktoré prišlo zo stránky: iba znaky, aké označenia majú.
-fn token(id: &str) -> String {
+/// Označenie, ktoré prišlo zo stránky: iba znaky, aké označenia majú. Program po štarte má v ňom svoj
+/// názov a v tom môže byť aj cesta alebo meno, preto prejde čistením.
+fn token(id: &str, hidden: &Hidden) -> String {
+    if Item::parse(id).is_some() {
+        return hidden.clean(id);
+    }
     let known = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
     let id = cut(id, 64);
     if !id.is_empty() && id.chars().all(known) {
@@ -364,7 +369,7 @@ impl Diary {
             }
             return;
         }
-        let id = token(id);
+        let id = token(id, &self.hidden);
         let text = cut(&self.clean(&cut(text, MAX_LABEL)), MAX_LABEL);
         let line = match what {
             What::Press => format!("človek: stlačil „{text}“ [{id}]"),
@@ -398,14 +403,17 @@ impl Diary {
         let mut lines = Vec::new();
         for row in findings.iter().filter(|row| row.kind == Kind::Unknown) {
             let reason = hidden.clean(row.reason.as_deref().unwrap_or("bez dôvodu"));
-            lines.push(format!("nedá sa zistiť {}: {reason}", token(&row.id)));
+            lines.push(format!(
+                "nedá sa zistiť {}: {reason}",
+                token(&row.id, &hidden)
+            ));
         }
         let mut labels: Vec<&str> = findings.iter().map(|row| row.label).collect();
         labels.sort_unstable();
         labels.dedup();
         for label in labels {
             let same = findings.iter().filter(|row| row.label == label);
-            let ids: Vec<String> = same.map(|row| token(&row.id)).collect();
+            let ids: Vec<String> = same.map(|row| token(&row.id, &hidden)).collect();
             lines.push(format!("{label} ({}): {}", ids.len(), ids.join(", ")));
         }
         let found = lines.join("\n");
@@ -500,12 +508,14 @@ pub fn helper(text: &str) {
 
 /// S ktorými voľbami príkaz pracuje.
 pub fn selection(choices: &[Choice]) {
-    let ids: Vec<String> = choices.iter().map(|choice| token(&choice.id)).collect();
-    note(&format!(
-        "    voľby ({}): {}",
-        ids.len(),
-        cut(&ids.join(", "), MAX_TEXT)
-    ));
+    with(|diary| {
+        let ids = choices
+            .iter()
+            .map(|choice| token(&choice.id, &diary.hidden));
+        let ids: Vec<String> = ids.collect();
+        let list = cut(&ids.join(", "), MAX_TEXT);
+        diary.note(&format!("    voľby ({}): {list}", ids.len()));
+    });
 }
 
 /// Výsledok zisťovania. `typed` sú texty z polí, ktoré v dôvode byť nesmú.
@@ -515,21 +525,24 @@ pub fn findings(findings: &[Finding], typed: &[String]) {
 
 /// Kroky behu, ako ich hlási oknu.
 pub fn progress(message: &Progress) {
-    let line = match message {
-        Progress::Asking => "beh: čaká na povolenie Windows".to_owned(),
-        Progress::Confirming => "beh: čaká na potvrdenie programov v okienku".to_owned(),
-        Progress::Started { id } => format!("beh: začína sa {}", token(id)),
-        Progress::Done { row, done, total } => {
-            format!("beh: {done}/{total} {}: {}", token(&row.id), row.label)
-        }
-        // Stačí začiatok, koniec a štvrtiny.
-        Progress::Downloading { id, percent } if percent % 25 == 0 => {
-            format!("beh: sťahuje sa {}, {percent} %", token(id))
-        }
-        Progress::Downloading { .. } => return,
-        Progress::Stay => "okno sa pokúsil niekto zavrieť počas práce".to_owned(),
-    };
-    note(&line);
+    with(|diary| {
+        let token = |id: &str| token(id, &diary.hidden);
+        let line = match message {
+            Progress::Asking => "beh: čaká na povolenie Windows".to_owned(),
+            Progress::Confirming => "beh: čaká na potvrdenie programov v okienku".to_owned(),
+            Progress::Started { id } => format!("beh: začína sa {}", token(id)),
+            Progress::Done { row, done, total } => {
+                format!("beh: {done}/{total} {}: {}", token(&row.id), row.label)
+            }
+            // Stačí začiatok, koniec a štvrtiny.
+            Progress::Downloading { id, percent } if percent % 25 == 0 => {
+                format!("beh: sťahuje sa {}, {percent} %", token(id))
+            }
+            Progress::Downloading { .. } => return,
+            Progress::Stay => "okno sa pokúsil niekto zavrieť počas práce".to_owned(),
+        };
+        diary.note(&line);
+    });
 }
 
 /// Ako beh dopadol a kde je jeho záznam. Dôvody sú v ňom.

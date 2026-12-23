@@ -210,6 +210,21 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/disk.ps1 -Zora target/release/Zora.exe -Cli target/debug/zora-cli.exe
+
+  # Zvlášť, aby sa skúšky okna zmestili do svojho limitu. Poradie má dôvod, pozri poslednú skúšku.
+  profil:
+    name: Profil a upratovanie na Windows 11 (ARM)
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Zostavenie
+        run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
       # Profil z okna vykoná beh bez otázok pod kontom, s právami správcu aj pod kontom SYSTEM.
       - name: Profil a beh bez otázok
         shell: pwsh
@@ -223,7 +238,7 @@ jobs:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/aplikacie.ps1 -Zora target/release/Zora.exe
 
-  # Zvlášť, aby sa skúšky okna zmestili do svojho limitu.
+  # Tiež zvlášť.
   dennik:
     name: Denník a správa na Windows 11 (ARM)
     runs-on: windows-11-arm

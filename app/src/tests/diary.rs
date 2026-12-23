@@ -126,6 +126,25 @@ fn page_cannot_fake_a_line_or_fill_the_diary() {
     }
 }
 
+/// Názov programu po štarte v denníku smie byť, meno v ňom nie.
+#[test]
+fn startup_program_has_its_name_there_but_no_person() {
+    let bench = Bench::new("start");
+    let mut diary = bench.diary(true);
+    diary.activity(&said(What::Check, "konto.run:Žltý kôň", ""));
+    diary.activity(&said(What::Open, r"konto.run:Eva\nástroj", ""));
+    diary.activity(&said(What::Open, "konto.run:a\r\nb", ""));
+    let text = bench.text();
+    assert_eq!(
+        lines(&text),
+        [
+            "človek: zaškrtol konto.run:Žltý kôň",
+            r"človek: otvoril voľbu konto.run:<konto>\nástroj",
+            "človek: otvoril voľbu ?",
+        ]
+    );
+}
+
 #[test]
 fn quick_repeats_are_joined() {
     let bench = Bench::new("opakovanie");

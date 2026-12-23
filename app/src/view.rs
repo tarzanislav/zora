@@ -2,6 +2,7 @@
 //!
 //! Počítač sa tu iba číta: [`inspect`] ho dostane tak, že doň zapísať nemôže. Prácu robí `run`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use serde::Serialize;
@@ -14,6 +15,7 @@ use zora_core::names::{Named, before_restart, clash};
 use zora_core::plan::{PlanItem, Status, current, plan};
 use zora_core::programs::{Program, separate};
 use zora_core::record::Change;
+use zora_core::startup::find;
 use zora_core::system::System;
 use zora_helper::access::FolderAccess;
 use zora_helper::protocol::{SetReport, SetResult, UndoReport, UndoResult};
@@ -21,6 +23,9 @@ use zora_helper::supply::Shop;
 
 use crate::apps::{self, Cleanup};
 use crate::programs;
+
+/// O koľko programov po štarte mohlo od otvorenia okna ubudnúť.
+const MAX_VANISHED: usize = 100;
 
 /// Všetko, čo okno potrebuje hneď po otvorení, ešte bez stavu počítača.
 #[derive(Debug, Clone, Serialize)]
@@ -39,7 +44,7 @@ pub struct Overview {
     rivals: Vec<[String; 2]>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct GroupView {
     pub name: String,
     pub settings: Vec<SettingView>,
@@ -50,7 +55,7 @@ pub struct GroupView {
 }
 
 /// Voľba a jej popis.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct SettingView {
     pub id: String,
     pub name: String,
@@ -71,6 +76,10 @@ pub struct SettingView {
     pub field: Option<FieldView>,
     /// Príklad cesty, ak voľba pripája sieťový adresár.
     pub drive: Option<String>,
+    /// Pri programe po štarte, či ho ZORA navrhuje vypnúť; inak nič.
+    pub suggested: Option<bool>,
+    /// Vlastné slová pre niektoré stavy v zozname.
+    pub labels: Vec<(Kind, &'static str)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -218,7 +227,7 @@ fn rivals(settings: &[Setting]) -> Vec<[String; 2]> {
     pairs.collect()
 }
 
-fn setting_view(setting: &Setting) -> SettingView {
+pub fn setting_view(setting: &Setting) -> SettingView {
     let takes_effect = takes_effect(setting.restart);
     let computer = setting.scope == Scope::Computer;
     let yes_no = |yes| if yes { "áno" } else { "nie" }.to_owned();
@@ -251,6 +260,7 @@ fn setting_view(setting: &Setting) -> SettingView {
             unique: field.name == Named::Computer,
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
+        ..SettingView::default()
     }
 }
 
@@ -270,11 +280,11 @@ fn warning(access: &FolderAccess) -> Option<String> {
 
 /// Zistí skutočný stav volieb v poradí, v akom si ich okno vypýtalo, a posúdi texty v nich.
 ///
-/// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. `form` sú
-/// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič. Programy a aplikácie sú až za voľbami.
+/// Voľby musia byť z katalógu alebo programy po štarte, každá iba raz a text smie mať iba tá, ktorá si
+/// ho pýta. `form` sú údaje pre sieťový disk, bez hesla. Inak sa nečíta nič. Programy a aplikácie sú až
+/// za voľbami.
 pub fn inspect(
-    catalog: &Catalog,
-    system: &dyn System,
+    words: Words<'_>,
     shop: &Shop<'_>,
     cleanup: &Cleanup<'_>,
     choices: Vec<Choice>,
@@ -283,11 +293,8 @@ pub fn inspect(
     let wrong = "Okno si vypýtalo neplatný zoznam volieb.";
     let (programs, choices) = separate(shop.programs, choices).map_err(|_| wrong)?;
     let (apps, choices) = zora_core::apps::separate(cleanup.apps, choices).map_err(|_| wrong)?;
-    let settings = known(catalog, &choices).ok_or(wrong)?;
-    let words = Words {
-        catalog: &catalog.settings,
-        system,
-    };
+    let settings = known(words.catalog, &choices).ok_or(wrong)?;
+    let system = words.system;
     let texts = choices.iter().map(|choice| choice.text.as_deref());
     let filled = settings
         .iter()
@@ -299,7 +306,7 @@ pub fn inspect(
                 let drive = drive.map_err(|problem| (problem.text, Some(problem.field)))?;
                 Ok(setting.with_drive(&drive))
             }
-            _ => Ok((*setting).clone()),
+            _ => Ok(setting.clone().into_owned()),
         });
     let filled: Vec<Result<Setting, _>> = filled.collect();
     let valid: Vec<Setting> = filled.iter().flatten().cloned().collect();
@@ -342,15 +349,15 @@ pub fn preview(setting: &Setting, words: Words<'_>) -> Finding {
     finding(plan(words.system, [setting]).remove(0), words)
 }
 
-/// Nájde voľby, ktoré si okno vypýtalo.
-fn known<'a>(catalog: &'a Catalog, choices: &[Choice]) -> Option<Vec<&'a Setting>> {
-    // Každá voľba raz, viac ich teda byť nemôže. Dlhší zoznam sa ani neprezerá.
-    if choices.len() > catalog.settings.len() {
+/// Nájde voľby, ktoré si okno vypýtalo. Program, ktorý medzitým z počítača zmizol, nie je chyba.
+fn known<'a>(catalog: &'a [Setting], choices: &[Choice]) -> Option<Vec<Cow<'a, Setting>>> {
+    // Každá voľba raz, programov mohlo ubudnúť. Dlhší zoznam sa ani neprezerá.
+    if choices.len() > catalog.len() + MAX_VANISHED {
         return None;
     }
     let mut seen = HashSet::new();
     let find = |Choice { id, text }: &Choice| {
-        let setting = catalog.settings.iter().find(|setting| setting.id == *id)?;
+        let setting = find(catalog, id)?;
         let fits = text.is_none() || setting.field().is_some();
         (seen.insert(id.clone()) && fits).then_some(setting)
     };
@@ -612,6 +619,7 @@ mod tests {
                 Place::VolumeLabel => Reading::Found(State::Label("Windows".to_owned())),
                 Place::NetworkLogin(_) => Reading::Found(State::NetworkLogin(None)),
                 Place::NetworkDrive(_) => Reading::Found(State::NetworkDrive(None)),
+                Place::BackgroundApp(_) | Place::Startup(_) => Reading::Absent("nie je".to_owned()),
             })
         }
 
@@ -640,16 +648,11 @@ mod tests {
             text: text.map(ToOwned::to_owned),
         });
         let choices: Vec<_> = choices.collect();
+        let (catalog, system) = (embedded().unwrap().settings, &Example(edition));
+        let catalog = &catalog;
         let (store, server) = (Store::default(), Server::default());
         let shop = store.shop(&[], &server);
-        inspect(
-            &embedded().unwrap(),
-            &Example(edition),
-            &shop,
-            &NO_APPS,
-            choices,
-            None,
-        )
+        inspect(Words { catalog, system }, &shop, &NO_APPS, choices, None)
     }
 
     #[test]
@@ -830,17 +833,12 @@ mod tests {
                 id: DRIVE.to_owned(),
                 text: None,
             }];
-            let system = Example(Edition::Pro);
+            let (catalog, system) = (embedded().unwrap().settings, &Example(Edition::Pro));
+            let catalog = &catalog;
             let (store, server) = (Store::default(), Server::default());
             let shop = store.shop(&[], &server);
-            let found = inspect(
-                &embedded().unwrap(),
-                &system,
-                &shop,
-                &NO_APPS,
-                choices,
-                Some(&form),
-            );
+            let words = Words { catalog, system };
+            let found = inspect(words, &shop, &NO_APPS, choices, Some(&form));
             found.unwrap().remove(0)
         };
         let (path, missing) = (r"\\server\adresar", Password::Missing);

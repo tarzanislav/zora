@@ -2,10 +2,8 @@
 //! reštartu. Iba číta a nepotrebuje práva správcu; čo sa zistiť nedá, je `None`.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File};
-use std::io::ErrorKind;
+use std::fs::File;
 use std::os::windows::ffi::OsStringExt;
-use std::path::Path;
 use std::ptr;
 
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
@@ -16,16 +14,12 @@ use windows_sys::Win32::System::Power::{
     BATTERY_SYSTEM_BATTERY, BatteryInformation, GUID_DEVICE_BATTERY,
     IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG,
 };
-use windows_sys::Win32::System::Registry::KEY_QUERY_VALUE;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
-use windows_sys::Win32::UI::Shell::{FOLDERID_CommonStartup, FOLDERID_Startup};
 use zora_core::catalog::{Hive, RegistryData};
-use zora_core::computer::{name, starts};
-use zora_core::system::SystemError;
+use zora_core::startup::{Source, Verdict};
 
 use crate::computer::{ask, present, property};
-use crate::registry::{self, Key};
-use crate::security::known_folder;
+use crate::{registry, startup};
 
 /// Druhy zariadení, ako ich určil Microsoft.
 const DISPLAY: &str = "{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -33,14 +27,6 @@ const NETWORK: &str = "{4d36e972-e325-11ce-bfc1-08002be10318}";
 const CLASSES: &str = r"SYSTEM\CurrentControlSet\Control\Class";
 /// `*IfType` v ovládači karty Wi-Fi.
 const WIFI: u32 = 71;
-
-pub(crate) const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
-const RUN_32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
-/// Čo si človek vypol v Správcovi úloh alebo v Nastaveniach. Microsoft to neopisuje, iba sa to číta.
-pub(crate) const APPROVED: &str =
-    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved";
-/// Ikona Zabezpečenia Windows. Patrí k systému a vypínať sa nemá.
-const SECURITY: &str = "SecurityHealth";
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
 
@@ -121,63 +107,22 @@ fn health(path: &OsStr) -> Option<u8> {
         .flatten()
 }
 
-/// Programy z kľúčov Run a z priečinkov Po spustení okrem tých, ktoré si človek vypol.
-pub(crate) fn startup() -> Option<Vec<String>> {
-    let mut programs = Vec::new();
-    for (hive, key, notes) in [
-        (Hive::CurrentUser, RUN, "Run"),
-        (Hive::LocalMachine, RUN, "Run"),
-        (Hive::LocalMachine, RUN_32, "Run32"),
-    ] {
-        if let Some(run) = Key::open(hive, key, KEY_QUERY_VALUE).ok()? {
-            let names = run.value_names().ok()?;
-            programs.extend(enabled(hive, notes, names).ok()?);
-        }
-    }
-    for (hive, folder) in [
-        (Hive::CurrentUser, &FOLDERID_Startup),
-        (Hive::LocalMachine, &FOLDERID_CommonStartup),
-    ] {
-        let files = files(&known_folder(folder).ok()?)?;
-        let files = enabled(hive, "StartupFolder", files).ok()?;
-        let stem = |file: String| {
-            Path::new(&file)
-                .file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-        };
-        programs.extend(files.into_iter().filter_map(stem));
-    }
-    let programs = programs.into_iter().filter(|program| program != SECURITY);
-    Some(programs.filter_map(|program| name(&program)).collect())
-}
-
-fn files(folder: &Path) -> Option<Vec<String>> {
-    let files = match fs::read_dir(folder) {
-        Ok(files) => files,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Some(Vec::new()),
-        Err(_) => return None,
+/// Programy, ktoré sa po prihlásení naozaj spúšťajú, a z nich tie, ktoré ZORA navrhuje vypnúť.
+/// Zabezpečenie Windows a iná ochrana sa neráta, patrí k počítaču.
+pub(crate) fn startup() -> (Option<Vec<String>>, Vec<String>) {
+    let found = Source::ALL.map(|source| startup::look(source, true));
+    let found: Result<Vec<_>, _> = found.into_iter().collect();
+    let Ok(found) = found else {
+        return (None, Vec::new());
     };
-    let names = files.map(|file| file.map(|file| file.file_name().to_string_lossy().into_owned()));
-    let names: Vec<String> = names.collect::<Result<_, _>>().ok()?;
-    // Iba vzhľad priečinka, nie program.
-    let names = names
-        .into_iter()
-        .filter(|name| !name.eq_ignore_ascii_case("desktop.ini"));
-    Some(names.collect())
-}
-
-/// Vynechá, čo si človek vypol.
-fn enabled(hive: Hive, notes: &str, names: Vec<String>) -> Result<Vec<String>, SystemError> {
-    let notes = Key::open(hive, &format!(r"{APPROVED}\{notes}"), KEY_QUERY_VALUE)?;
-    let mut enabled = Vec::new();
-    for name in names {
-        let note = match &notes {
-            Some(notes) => notes.get(&name, 64)?,
-            None => None,
-        };
-        if starts(note.as_ref().map(|(_, bytes)| bytes.as_slice())) {
-            enabled.push(name);
-        }
-    }
-    Ok(enabled)
+    let programs = found.into_iter().flat_map(|found| found.programs);
+    let programs = programs.map(|program| (program.on, program.verdict().0, program.name()));
+    let programs: Vec<_> = programs
+        .filter(|(on, verdict, _)| *on && *verdict != Verdict::Guarded)
+        .collect();
+    let named = |wanted: fn(Verdict) -> bool| {
+        let own = programs.iter().filter(|(_, verdict, _)| wanted(*verdict));
+        own.map(|(.., name)| name.clone()).collect()
+    };
+    (Some(named(|_| true)), named(|own| own == Verdict::Disable))
 }

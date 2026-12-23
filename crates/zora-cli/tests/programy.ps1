@@ -132,7 +132,7 @@ function Utok([string[]] $mena, [scriptblock] $obsah) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj ([BitConverter]::ToInt32($hlavicka, 0)))) | ConvertFrom-Json).message
             $spravy.Add($sprava)
             if ($sprava -eq 'ready') {
-                $ziadost = @{ version = 4; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
+                $ziadost = @{ version = 5; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
                 $text = [Text.Encoding]::UTF8.GetBytes($ziadost)
                 Posli ([BitConverter]::GetBytes($text.Length) + $text)
             } elseif ($sprava -eq 'confirming') {

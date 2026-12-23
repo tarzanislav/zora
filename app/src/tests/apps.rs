@@ -1,6 +1,7 @@
 //! Upratovanie Windows v okne: skupina, náhľad, celé behy a vlastný záznam oddelený od nastavení.
 
 use zora_core::apps::{App, PREFIX};
+use zora_core::background::Background;
 use zora_core::catalog::embedded;
 use zora_helper::access::FolderAccess;
 
@@ -48,14 +49,7 @@ impl Bench {
     fn look_at_apps(&self, ids: &[&str]) -> Vec<Finding> {
         let host = self.host();
         let choices = ids.iter().map(|id| support::choice(id, None)).collect();
-        let found = inspect(
-            &embedded().unwrap(),
-            &self.computer,
-            &host.shop,
-            &host.cleanup,
-            choices,
-            None,
-        );
+        let found = inspect(host.words, &host.shop, &host.cleanup, choices, None);
         found.unwrap()
     }
 
@@ -192,6 +186,66 @@ fn removed_apps_have_their_own_record_and_button() {
             .contains("aplikácia: odobratá → v konte")
     );
     assert!(bench.planned().confirm.is_none());
+}
+
+/// Počítač, ktorý beh na pozadí vidí iba pri aplikáciách, čo konto naozaj má.
+struct Linked<'a>(Computer, &'a Account);
+
+impl System for Linked<'_> {
+    fn windows(&self) -> Result<Windows, SystemError> {
+        self.0.windows()
+    }
+
+    fn read(&self, place: &Place) -> Result<Reading, SystemError> {
+        match place {
+            Place::BackgroundApp(family) if !self.1.own.borrow().contains(family) => {
+                Ok(Reading::Absent("aplikácia v tomto konte nie je".to_owned()))
+            }
+            _ => self.0.read(place),
+        }
+    }
+
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        self.0.write(place, state)
+    }
+}
+
+/// Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka. Ak sa odobrať
+/// nedá, platí aspoň ten.
+#[test]
+fn app_that_goes_away_needs_no_ban_on_the_background() {
+    const BACKGROUND: &str = "konto.pozadie-pocasie";
+    for running in [false, true] {
+        let mut bench = Bench::new("apky-pozadie");
+        bench.account.running = running;
+        let place = Place::BackgroundApp(WEATHER.to_owned());
+        bench
+            .computer
+            .put(place, State::BackgroundApp(Background(None)));
+        let mut session = bench.session();
+        session.system = Box::new(Linked(bench.computer.clone(), &bench.account));
+        let find = |id: &str| bench.catalog.iter().find(|own| own.id == id).unwrap();
+        let app = bench.apps.iter().find(|app| app.id == FORECAST).unwrap();
+        let settings = [find(BACKGROUND)];
+        let summary = set(
+            session,
+            &settings,
+            &[],
+            &[app],
+            &bench.host(),
+            &STOP,
+            &|_| {},
+        )
+        .unwrap();
+        let kind = |id: &str| summary.rows.iter().find(|row| row.id == id).unwrap().kind;
+        let expected = if running {
+            (Kind::Skipped, Kind::Changed)
+        } else {
+            (Kind::Changed, Kind::NotApplicable)
+        };
+        assert_eq!((kind(FORECAST), kind(BACKGROUND)), expected);
+        assert_eq!(summary.title == "Hotovo", !running, "{summary:?}");
+    }
 }
 
 #[test]

@@ -14,6 +14,7 @@ use zora_core::drive::{Drive, Form, Password, fill};
 use zora_core::programs::Program;
 use zora_core::record::{Change, Entry, Record};
 use zora_core::secret::Secret;
+use zora_core::startup::{Found, Program as StartupProgram, with_programs};
 use zora_core::state::{Place, ServiceState, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 use zora_helper::protocol::{Reply, SetReport, SetResult, UndoReport, UndoResult, send};
@@ -39,6 +40,7 @@ pub mod apps;
 mod profiles;
 mod programs;
 mod report;
+mod startup;
 
 use account::Account;
 use apps::NO_APPS;
@@ -56,17 +58,19 @@ const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 5] = [
+const SCRIPTS: [&str; 6] = [
     include_str!("../ui/help.js"),
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
     include_str!("../ui/audit.js"),
+    include_str!("../ui/startup.js"),
     include_str!("../ui/cleanup.js"),
 ];
-const STYLES: [&str; 5] = [
+const STYLES: [&str; 6] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
     include_str!("../ui/audit.css"),
+    include_str!("../ui/startup.css"),
     include_str!("../ui/help.css"),
     include_str!("../ui/cleanup.css"),
 ];
@@ -110,6 +114,8 @@ fn window_has_only_known_commands() {
         "load_profile",
         "save_profile",
         "audit",
+        "startup_programs",
+        "signature",
         "open_settings",
         "restart",
         "note_activity",
@@ -151,6 +157,8 @@ fn window_has_only_known_commands() {
         ("load_profile", 2),
         ("save_profile", 1),
         ("audit", 0),
+        ("startup_programs", 0),
+        ("signature", 1),
         ("open_settings", 1),
         ("restart", 0),
         ("note_activity", 1),
@@ -175,6 +183,7 @@ fn window_has_only_known_commands() {
             "on: bool",
             "note: String",
             "shown: bool",
+            "item: Item",
         ];
         let known = known.iter().filter(|input| header.contains(*input));
         assert_eq!(known.count(), inputs);
@@ -213,7 +222,14 @@ fn page_has_no_inline_code_or_remote_content() {
     assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
     assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
     assert_eq!(PAGE.matches("<script").count(), SCRIPTS.len());
-    for file in ["help.js", "main.js", "profile.js", "audit.js", "cleanup.js"] {
+    for file in [
+        "help.js",
+        "main.js",
+        "profile.js",
+        "audit.js",
+        "startup.js",
+        "cleanup.js",
+    ] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }
     // údaje sa do stránky vkladajú iba ako text
@@ -287,6 +303,8 @@ fn suggestion_for_the_page_has_everything_and_changes_nothing() {
 /// Vymyslený počítač Eva-PC s kontom Eva, na ktorom beží okno aj skrytá časť.
 struct Bench {
     catalog: Vec<Setting>,
+    /// Programy po štarte, ktoré na ňom sú; ich voľby sú aj v `catalog`.
+    startup: Vec<StartupProgram>,
     computer: Computer,
     data: TestFolder,
     shared: TestFolder,
@@ -305,6 +323,7 @@ impl Bench {
     fn new(name: &str) -> Self {
         Self {
             catalog: catalog(),
+            startup: Vec::new(),
             computer: Computer::default(),
             data: TestFolder::new(&format!("{name}-Eva")),
             shared: TestFolder::new(&format!("{name}-pocitac")),
@@ -325,7 +344,8 @@ impl Bench {
             account: Ok(self.data.records()),
             computer: Box::new(self.shared.records()),
             helper: Box::new(|| {
-                let (window, _) = start_with(&self.computer, &self.shared.0, &self.store);
+                let settings = with_programs(&catalog(), &self.startup);
+                let (window, _) = start_with(&self.computer, &self.shared.0, settings, &self.store);
                 Ok(Box::new(window))
             }),
         }
@@ -353,6 +373,10 @@ impl Bench {
                 apps: &self.apps,
                 packages: &self.account,
                 problem: None,
+            },
+            startup: Found {
+                programs: self.startup.clone(),
+                strange: 0,
             },
             data: Some(self.data.0.clone()),
             beside: Some(self.beside.0.clone()),
@@ -1156,19 +1180,9 @@ impl Bench {
     /// Všetko, čo po behu ostalo alebo odišlo do okna: správy, súhrn, náhľad vrátenia, záznamy.
     fn traces(&self, summary: &Summary) -> String {
         let choices: Vec<Choice> = vec![support::choice(DRIVE, None)];
-        let catalog = zora_core::catalog::embedded().unwrap();
         let typed = form(Password::Typed);
         let shop = self.host().shop;
-        let choices = choices.to_vec();
-        let found = inspect(
-            &catalog,
-            &self.computer,
-            &shop,
-            &NO_APPS,
-            choices,
-            Some(&typed),
-        )
-        .unwrap();
+        let found = inspect(self.words(), &shop, &NO_APPS, choices, Some(&typed)).unwrap();
         let (progress, plan) = (self.progress.borrow(), self.plan());
         let mut traces = format!("{progress:?} {summary:?} {plan:?} {found:?} {typed:?}");
         for json in [
