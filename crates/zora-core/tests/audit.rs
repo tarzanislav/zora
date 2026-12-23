@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use zora_core::audit::{Advice, Audit, BY_COMPUTER, Page, Proposal, audit};
 use zora_core::catalog::{Edition, Setting, embedded};
 use zora_core::choice::conflict;
-use zora_core::computer::{Computer, Device, battery_health, starts};
+use zora_core::computer::{Computer, Device, battery_health};
 use zora_core::plan::{NotApplicable, PlanItem, Status};
 use zora_core::templates::{self, EMBEDDED, Templates, load};
 
@@ -538,14 +538,28 @@ fn raw_facts_are_read_carefully() {
     ] {
         assert_eq!(battery_health(original, today), expected);
     }
-    for (note, expected) in [
-        (None, true),
-        (Some(&[][..]), true),
-        (Some(&[2, 0, 0][..]), true),
-        (Some(&[6][..]), true),
-        (Some(&[3, 0, 0, 0, 1][..]), false),
-        (Some(&[7][..]), false),
-    ] {
-        assert_eq!(starts(note), expected);
-    }
+}
+
+#[test]
+fn needless_programs_are_named_even_when_there_are_few() {
+    let catalog = embedded().unwrap().settings;
+    let templates = templates::embedded(&catalog).unwrap();
+    let advice = |startup: usize, needless: &[&str]| {
+        let computer = Computer {
+            startup: Some((1..=startup).map(|n| format!("Program {n}")).collect()),
+            needless: needless.iter().map(ToString::to_string).collect(),
+            ..office()
+        };
+        let mut advice = audit(&computer, &[], &templates).advice.into_iter();
+        advice.find(|own| own.page == Some(Page::StartupApps))
+    };
+    assert_eq!(advice(2, &[]), None);
+    let few = advice(2, &["Program 1"]).unwrap();
+    assert_eq!(
+        few.why,
+        "tieto stačí otvoriť, keď ich potrebuješ: Program 1"
+    );
+    let many = advice(10, &["Program 3"]).unwrap().why;
+    assert!(many.contains("veľa (10 programov): Program 1, "), "{many}");
+    assert!(many.ends_with("Navrhujem vypnúť: Program 3"), "{many}");
 }

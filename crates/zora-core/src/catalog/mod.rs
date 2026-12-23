@@ -8,13 +8,15 @@ mod model;
 mod validate;
 
 pub use model::{
-    Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group, Hive, Operation,
-    PowerOperation, RegistryData, RegistryOperation, RegistryWord, Restart, Scope,
-    ServiceOperation, ServiceStart, Setting, SoundScheme, SpecialOperation,
+    BackgroundOperation, Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group,
+    Hive, Operation, PowerOperation, RegistryData, RegistryOperation, RegistryWord, Restart, Scope,
+    ServiceOperation, ServiceStart, Setting, SoundScheme, SpecialOperation, StartupOperation,
     SystemParameterOperation, TextOperation, TimeZoneOperation, VisualEffect,
 };
+pub(crate) use validate::{
+    FIRST_WINDOWS_11_BUILD, check_text, is_guid, is_time_zone_id, is_valid_id,
+};
 pub use validate::{Problem, validate};
-pub(crate) use validate::{check_text, is_guid, is_time_zone_id, is_valid_id};
 
 /// Podporovaná verzia formátu súborov katalógu.
 pub const FORMAT: u32 = 1;

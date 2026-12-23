@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crate::background::is_package;
 use crate::drive::SharePath;
 use crate::state::Place;
 
@@ -43,7 +44,7 @@ impl std::error::Error for Problem {}
 const SOURCE_HOSTS: &[&str] = &["learn.microsoft.com", "support.microsoft.com"];
 
 /// Prvá zostava Windows 11.
-const FIRST_WINDOWS_11_BUILD: u32 = 22000;
+pub(crate) const FIRST_WINDOWS_11_BUILD: u32 = 22000;
 /// Horná hranica odhalí preklep; skutočné zostavy majú päť číslic.
 const LAST_PLAUSIBLE_BUILD: u32 = 99999;
 
@@ -263,9 +264,11 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
             | Operation::SoundScheme(_)
             | Operation::StickyKeysShortcut(_)
             | Operation::NetworkLogin(_)
-            | Operation::NetworkDrive(_),
+            | Operation::NetworkDrive(_)
+            | Operation::BackgroundApp(_),
             Scope::Account,
         )
+        | (Operation::Startup(_), _)
         | (
             Operation::Service(_)
             | Operation::Power(_)
@@ -308,12 +311,19 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
                 out.push(format!("príklad neprejde vlastným pravidlom: {problem}"));
             }
         }
-        // Všetko, čo sa v nich dá uviesť, je pevný zoznam.
+        Operation::BackgroundApp(app) => {
+            check_text("názov aplikácie pre človeka", &app.label, MAX_NAME, out);
+            if !is_package(&app.package) {
+                out.push("rodinné meno balíka má nesprávny tvar".to_owned());
+            }
+        }
+        // Všetko, čo sa v nich dá uviesť, je pevný zoznam; program po štarte v katalógu nebýva.
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::SoundScheme(_)
         | Operation::StickyKeysShortcut(_)
         | Operation::NetworkLogin(_)
+        | Operation::Startup(_)
         | Operation::Special(_) => {}
     }
 }

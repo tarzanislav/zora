@@ -1,6 +1,7 @@
 //! Vlastnosti, ktoré musí spĺňať každá voľba skutočného katalógu. Nová voľba sa skúša sama.
 
 use zora_core::apply::Outcome;
+use zora_core::background::Background;
 use zora_core::catalog::{Operation, RegistryData, ServiceStart, Setting};
 use zora_core::drive::{Connection, Login};
 use zora_core::names::{Name, Named};
@@ -88,6 +89,12 @@ fn starts(operation: &Operation) -> Vec<State> {
             })),
             State::NetworkDrive(None),
         ],
+        Operation::BackgroundApp(_) => vec![
+            State::BackgroundApp(Background::NEVER),
+            State::BackgroundApp(Background(None)),
+            State::BackgroundApp(Background(Some([Some(0), None, Some(0), Some(1), None]))),
+        ],
+        Operation::Startup(_) => panic!("program po štarte v katalógu nebýva"),
         Operation::Special(_) => panic!("zvláštny úkon ešte nemá kód, v katalógu nemá čo robiť"),
     }
 }

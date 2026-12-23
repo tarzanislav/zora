@@ -10,6 +10,7 @@ mod names;
 mod records;
 mod secret;
 mod sounds;
+mod startup;
 
 use std::collections::BTreeMap;
 

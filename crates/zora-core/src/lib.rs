@@ -7,6 +7,7 @@
 
 pub mod apply;
 pub mod audit;
+pub mod background;
 pub mod catalog;
 pub mod choice;
 pub mod computer;
@@ -19,6 +20,7 @@ pub mod record;
 pub mod revert;
 pub mod secret;
 pub mod sounds;
+pub mod startup;
 pub mod state;
 pub mod system;
 pub mod templates;

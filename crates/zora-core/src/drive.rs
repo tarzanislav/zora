@@ -64,7 +64,7 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// Riadiaci znak alebo znak, ktorý nevidno a vie obrátiť poradie písmen.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }

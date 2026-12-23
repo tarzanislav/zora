@@ -111,6 +111,15 @@ fn embedded_catalog_is_valid() {
             "konto.lepkave-klavesy",
             "konto.hladanie-bez-webu",
             "konto.bez-reklam",
+            "konto.pozadie-pocasie",
+            "konto.pozadie-spravy",
+            "konto.pozadie-solitaire",
+            "konto.pozadie-clipchamp",
+            "konto.pozadie-centrum-pripomienok",
+            "konto.pozadie-ziskat-pomoc",
+            "konto.pozadie-media-player",
+            "konto.pozadie-to-do",
+            "konto.pozadie-telefon",
         ]
     );
 }
@@ -132,15 +141,17 @@ fn embedded_settings_are_grouped_and_recommended() {
             "Plocha a Prieskumník",
             "Zvuky a klávesnica",
             "Edge",
+            "Aplikácie na pozadí",
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [7, 3, 3, 3, 5, 3, 5, 3, 3]);
-    // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať, a týchto.
+    assert_eq!(counts, [7, 3, 3, 3, 5, 3, 5, 3, 3, 9]);
+    // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať, aplikácií na pozadí
+    // a týchto.
     let optional: Vec<_> = catalog
         .settings
         .iter()
-        .filter(|s| !s.recommended && !s.is_blank())
+        .filter(|s| !s.recommended && !s.is_blank() && s.group != "pozadie")
         .map(|s| s.id.as_str())
         .collect();
     assert_eq!(
@@ -151,6 +162,41 @@ fn embedded_settings_are_grouped_and_recommended() {
             "konto.bez-priehladnosti"
         ]
     );
+    let background = catalog.settings.iter().filter(|s| s.group == "pozadie");
+    assert!(background.clone().all(|s| !s.recommended && !s.documented));
+}
+
+#[test]
+fn background_app_needs_a_family_name_and_an_account() {
+    let app = |package: &str| {
+        format!(r#"{{ "background-app": {{ "label": "Vzor", "package": "{package}" }} }}"#)
+    };
+    let good = "Vzor.Aplikacia_8wekyb3d8bbwe";
+    assert!(load([("skuska.json", one("account", &app(good)).as_str())]).is_ok());
+    rejected(&one("computer", &app(good)), "iba pre konto");
+    for bad in [
+        "",
+        "Vzor.Aplikacia",
+        "Vzor.Aplikacia_8wekyb3d8bbw",
+        "Vzor.Aplikacia_8WEKYB3D8BBWE",
+        r"..\\Run_8wekyb3d8bbwe",
+        "Vzor/Aplikacia_8wekyb3d8bbwe",
+        "ab_8wekyb3d8bbwe",
+        "Žltá.Aplikacia_8wekyb3d8bbwe",
+    ] {
+        rejected(&one("account", &app(bad)), "rodinné meno");
+    }
+}
+
+/// Program po štarte má každý počítač iný; súbor katalógu ho ani opísať nevie.
+#[test]
+fn startup_program_cannot_be_in_the_catalog() {
+    for operation in [
+        r#"{ "startup": "pocitac.run:X" }"#,
+        r#"{ "startup": { "item": "pocitac.run:X", "guard": null } }"#,
+    ] {
+        rejected(&one("computer", operation), "unknown variant");
+    }
 }
 
 #[test]
