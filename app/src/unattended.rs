@@ -109,6 +109,9 @@ pub fn perform(
     let chosen: Vec<&Setting> = settings.iter().collect();
     // Ešte pred behom, potom by pôvodný názov počítača už nebolo odkiaľ zistiť.
     let hidden = hidden(&host, typed(&chosen));
+    let texts = chosen.iter().filter_map(|setting| setting.text());
+    let texts: Vec<String> = texts.map(|(_, text)| text.to_owned()).collect();
+    let _typing = diary::Typing::new(&texts);
     let summary = if only_show {
         let skipped = session.account.as_ref().err().map(String::as_str);
         show(&chosen, &host, skipped)

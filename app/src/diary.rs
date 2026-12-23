@@ -20,9 +20,9 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use zora_core::choice::Choice;
-use zora_core::startup::Item;
+use zora_core::startup::{Found, Item};
 
-use crate::log::{Hidden, create_with, dated, listed, read, safe};
+use crate::log::{Hidden, create_with, dated, forget_old, is_dated, listed, read, safe};
 use crate::run::{Host, Progress, Summary};
 use crate::view::{Finding, Kind};
 use crate::{open, profiles, program, site};
@@ -60,6 +60,8 @@ const CRASHED: &str = "ZORA pri tom urobila vlastnú chybu. Vytvor správu pre v
                        Nastavenia.";
 
 static DIARY: Mutex<Option<Diary>> = Mutex::new(None);
+/// Texty, s ktorými program práve pracuje, lebo ich človek napísal do polí. Pozri [`Typing`].
+static TYPED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Kedy sa program spustil.
 static START: OnceLock<Instant> = OnceLock::new();
 /// Či okno už žije. Pád jeho vlákna potom treba človeku povedať, okno po ňom zmizne.
@@ -81,6 +83,8 @@ pub struct Diary {
     start: Instant,
     place: Place,
     hidden: Hidden,
+    /// Programy po štarte, ktoré program v počítači našiel.
+    startup: Vec<Item>,
     /// Riadky na začiatku každého súboru.
     head: Vec<String>,
     on: bool,
@@ -118,11 +122,11 @@ impl Copy {
         let (lines, received) = channel::<String>();
         let (finished, done) = channel();
         std::thread::spawn(move || {
-            forget_old(&place.data, &place.computer, KEEP);
+            forget_old(&place.data, PREFIX, &place.computer, KEEP);
             if let Some(beside) = &place.beside {
                 match create(beside, &name) {
                     Ok((mut file, _)) => {
-                        forget_old(beside, &place.computer, KEEP);
+                        forget_old(beside, PREFIX, &place.computer, KEEP);
                         for line in received {
                             if file.write_all(line.as_bytes()).is_err() {
                                 break;
@@ -142,33 +146,9 @@ fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
     create_with(parent, name, site::keep_own(File::options().write(true)))
 }
 
-/// Či je to denník tohto počítača. Na kľúči môžu byť aj denníky iných.
-fn is_own(name: &str, computer: &str) -> bool {
-    let rest = name
-        .strip_prefix(PREFIX)
-        .and_then(|rest| rest.strip_prefix('-')?.strip_prefix(&safe(computer)))
-        .and_then(|rest| rest.strip_prefix('-')?.strip_suffix(".txt"));
-    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
-    let lengths = rest.map(|rest| {
-        let parts = rest.split('-');
-        parts
-            .map(|part| if digits(part) { part.len() } else { 0 })
-            .collect::<Vec<_>>()
-    });
-    // rok-mesiac-deň-čas a prípadne poradie v tej istej sekunde
-    matches!(lengths.as_deref(), Some([4, 2, 2, 6] | [4, 2, 2, 6, 1..=3]))
-}
-
 /// Denníky tohto počítača od najnovšieho.
 pub fn all(parent: &Path, computer: &str) -> Vec<PathBuf> {
-    listed(parent, |name| is_own(name, computer))
-}
-
-/// Nechá iba `keep` najnovších. Rozpísaný denník iného okna sa zmazať nedá.
-fn forget_old(parent: &Path, computer: &str, keep: usize) {
-    for old in all(parent, computer).into_iter().skip(keep) {
-        let _ = fs::remove_file(old);
-    }
+    listed(parent, |name| is_dated(name, PREFIX, computer))
 }
 
 /// Skráti cudzí text.
@@ -181,27 +161,13 @@ pub fn cut(text: &str, max: usize) -> String {
     short
 }
 
-/// Označenie, ktoré prišlo zo stránky: iba znaky, aké označenia majú. Program po štarte má v ňom svoj
-/// názov a v tom môže byť aj cesta alebo meno, preto prejde čistením.
-fn token(id: &str, hidden: &Hidden) -> String {
-    if Item::parse(id).is_some() {
-        return hidden.clean(id);
-    }
-    let known = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
-    let id = cut(id, 64);
-    if !id.is_empty() && id.chars().all(known) {
-        id
-    } else {
-        "?".to_owned()
-    }
-}
-
 impl Diary {
     fn new(place: Place, hidden: Hidden, head: Vec<String>, on: bool) -> Self {
         let mut diary = Self {
             start: *START.get_or_init(Instant::now),
             place,
             hidden,
+            startup: Vec::new(),
             head,
             on,
             file: None,
@@ -298,7 +264,28 @@ impl Diary {
 
     fn clean(&self, text: &str) -> String {
         // Najprv čistenie, skrátením by z mena ostal nespoznaný kus.
-        cut(&self.hidden.clean(&cut(text, 4 * MAX_TEXT)), MAX_TEXT)
+        let hidden = with_typed(&self.hidden);
+        cut(&hidden.clean(&cut(text, 4 * MAX_TEXT)), MAX_TEXT)
+    }
+
+    /// Označenie, ktoré môže pochádzať od stránky: iba znaky, aké označenia majú. Z programu po štarte
+    /// ostane celý názov, iba keď ho program naozaj našiel; inak by ním stránka zapísala čokoľvek.
+    fn token(&self, id: &str) -> String {
+        if let Some(item) = Item::parse(id) {
+            let place = id.split(':').next().unwrap_or_default();
+            return if self.startup.contains(&item) {
+                self.clean(id)
+            } else {
+                format!("{place}:?")
+            };
+        }
+        let known = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
+        let id = cut(id, 64);
+        if !id.is_empty() && id.chars().all(known) {
+            id
+        } else {
+            "?".to_owned()
+        }
     }
 
     fn trouble(&mut self, what: &str, error: &str) {
@@ -369,7 +356,7 @@ impl Diary {
             }
             return;
         }
-        let id = token(id, &self.hidden);
+        let id = self.token(id);
         let text = cut(&self.clean(&cut(text, MAX_LABEL)), MAX_LABEL);
         let line = match what {
             What::Press => format!("človek: stlačil „{text}“ [{id}]"),
@@ -395,25 +382,21 @@ impl Diary {
     }
 
     /// Výsledok zisťovania: najprv to, čo sa zistiť nedalo, aj s dôvodom.
-    fn findings(&mut self, findings: &[Finding], typed: &[String]) {
+    fn findings(&mut self, findings: &[Finding]) {
         if !self.on {
             return;
         }
-        let hidden = with_typed(&self.hidden, typed);
         let mut lines = Vec::new();
         for row in findings.iter().filter(|row| row.kind == Kind::Unknown) {
-            let reason = hidden.clean(row.reason.as_deref().unwrap_or("bez dôvodu"));
-            lines.push(format!(
-                "nedá sa zistiť {}: {reason}",
-                token(&row.id, &hidden)
-            ));
+            let reason = self.clean(row.reason.as_deref().unwrap_or("bez dôvodu"));
+            lines.push(format!("nedá sa zistiť {}: {reason}", self.token(&row.id)));
         }
         let mut labels: Vec<&str> = findings.iter().map(|row| row.label).collect();
         labels.sort_unstable();
         labels.dedup();
         for label in labels {
             let same = findings.iter().filter(|row| row.label == label);
-            let ids: Vec<String> = same.map(|row| token(&row.id, &hidden)).collect();
+            let ids: Vec<String> = same.map(|row| self.token(&row.id)).collect();
             lines.push(format!("{label} ({}): {}", ids.len(), ids.join(", ")));
         }
         let found = lines.join("\n");
@@ -430,10 +413,36 @@ impl Diary {
     }
 }
 
-/// Doplní texty, ktoré človek napísal do polí. Jediné písmeno by zmizlo aj z vety programu.
-fn with_typed(hidden: &Hidden, typed: &[String]) -> Hidden {
+/// Kým hodnota žije, v denníku sa nahradia aj tieto texty z polí, v chybe aj v páde.
+#[must_use]
+pub struct Typing(Vec<String>);
+
+impl Typing {
+    pub fn new(texts: &[String]) -> Self {
+        // Jediné písmeno by zmizlo aj z vety programu.
+        let texts = texts.iter().filter(|text| text.chars().count() > 1);
+        let texts: Vec<String> = texts.cloned().collect();
+        open(&TYPED).extend(texts.iter().cloned());
+        Self(texts)
+    }
+}
+
+impl Drop for Typing {
+    fn drop(&mut self) {
+        let mut all = open(&TYPED);
+        for text in &self.0 {
+            // Ten istý text môže mať súčasne aj iný príkaz.
+            if let Some(index) = all.iter().position(|own| own == text) {
+                all.swap_remove(index);
+            }
+        }
+    }
+}
+
+/// Doplní texty z polí, s ktorými sa práve pracuje.
+fn with_typed(hidden: &Hidden) -> Hidden {
     let mut hidden = hidden.clone();
-    for text in typed.iter().filter(|text| text.chars().count() > 1) {
+    for text in open(&TYPED).iter() {
         hidden.add(text.clone(), "<text z poľa>");
     }
     hidden
@@ -509,24 +518,32 @@ pub fn helper(text: &str) {
 /// S ktorými voľbami príkaz pracuje.
 pub fn selection(choices: &[Choice]) {
     with(|diary| {
-        let ids = choices
-            .iter()
-            .map(|choice| token(&choice.id, &diary.hidden));
+        let ids = choices.iter().map(|choice| diary.token(&choice.id));
         let ids: Vec<String> = ids.collect();
         let list = cut(&ids.join(", "), MAX_TEXT);
         diary.note(&format!("    voľby ({}): {list}", ids.len()));
     });
 }
 
-/// Výsledok zisťovania. `typed` sú texty z polí, ktoré v dôvode byť nesmú.
-pub fn findings(findings: &[Finding], typed: &[String]) {
-    with(|diary| diary.findings(findings, typed));
+/// Výsledok zisťovania.
+pub fn findings(findings: &[Finding]) {
+    with(|diary| diary.findings(findings));
+}
+
+/// Ktoré programy po štarte program našiel.
+pub fn startup(found: &Found) {
+    with(|diary| diary.startup = items(found));
+}
+
+fn items(found: &Found) -> Vec<Item> {
+    let programs = found.programs.iter();
+    programs.map(|program| program.item.clone()).collect()
 }
 
 /// Kroky behu, ako ich hlási oknu.
 pub fn progress(message: &Progress) {
     with(|diary| {
-        let token = |id: &str| token(id, &diary.hidden);
+        let token = |id: &str| diary.token(id);
         let line = match message {
             Progress::Asking => "beh: čaká na povolenie Windows".to_owned(),
             Progress::Confirming => "beh: čaká na potvrdenie programov v okienku".to_owned(),
@@ -562,22 +579,21 @@ pub fn finished(summary: &Summary) {
 }
 
 /// Vykoná príkaz stránky a zapíše jeho trvanie a výsledok. Vlastnú chybu programu zmení na chybu
-/// príkazu, stránka by inak čakala navždy. `typed` sú texty z polí, v chybe sa nahradia.
+/// príkazu, stránka by inak čakala navždy. `typed` sú texty z polí, v chybe
+/// aj v páde sa nahradia.
 pub fn command<T>(
     name: &str,
     typed: &[String],
     act: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let start = Instant::now();
+    let _typing = Typing::new(typed);
     note(&format!("{name}: začiatok"));
     let result = catch_unwind(AssertUnwindSafe(act)).unwrap_or_else(|_| Err(CRASHED.to_owned()));
     let took = start.elapsed().as_millis();
     match &result {
         Ok(_) => note(&format!("{name}: v poriadku, {took} ms")),
-        Err(error) => with(|diary| {
-            let error = with_typed(&diary.hidden, typed).clean(error);
-            diary.trouble(&format!("{name} po {took} ms"), &error);
-        }),
+        Err(error) => trouble(&format!("{name} po {took} ms"), error),
     }
     result
 }
@@ -606,6 +622,7 @@ pub fn begin(
         computer: host.computer.clone(),
     };
     let mut diary = Diary::new(place, hidden, head, on);
+    diary.startup = items(&host.startup);
     diary.note("program je pripravený");
     let offer = match previous {
         Previous::Fine => None,
@@ -838,7 +855,7 @@ fn crashed(text: &str) {
         None => false,
     };
     if !written {
-        let hidden = Hidden::new(site::names());
+        let hidden = with_typed(&Hidden::new(site::names()));
         site::save_last_error(&hidden.clean(text));
     }
     let main = std::thread::current().name() == Some("main");

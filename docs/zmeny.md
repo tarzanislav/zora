@@ -106,6 +106,7 @@
 - V Dlaždiciach majú susedné skupiny jasne iné farby a ani štrnásť skupín sa navzájom nepodobá. Žltá a žltozelená sú svetlejšie, aby nevyzerali olivovo.
 - Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
 - Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.
+- Uchová sa posledných 50 záznamov behov a 20 správ pre vývojára z každého počítača, staršie ZORA zmaže. Do denníka sa nedostane text z poľa ani pri páde programu a názov programu po štarte iba vtedy, keď ho ZORA v počítači našla.
 - Nová verzia: po otvorení okna ZORA najviac raz za deň zistí, či na stránke projektu nie je nová podpísaná verzia, a oznámi ju tenkým riadkom nad voľbami. „Stiahnuť a overiť“ ju uloží vedľa programu alebo do Stiahnutých a povie, čo ďalej; bežiaci program nevymieňa nikdy. „Teraz nie“ ju už nepripomenie.
 - Počas nastavovania, vracania, inštalácie a čakania na reštart, s právami správcu ani bez otázok sa novú verziu ZORA zisťovať nepokúša. Kým projekt nemá podpisové kľúče, nepripojí sa kvôli nej vôbec.
 - V „Nastaveniach“ sa zisťovanie dá vypnúť, spustiť hneď a vidno, kedy sa naposledy podarilo. Vypnutie platí pre konto a ukladá sa do profilu; staršie profily platia ďalej.

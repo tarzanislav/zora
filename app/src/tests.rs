@@ -319,6 +319,8 @@ fn suggestion_for_the_page_has_everything_and_changes_nothing() {
 
 /// Vymyslený počítač Eva-PC s kontom Eva, na ktorom beží okno aj skrytá časť.
 struct Bench {
+    /// Názov počítača, spravidla Eva-PC.
+    name: String,
     catalog: Vec<Setting>,
     /// Programy po štarte, ktoré na ňom sú; ich voľby sú aj v `catalog`.
     startup: Vec<StartupProgram>,
@@ -339,6 +341,7 @@ struct Bench {
 impl Bench {
     fn new(name: &str) -> Self {
         Self {
+            name: "Eva-PC".to_owned(),
             catalog: catalog(),
             startup: Vec::new(),
             computer: Computer::default(),
@@ -397,10 +400,10 @@ impl Bench {
             },
             data: Some(self.data.0.clone()),
             beside: Some(self.beside.0.clone()),
-            computer: "Eva-PC".to_owned(),
+            computer: self.name.clone(),
             hidden: Hidden::new([
                 ("Eva".to_owned(), "<konto>"),
-                ("Eva-PC".to_owned(), "<počítač>"),
+                (self.name.clone(), "<počítač>"),
                 (self.data.0.display().to_string(), "%LOCALAPPDATA%"),
             ]),
             now: [2026, 12, 22, 9, 5, 7],

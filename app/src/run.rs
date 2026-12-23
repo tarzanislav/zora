@@ -26,7 +26,7 @@ use zora_helper::protocol::{ProgramResult, Reply, SetReport, SetResult, UndoResu
 use zora_helper::supply::{Downloads, Shop, Step};
 
 use crate::apps::{self, Cleanup};
-use crate::log::{Hidden, Log, Saved, file_name, unchanged_name};
+use crate::log::{self, Hidden, Log, Saved, file_name, forget_old, safe, unchanged_name};
 use crate::programs;
 use crate::view::{Finding, Kind, preview, set_finding, undo_findings};
 
@@ -511,6 +511,8 @@ pub fn lock(host: &Host<'_>) -> Result<Option<File>, String> {
 /// a meno sieťového disku. Mohli by prísť v texte chyby.
 pub fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
     let mut hidden = host.hidden.clone();
+    // V názvoch súborov má meno počítača inú podobu.
+    hidden.add(safe(&host.computer), "<počítač>");
     let system = host.words.system;
     let now = [Named::Computer, Named::Workgroup].into_iter();
     let now = now.filter_map(|named| Some((named.place(), State::Name(current(system, named)?))));
@@ -749,7 +751,11 @@ impl<'a> Run<'a> {
             self.log.finish_unchanged(&name, data, beside);
             return Saved::default();
         }
-        self.log.finish(beside)
+        let saved = self.log.finish(beside);
+        for folder in data.into_iter().chain(beside) {
+            forget_old(folder, log::PREFIX, &self.host.computer, log::KEEP);
+        }
+        saved
     }
 
     fn finish(mut self, problems: Vec<String>) -> Summary {

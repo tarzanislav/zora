@@ -200,7 +200,7 @@ Pokus 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neosta
     Over (-not (Test-Path "$praca\inde\Skuska dobra") ) 'program je na podvrhnutom mieste'
     # Okno tam píše so svojimi právami; čo zapíše program s právami správcu, patrí skupine Administrators.
     $navyse = Get-ChildItem "$praca\temp" -Force | Where-Object { $_.Name -ne 'zora-skuska-pomoc.dll' -and (Get-Acl $_.FullName).Owner -ne "$env:COMPUTERNAME\$env:USERNAME" }
-    Over (-not $navyse) "s právami správcu vzniklo v TEMP konta: $($navyse.Name -join ', ')"
+    Over (-not $navyse) "s právami správcu vzniklo v TEMP konta: $(($navyse | ForEach-Object { "$($_.Name), $($_.Length) B, $($_.CreationTime.ToString('HH:mm:ss')), $((Get-Acl $_.FullName).Owner)" }) -join '; '); teraz $(Get-Date -Format HH:mm:ss)"
     Over (-not (Procesy "$pf\Skuska dobra\*")) 'potomok inštalátora beží ďalej'
     $zaznam = Zaznam dobry | ConvertFrom-Json
     Over ($zaznam.version -eq '1.0' -and $zaznam.entry.key -eq 'Skuska dobra' -and -not $zaznam.entry.wow64) "záznam: $(Zaznam dobry)"

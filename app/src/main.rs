@@ -168,7 +168,7 @@ fn inspect(
             )
         };
         let findings = program.with_startup(&catalog, 0, look)??;
-        diary::findings(&findings, &typed);
+        diary::findings(&findings);
         Ok(findings)
     })
 }
@@ -398,7 +398,10 @@ fn startup_programs(
     catalog: State<'_, Catalog>,
 ) -> Result<StartupView, String> {
     diary::command("startup_programs", &[], || {
-        program.with_startup(&catalog, 0, |_, host| startup::view(&host.startup))
+        program.with_startup(&catalog, 0, |_, host| {
+            diary::startup(&host.startup);
+            startup::view(&host.startup)
+        })
     })
 }
 

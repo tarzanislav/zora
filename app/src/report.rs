@@ -13,7 +13,7 @@ use zora_core::catalog::Catalog;
 use zora_core::choice::Choice;
 use zora_helper::{Records, Session};
 
-use crate::log::{Hidden, create, dated, listed};
+use crate::log::{Hidden, create, dated, forget_old, listed};
 use crate::program::{Program, local_time};
 use crate::run::{self, Host};
 use crate::view::{Finding, inspect};
@@ -28,6 +28,9 @@ pub const LIMIT: usize = 2 * 1024 * 1024;
 const MAX_LOG: usize = 200 * 1024;
 /// Najdlhšia poznámka človeka v znakoch.
 const MAX_NOTE: usize = 1000;
+/// Začiatok názvu súboru a koľko správ sa uchová na každom mieste.
+const PREFIX: &str = "sprava";
+pub const KEEP: usize = 20;
 const LOGS: usize = 3;
 const DIARIES: usize = 2;
 /// Koľko behov a chýb sa vymenuje.
@@ -364,11 +367,7 @@ fn crash(xml: &str) -> String {
 
 /// Uloží správu. Radšej vedľa programu, odkiaľ sa ľahko odnesie, inak do profilu konta.
 pub fn save(host: &Host<'_>, text: &str) -> Result<PathBuf, String> {
-    let name = dated(
-        "sprava",
-        &host.computer,
-        local_time(None).unwrap_or(host.now),
-    );
+    let name = dated(PREFIX, &host.computer, local_time(None).unwrap_or(host.now));
     let mut reason = "niet kam".to_owned();
     if let Some(data) = &host.data {
         // Pri prvom spustení ešte nie je; ak nevznikne, povie to pokus nižšie.
@@ -380,7 +379,10 @@ pub fn save(host: &Host<'_>, text: &str) -> Result<PathBuf, String> {
             Ok(path)
         });
         match saved {
-            Ok(path) => return Ok(path),
+            Ok(path) => {
+                forget_old(parent, PREFIX, &host.computer, KEEP);
+                return Ok(path);
+            }
             Err(error) => reason = error.to_string(),
         }
     }
