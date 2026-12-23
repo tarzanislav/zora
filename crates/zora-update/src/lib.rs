@@ -143,7 +143,7 @@ impl Updater<'_> {
 
     /// Stiahne novú verziu do prvého z priečinkov, kam sa dá zapisovať, a vráti jej súbor. Zoznam si
     /// pritom vypýta znova, medzitým mohla vyjsť ďalšia. Existujúci súbor nikdy neprepíše a čo sa
-    /// neoverilo, to zmaže.
+    /// neoverilo, to zmaže. Chyba je dôvod, prečo sa nestiahla.
     pub fn fetch(
         &self,
         today: Day,
@@ -151,10 +151,8 @@ impl Updater<'_> {
         go_on: GoOn<'_>,
     ) -> Result<PathBuf, String> {
         let (_, release) = self.ask(today, go_on)?;
-        let release = release.ok_or("Nová verzia už na stránke projektu nie je.")?;
-        let file = self
-            .file(&release)
-            .ok_or("Nová verzia nie je pre tento procesor.")?;
+        let release = release.ok_or("na stránke projektu už nie je")?;
+        let file = self.file(&release).ok_or("nie je pre tento procesor")?;
         let name = format!("Zora-{}.exe", release.version);
         for folder in folders {
             let target = folder.join(&name);
@@ -162,7 +160,7 @@ impl Updater<'_> {
                 return match self.verify(&target, file) {
                     Ok(()) => Ok(target),
                     Err(_) => Err(format!(
-                        "Súbor {} už je a nie je to nová ZORA. Presuň ho inam a skús to znova.",
+                        "súbor {} už je, ale nie je to ona. Presuň ho inam a skús to znova",
                         target.display()
                     )),
                 };
@@ -170,7 +168,7 @@ impl Updater<'_> {
             let part = Part(folder.join(format!("{name}.cast")));
             // Zvyšok po páde. Ten, do ktorého práve píše iné okno, sa zmazať nedá.
             if fs::remove_file(&part.0).is_err() && fs::symlink_metadata(&part.0).is_ok() {
-                return Err("Novú verziu práve sťahuje iné okno ZORY.".to_owned());
+                return Err("práve ju sťahuje iné okno ZORY".to_owned());
             }
             let Ok(mut out) = self.world.create(&part.0) else {
                 continue;
@@ -190,16 +188,13 @@ impl Updater<'_> {
                 }
             };
         }
-        Err(
-            "Novú verziu nie je kam uložiť, vedľa programu ani do Stiahnutých sa nedá zapisovať."
-                .to_owned(),
-        )
+        Err("nie je ju kam uložiť, vedľa programu ani do Stiahnutých sa zapisovať nedá".to_owned())
     }
 
     fn verify(&self, path: &Path, file: &ReleaseFile) -> Result<(), String> {
         let content = self.world.hold(path).map_err(|error| error.to_string())?;
         file.check(self.world, content)
-            .map_err(|refusal| format!("Stiahnutý súbor sa neoveril a zmazal sa: {refusal}."))
+            .map_err(|refusal| format!("neoverila sa, preto ju ZORA zmazala: {refusal}"))
     }
 }
 

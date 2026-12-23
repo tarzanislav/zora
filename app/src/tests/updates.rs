@@ -105,7 +105,8 @@ fn failure_disturbs_only_who_asked() {
     window.net.files.take();
     let quiet = window.look(false).unwrap();
     assert_eq!((quiet.news, quiet.checked), (None, None));
-    assert!(window.look(true).unwrap_err().contains("server neodpovedá"));
+    let reason = window.look(true).unwrap_err();
+    assert_eq!(reason, "Nová verzia sa nezistila: server neodpovedá.");
 }
 
 #[test]

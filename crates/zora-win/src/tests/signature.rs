@@ -159,7 +159,8 @@ const CLEAN: &str = r"
         if ([Security.Cryptography.CngKey]::Exists($meno, $kde)) { [Security.Cryptography.CngKey]::Open($meno, $kde).Delete() }
     }
     Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -in 'CN=ZORA-zalozny', 'CN=Cudzi', 'CN=Vytiahnuty' | ForEach-Object {
-        try { Remove-Item $_.PSPath -DeleteKey } catch { Remove-Item $_.PSPath }
+        $cesta = $_.PSPath
+        try { Remove-Item $cesta -DeleteKey } catch { Remove-Item $cesta }
     }
 ";
 

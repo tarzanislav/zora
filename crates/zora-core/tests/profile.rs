@@ -82,8 +82,6 @@ fn only_a_profile_that_needs_it_has_a_newer_format() {
         assert_eq!(text, expected);
         assert_eq!(read(&text).unwrap().profile, profile);
     }
-    let newer = r#"{ "format": 4, "volby": [] }"#;
-    assert!(read(newer).unwrap_err().contains("novšej ZORY"));
 }
 
 #[test]
@@ -232,8 +230,9 @@ fn wrong_file_is_refused_with_a_reason() {
         ("{}", "nie je profil"),
         (r#"{"format":"1","volby":[]}"#, "nie je profil"),
         (r#"{"format":0,"volby":[]}"#, "nie je profil"),
-        (r#"{"format":3,"nove":1}"#, "novšej ZORY"),
+        (r#"{"format":4,"nove":1}"#, "novšej ZORY"),
         (r#"{"format":2,"volby":[],"dennik":"nie"}"#, "zlú hodnotu"),
+        (r#"{"format":3,"volby":[],"nova_verzia":0}"#, "zlú hodnotu"),
         (r#"{"format":1}"#, "niečo chýba"),
         (r#"{"format":1,"volby":[],"prikaz":"x"}"#, "nepatrí"),
         (r#"{"format":1,"volby":[],"volby":[]}"#, "opakuje"),

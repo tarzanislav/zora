@@ -134,6 +134,11 @@ fn with<T>(
     })
 }
 
+/// Celá veta: čo sa nepodarilo a prečo.
+fn sentence(what: &str, reason: &str) -> String {
+    format!("{what}: {}.", reason.trim_end_matches('.'))
+}
+
 /// Zistí novú verziu; `asked` znamená, že si to človek vypýtal tlačidlom.
 pub fn look(
     host: &Host<'_>,
@@ -160,7 +165,7 @@ pub fn look(
             diary::foreign("nová verzia sa nezistila: ", &reason);
             Answer::Nothing
         }
-        Err(reason) => return Err(format!("Nová verzia sa nezistila: {reason}")),
+        Err(reason) => return Err(sentence("Nová verzia sa nezistila", &reason)),
         Ok(answer) => answer,
     };
     let news = match answer {
@@ -241,6 +246,7 @@ pub fn fetch_version(
             with(host, &work, &keys, world, |updater, go_on| {
                 updater.fetch(Day::today(), &folders, go_on)
             })
+            .map_err(|reason| sentence("Nová verzia sa nestiahla", &reason))
         })??;
         if let Err(error) = crate::show(&path) {
             diary::trouble("priečinka s novou verziou", &error);
