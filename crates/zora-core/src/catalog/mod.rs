@@ -14,7 +14,7 @@ pub use model::{
     SystemParameterOperation, TextOperation, TimeZoneOperation, VisualEffect,
 };
 pub use validate::{Problem, validate};
-pub(crate) use validate::{is_guid, is_time_zone_id, is_valid_id};
+pub(crate) use validate::{check_text, is_guid, is_time_zone_id, is_valid_id};
 
 /// Podporovaná verzia formátu súborov katalógu.
 pub const FORMAT: u32 = 1;

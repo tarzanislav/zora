@@ -1,14 +1,15 @@
 //! Prehľad počítača pre človeka: čo to je za počítač a či je skôr slabší, alebo výkonný.
 //!
-//! Údaje iba informujú, nič sa podľa nich nemení. Nepatrí sem nič, čo by určilo konkrétny kus alebo
+//! Údaje iba informujú a vychádza z nich návrh ([`crate::audit`]), nič sa podľa nich samo nemení.
+//! Nepatrí sem nič, čo by určilo konkrétny kus alebo
 //! človeka: sériové číslo, meno konta či počítača ani adresa.
+
+use serde::Deserialize;
 
 use crate::describe::count;
 use crate::system::Windows;
 
-const GB: u64 = 1 << 30;
-/// Voľba, ktorú prehľad odporučí slabšiemu počítaču.
-const LIGHTER: &str = "Bez priehľadnosti";
+pub(crate) const GB: u64 = 1 << 30;
 const UNKNOWN: &str = "nezistené";
 /// Najdlhší názov, aký sa ukáže celý.
 const MAX_NAME: usize = 80;
@@ -32,6 +33,8 @@ pub struct Computer {
     pub portable: Option<bool>,
     /// Batéria.
     pub battery: Option<Battery>,
+    /// Koľko percent pôvodnej kapacity batérii ostalo.
+    pub battery_health: Option<u8>,
     /// Názov procesora.
     pub processor: Option<String>,
     /// Skutočné jadrá.
@@ -48,8 +51,16 @@ pub struct Computer {
     pub modern_standby: Option<bool>,
     /// Zariadenia bez ovládača alebo s chybou.
     pub devices: Option<Vec<Device>>,
+    /// Či obraz kreslí iba základný adaptér Microsoftu, teda bez ovládača grafiky.
+    pub basic_graphics: Option<bool>,
+    /// Či má počítač Wi-Fi.
+    pub wifi: Option<bool>,
+    /// Programy, ktoré sa spúšťajú po prihlásení.
+    pub startup: Option<Vec<String>>,
     /// Či Windows čaká na reštart.
     pub restart: Option<bool>,
+    /// Koľko dní Windows beží bez reštartu.
+    pub uptime_days: Option<u32>,
 }
 
 /// Batéria počítača.
@@ -71,7 +82,8 @@ pub struct Device {
 }
 
 /// Ako na tom počítač je.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Strength {
     /// Málo pamäte alebo jadier, alebo pevný disk.
     Weaker,
@@ -82,12 +94,17 @@ pub enum Strength {
 }
 
 impl Computer {
+    /// Pamäť v GB, zaokrúhlená nahor: časť si berie firmvér a grafika.
+    pub(crate) fn memory_gb(&self) -> Option<u64> {
+        self.memory.map(|bytes| bytes.div_ceil(GB))
+    }
+
     /// Zatriedenie a jeho dôvody. `None`, keď sa nezistilo nič, podľa čoho sa dá rozhodnúť.
     pub fn strength(&self) -> Option<(Strength, Vec<String>)> {
-        let memory = self.memory.map(|bytes| bytes.div_ceil(GB));
         // Fakt, či ukazuje na slabší počítač a či stačí na výkonný.
         let facts = [
-            memory.map(|gb| (format!("{gb} GB pamäte"), gb < 8, gb >= 16)),
+            self.memory_gb()
+                .map(|gb| (format!("{gb} GB pamäte"), gb < 8, gb >= 16)),
             self.cores.map(|n| (cores(n), n <= 2, n >= 6)),
             self.solid.map(|solid| (drive(solid), !solid, solid)),
         ];
@@ -115,9 +132,7 @@ impl Computer {
         };
         let reasons = reasons.join(", ");
         match strength {
-            Strength::Weaker => {
-                format!("Slabší počítač: {reasons}; pomôže mu voľba „{LIGHTER}“.")
-            }
+            Strength::Weaker => format!("Slabší počítač: {reasons}."),
             Strength::Ordinary => format!("Bežný počítač: {reasons}."),
             Strength::Strong => format!("Výkonný počítač: {reasons}."),
         }
@@ -139,6 +154,10 @@ impl Computer {
             Battery::Present(None) => "s batériou".to_owned(),
             Battery::Present(Some(percent)) => format!("batéria na {percent} %"),
         });
+        let health = self
+            .battery_health
+            .map(|n| format!("ostalo {n} % kapacity"));
+        let days = self.uptime_days.map(|n| format!("beží {}", days(n)));
         let threads = self.threads.map(|n| format!("vlákna: {n}"));
         let disk = self.disk.map(|(size, _)| gb(size));
         let free = self.disk.map(|(_, free)| format!("voľné {}", gb(free)));
@@ -148,17 +167,17 @@ impl Computer {
                 "Výrobca a model",
                 joined([self.maker.clone(), self.model.clone()]),
             ),
-            ("Druh", joined([kind.map(ToOwned::to_owned), battery])),
+            (
+                "Druh",
+                joined([kind.map(ToOwned::to_owned), battery, health]),
+            ),
             (
                 "Procesor",
                 joined([self.processor.clone(), self.cores.map(cores), threads]),
             ),
             (
                 "Pamäť",
-                or_unknown(
-                    self.memory
-                        .map(|bytes| format!("{} GB", bytes.div_ceil(GB))),
-                ),
+                or_unknown(self.memory_gb().map(|n| format!("{n} GB"))),
             ),
             (
                 "Disk s Windows",
@@ -172,7 +191,11 @@ impl Computer {
                 "Zariadenia s chybou",
                 or_unknown(self.devices.as_deref().map(devices)),
             ),
-            ("Čaká na reštart", or_unknown(self.restart.map(yes_no))),
+            (
+                "Programy po štarte",
+                or_unknown(self.startup.as_ref().map(|all| all.len().to_string())),
+            ),
+            ("Čaká na reštart", joined([self.restart.map(yes_no), days])),
         ]
     }
 
@@ -231,6 +254,24 @@ pub fn count_records(mut bytes: &[u8]) -> Option<u32> {
     (count > 0).then_some(count)
 }
 
+/// Koľko percent pôvodnej kapacity batérii ostalo. `None`, keď výrobca údaje nevyplnil.
+pub fn battery_health(original: u32, today: u32) -> Option<u8> {
+    let known = |n| n > 0 && n < u32::MAX;
+    let percent = 100 * u64::from(today) / u64::from(original.max(1));
+    (known(original) && known(today)).then_some(percent.min(100) as u8)
+}
+
+/// Či sa program po prihlásení naozaj spustí. Windows si poznačí iba voľbu človeka a hovorí o nej
+/// najnižší bit: nastavený znamená vypnutý.
+pub fn starts(note: Option<&[u8]>) -> bool {
+    note.and_then(<[u8]>::first)
+        .is_none_or(|first| first & 1 == 0)
+}
+
+pub(crate) fn days(n: u32) -> String {
+    count(n as usize, ["deň", "dni", "dní"])
+}
+
 fn cores(n: u32) -> String {
     count(n as usize, ["jadro", "jadrá", "jadier"])
 }
@@ -243,6 +284,11 @@ fn devices(devices: &[Device]) -> String {
     if devices.is_empty() {
         return "žiadne".to_owned();
     }
+    format!("{} – {}", devices.len(), names(devices))
+}
+
+/// Zariadenia s tým, čo im je. Vymenuje iba prvé.
+pub(crate) fn names(devices: &[Device]) -> String {
     let text = |device: &Device| {
         let name = device.name.as_deref().unwrap_or("neznáme zariadenie");
         match device.problem {
@@ -251,11 +297,16 @@ fn devices(devices: &[Device]) -> String {
         }
     };
     let shown: Vec<String> = devices.iter().take(MAX_DEVICES).map(text).collect();
-    let more = match devices.len() - shown.len() {
+    listed(shown, devices.len())
+}
+
+/// Vymenované názvy a koľko ich je ešte.
+pub(crate) fn listed(shown: Vec<String>, all: usize) -> String {
+    let more = match all - shown.len() {
         0 => String::new(),
         more => format!(" a ďalšie: {more}"),
     };
-    format!("{} – {}{more}", devices.len(), shown.join(", "))
+    format!("{}{more}", shown.join(", "))
 }
 
 fn or_unknown(text: Option<String>) -> String {
@@ -272,7 +323,7 @@ fn joined<const N: usize>(parts: [Option<String>; N]) -> String {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
-    use crate::catalog::{Edition, embedded};
+    use crate::catalog::Edition;
 
     fn computer(gb: u64, cores: u32, solid: bool) -> Computer {
         Computer {
@@ -308,12 +359,7 @@ mod tests {
             assert_eq!((found, why.join(", ").as_str()), (strength, reasons));
         }
         let weaker = computer(4, 1, true).verdict();
-        assert_eq!(
-            weaker,
-            "Slabší počítač: 4 GB pamäte, 1 jadro; pomôže mu voľba „Bez priehľadnosti“."
-        );
-        let settings = embedded().unwrap().settings;
-        assert!(settings.iter().any(|setting| setting.name == LIGHTER));
+        assert_eq!(weaker, "Slabší počítač: 4 GB pamäte, 1 jadro.");
     }
 
     #[test]
@@ -344,12 +390,15 @@ mod tests {
             model: Some("Model 5".to_owned()),
             portable: Some(true),
             battery: Some(Battery::Present(Some(80))),
+            battery_health: Some(91),
             processor: Some("Procesor 3".to_owned()),
             threads: Some(8),
             disk: Some((476 * GB + GB / 2, 100 * GB)),
             modern_standby: Some(false),
             devices: Some(Vec::new()),
+            startup: Some(vec!["Vymyslený".to_owned()]),
             restart: Some(true),
+            uptime_days: Some(3),
             ..computer(16, 4, true)
         };
         let values = |computer: &Computer| computer.rows().into_iter().map(|row| row.1);
@@ -358,13 +407,14 @@ mod tests {
             [
                 "11 Pro 25H2, zostava 26200.1234",
                 "Výrobca, Model 5",
-                "notebook, batéria na 80 %",
+                "notebook, batéria na 80 %, ostalo 91 % kapacity",
                 "Procesor 3, 4 jadrá, vlákna: 8",
                 "16 GB",
                 "SSD, 476 GB, voľné 100 GB",
                 "nie",
                 "žiadne",
-                "áno",
+                "1",
+                "áno, beží 3 dni",
             ]
         );
         let device = |name: Option<&str>, problem| Device {

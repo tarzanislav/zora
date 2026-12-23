@@ -27,6 +27,8 @@ let asked = 0;
 let accountProblem;
 let busy = false;
 let problem = "";
+/** Čo sa práve stalo s výberom, kým ho človek nezmení ďalej. */
+let remark = "";
 /** Poradie zisťovania; staršia odpoveď neprepíše posudok novšieho textu. */
 let looks = 0;
 /** Koľko posudkov ešte neprišlo. */
@@ -63,6 +65,16 @@ const wrongNames = () => [...settings.values()].filter(isWrong).map(({ view }) =
 const canChoose = (setting) =>
   applies(setting) && (!hasFields(setting) || (isWritten(setting) && !isWrong(setting)));
 const isChosen = (setting) => setting.chosen && canChoose(setting);
+/** Pri celej skupine: voľba je zaškrtnutá, alebo je namiesto nej zaškrtnutá tá, ktorá ju vylučuje. */
+const isSettled = (setting) => isChosen(setting) || setting.rivals.some(isChosen);
+/** Zaškrtne alebo odškrtne voľbu. S tou, ktorá sa s ňou vylučuje, zaškrtnutá ostať nemôže. */
+function choose(setting, on) {
+  const dropped = on ? setting.rivals.filter(isChosen) : [];
+  setting.chosen = on;
+  if (on) for (const rival of setting.rivals) rival.chosen = false;
+  remark = dropped.map(({ view }) => `„${view.name}“ sa odškrtla, obe naraz neplatia.`).join(" ");
+}
+
 const choiceOf = ({ view, field }) => ({ id: view.id, text: field?.value || null });
 const chosen = () => [...settings.values()].filter(isChosen);
 
@@ -95,8 +107,8 @@ function addGroup({ name, settings: views }) {
   });
   whole.addEventListener("click", () => {
     const free = added.settings.filter(canChoose);
-    const choose = !free.every(isChosen);
-    for (const setting of free) setting.chosen = choose;
+    const on = !free.every(isSettled);
+    for (const setting of free) if (!on || !isSettled(setting)) choose(setting, on);
     refresh();
   });
   byId("groups").append(button);
@@ -121,7 +133,7 @@ function addSetting(view, group, place) {
   const part = element("i");
   for (const painted of [row, part]) paint(painted, groups.length, place);
   byId("parts").append(part);
-  const setting = { view, group, place, row, box, state, part, chosen: view.recommended };
+  const setting = { view, group, place, row, box, state, part, chosen: view.recommended, rivals: [] };
   if (view.field) addField(setting);
   if (view.drive) addDrive(setting);
 
@@ -134,7 +146,7 @@ function addSetting(view, group, place) {
   });
   box.addEventListener("change", () => {
     pick(setting);
-    setting.chosen = box.checked;
+    choose(setting, box.checked);
     refresh();
   });
   row.addEventListener("click", () => pick(setting));
@@ -303,7 +315,7 @@ function pick(setting) {
 // ---- popis ----
 
 function drawAbout() {
-  const { view, finding } = picked;
+  const { view, finding, rivals } = picked;
   const name = element("h2", "", view.name);
   name.id = "about-name";
   const section = (title, ...content) => element("div", "", element("h3", "", title), ...content);
@@ -347,6 +359,7 @@ function drawAbout() {
       "Na čo si dať pozor",
       element("p", "", view.side_effect),
       ...view.notes.map((note) => element("p", "note", note)),
+      ...rivals.map((rival) => element("p", "", `Platiť môže iba jedna: táto, alebo „${rival.view.name}“.`)),
     ),
     element("dl", "", ...facts),
     ...technical,
@@ -696,7 +709,7 @@ function refresh() {
       amount.replaceChildren(spoken, `${members.filter(isChosen).length} z ${members.length}`);
     }
     const free = members.filter(canChoose);
-    whole.textContent = free.every(isChosen) ? "Zrušiť celú skupinu" : "Označiť celú skupinu";
+    whole.textContent = free.every(isSettled) ? "Zrušiť celú skupinu" : "Označiť celú skupinu";
     whole.hidden = !free.length;
   }
 
@@ -732,7 +745,7 @@ function refresh() {
   const repair = wrong.length && !judging ? `Oprav alebo vymaž pole: ${wrong.join(", ")}.` : "";
   byId("note").textContent = busy
     ? "Zisťuje sa stav počítača…"
-    : problem || repair || known.join(", ");
+    : problem || repair || remark || known.join(", ");
   disable(byId("again"), busy);
   for (const id of ["show", "run"]) disable(byId(id), busy || wrong.length || !selected.length);
 }
@@ -874,20 +887,6 @@ byId("show-log").addEventListener("click", async () => {
   }
 });
 
-byId("computer").addEventListener("beforetoggle", async ({ newState }) => {
-  if (newState !== "open") return;
-  const [text, rows] = [byId("computer-text"), byId("computer-rows")];
-  text.textContent = "Zisťuje sa…";
-  try {
-    const about = await invoke("computer");
-    text.textContent = about.verdict;
-    const parts = about.rows.flatMap(([name, value]) => [element("dt", "", name), element("dd", "", value)]);
-    rows.replaceChildren(...parts);
-  } catch (error) {
-    text.textContent = `Prehľad sa nepodarilo zistiť. ${error}`;
-  }
-});
-
 function goBack() {
   if (mode === "choice" || busy) return;
   // Súhrn s ponukou reštartu sa nemá stratiť.
@@ -921,6 +920,10 @@ new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
     byId("warning").hidden = !warnings.length;
     accountProblem = overview.account_problem;
     overview.groups.forEach(addGroup);
+    for (const [one, other] of overview.rivals.map((pair) => pair.map((id) => settings.get(id)))) {
+      one.rivals.push(other);
+      other.rivals.push(one);
+    }
     pick(groups[0].settings[0]);
     setMode("choice");
     // Zora.json vedľa programu zmení predvolený výber ešte pred zistením stavu (profile.js).

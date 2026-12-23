@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::drive::SharePath;
+use crate::state::Place;
 
 use super::model::{
     CatalogFile, Hive, Operation, PowerOperation, RegistryData, RegistryOperation, Scope,
@@ -82,6 +83,7 @@ const ACCOUNT_POLICIES: &str = r"Software\Microsoft\Windows\CurrentVersion\Polic
 /// Overí prečítané súbory ako jeden celok a vráti všetky chyby naraz.
 pub fn validate(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
     let mut problems = check_groups(files);
+    problems.extend(check_conflicts(files));
     let mut seen: HashMap<&str, &str> = HashMap::new();
     for (file, catalog) in files {
         if catalog.settings.is_empty() {
@@ -145,6 +147,53 @@ fn check_groups(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
                 problems.push(problem(file, Some(setting), message));
             }
         }
+    }
+    problems
+}
+
+/// Dve voľby, ktoré menia to isté miesto na iný stav, sa musia vylučovať. Inak by sa dali vybrať obe
+/// a druhá by prvú potichu prepísala.
+fn check_conflicts(files: &[(&str, CatalogFile)]) -> Vec<Problem> {
+    let settings = files
+        .iter()
+        .flat_map(|(file, catalog)| catalog.settings.iter().map(move |setting| (file, setting)));
+    let mut problems = Vec::new();
+    let mut earlier: Vec<(&Setting, Vec<Option<Place>>)> = Vec::new();
+    for (file, setting) in settings {
+        let mut messages = Vec::new();
+        let places: Vec<_> = setting.operations.iter().map(Operation::place).collect();
+        for (other, taken) in &earlier {
+            let (id, conflict) = (&other.id, setting.conflicts_with(other));
+            let differs = |(place, operation): (&Option<Place>, &Operation)| {
+                let taken = taken.iter().zip(&other.operations);
+                let mut same = taken.filter(|(taken, _)| match (place, taken) {
+                    (Some(place), Some(taken)) => place.is_same(taken),
+                    _ => false,
+                });
+                same.any(|(_, other)| other != operation)
+            };
+            if conflict && setting.recommended && other.recommended {
+                messages.push(format!("vylučuje sa s „{id}“ a obe sú vopred zaškrtnuté"));
+            }
+            if !conflict && places.iter().zip(&setting.operations).any(differs) {
+                messages.push(format!(
+                    "mení to isté miesto ako „{id}“, preto ju má vylučovať"
+                ));
+            }
+        }
+        for id in &setting.excludes {
+            let mut all = files.iter().flat_map(|(_, catalog)| &catalog.settings);
+            if *id == setting.id || all.all(|other| other.id != *id) {
+                messages.push(format!("vylučuje voľbu „{id}“, ktorá v katalógu nie je"));
+            }
+        }
+        problems.extend(messages.into_iter().map(|message| Problem {
+            file: (*file).to_owned(),
+            setting: Some(setting.id.clone()),
+            line: None,
+            message,
+        }));
+        earlier.push((setting, places));
     }
     problems
 }
@@ -391,7 +440,7 @@ pub(crate) fn is_time_zone_id(id: &str) -> bool {
         })
 }
 
-fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<String>) {
+pub(crate) fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<String>) {
     if text.is_empty() || text.trim() != text {
         out.push(format!("{what} je prázdny alebo má na kraji medzeru"));
     }

@@ -43,37 +43,8 @@ function Zoznam([switch] $Naraz) {
     $najdene
 }
 
-# Vyberie vzhľad v prepínači a počká, kým ho prepínač ukazuje. Zatvorený prepínač svoje možnosti
-# čítačke neukáže, preto ho najprv otvorí. Kde to nejde, stlačí klávesy ako človek.
-Add-Type -AssemblyName System.Windows.Forms
 $vzhlady = 'Obzor', 'Svetlá v oknách', 'Dlaždice'
-function Vzhlad([string] $nazov) {
-    $prepinac = Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Vzhľad okna' }
-    Over ($null -ne $prepinac) 'chýba prepínač vzhľadu'
-    $vybrany = { $prepinac.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $nazov }
-    $sposoby = [ordered]@{
-        'z ponuky'  = {
-            $prepinac.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-            $moznost = Pockaj 'možnosť v ponuke' {
-                $uia::RootElement.FindAll($vsade, (Podmienka $uia::NameProperty $nazov)) | Where-Object { $_.Current.ControlType -eq $druhy::ListItem } | Select-Object -First 1
-            } 5
-            $moznost.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        }
-        'klávesmi' = {
-            $prepinac.SetFocus()
-            [Windows.Forms.SendKeys]::SendWait('{HOME}' + '{DOWN}' * $vzhlady.IndexOf($nazov) + '{ENTER}')
-        }
-    }
-    $preco = @()
-    foreach ($sposob in $sposoby.Keys) {
-        try {
-            & $sposoby[$sposob]
-            $null = Pockaj 'prepnutie' $vybrany 5
-            return $sposob
-        } catch { $preco += "${sposob}: $_" }
-    }
-    throw "vzhľad $nazov sa nedá vybrať – $($preco -join '; ')"
-}
+function Vzhlad([string] $nazov) { Vyber 'Vzhľad okna' $nazov $vzhlady.IndexOf($nazov) }
 
 $pred = StavPocitaca
 Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
@@ -132,17 +103,30 @@ try {
         foreach ($text in $pasmo.DisplayName, $nove.DisplayName) { Over ((Texty) -contains $text) "v popise pásma chýba $text" }
     }
 
-    # ---- prehľad počítača; údaje porovnáva s nezávislým zdrojom skúška v zora-win ----
-    $hodiny = [Diagnostics.Stopwatch]::StartNew()
-    $ponuka = (Tlacidlo '^O počítači$').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
-    $ponuka.Expand()
-    $zaver = Pockaj 'prehľad počítača' { MaText '^(Slabší|Bežný|Výkonný) počítač: ' } 10
-    $oPocitaci = $hodiny.ElapsedMilliseconds
+    # ---- návrh a prehľad počítača; údaje porovnáva s nezávislým zdrojom skúška v zora-win ----
+    $zaver, $navrh = OtvorNavrh
+    $sablony = (Get-Content "$koren/catalog/sablony.json" -Raw | ConvertFrom-Json).templates
+    VyberSablonu $sablony[1] 1 $zaver
+    foreach ($cast in 'Nenavrhujem', 'Použiť návrh') { Over ((Texty) -contains $cast) "v návrhu chýba $cast" }
+    $dovodov = @(Texty | Where-Object { $_ -match '^.{5,}, lebo .{10,}\.' }).Count
+    Over ($dovodov -ge 3) "návrh má iba $dovodov dôvodov"
+    # Vstavaný správca má práva stále, Nastavenia by dostali tie isté.
+    $odkaz = Prvky $druhy::Button | Where-Object { $_.Current.Name -match '^Otvoriť (voliteľné|úložisko|programy)' } | Select-Object -First 1
+    if ($odkaz) {
+        Stlac $odkaz
+        $otvorenie = Pockaj 'odmietnuté otvorenie Nastavení' { MaText '^Nastavenia sa neotvorili\. ZORA beží s právami správcu' } 10
+        Over (-not (Get-Process SystemSettings -ErrorAction SilentlyContinue)) 'Nastavenia sa otvorili s právami správcu'
+    } else { $otvorenie = 'odkaz do Nastavení tu nie je' }
+    foreach ($cast in @(Obsah | Where-Object Nazov -EQ 'O počítači')) {
+        $vzor = $null
+        if ($cast.Prvok.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref] $vzor)) { $vzor.Expand(); break }
+        if ($cast.Prvok.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref] $vzor)) { $vzor.Invoke(); break }
+    }
     $procesor = ((Get-CimInstance Win32_Processor | Select-Object -First 1).Name -replace '\s+', ' ').Trim()
     $null = Pockaj 'procesor v prehľade' { MaText "^$([regex]::Escape($procesor))" } 10
     $nezistene = @(Texty | Where-Object { $_ -eq 'nezistené' }).Count
-    $ponuka.Collapse()
-    $null = Pockaj 'zavretý prehľad' { -not (MaText '^(Slabší|Bežný|Výkonný) počítač: ') } 10
+    (Tlacidlo '^Návrh').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+    $null = Pockaj 'zavretý návrh' { -not (MaText '^(Slabší|Bežný|Výkonný) počítač: ') } 10
 
     # ---- výber a Iba ukáž ----
     if ($windows11) {
@@ -212,7 +196,7 @@ if ($po -ne $pred) {
     Write-Output "::error::okno zmenilo počítač: $($rozdiel -join '; ')"
     exit 1
 }
-Write-Output "::notice title=Okno::stav volieb vidno za $prvy ms, pri druhom spustení za $druhy_ ms; pamäť $spolu MB ($sama MB Zora.exe, zvyšok $($rodina.Count - 1) procesov WebView2); v pokoji $praca ms práce procesora za 10 s; prehľad počítača vidno za $oPocitaci ms ($zaver Nezistených údajov: $nezistene); počítač je bez zmeny"
+Write-Output "::notice title=Okno::stav volieb vidno za $prvy ms, pri druhom spustení za $druhy_ ms; pamäť $spolu MB ($sama MB Zora.exe, zvyšok $($rodina.Count - 1) procesov WebView2); v pokoji $praca ms práce procesora za 10 s; návrh pre tento počítač vidno za $navrh ms ($zaver Nezistených údajov: $nezistene, dôvodov: $dovodov; $otvorenie); počítač je bez zmeny"
 Write-Output "::notice title=Vzhľady::Svetlá v oknách, Dlaždice aj Obzor ukazujú tie isté voľby v rovnakom stave, naposledy prepnuté $ako"
 Write-Output "::notice title=Voľby v okne::$prehlad. $suhrn$(if ($upozornenie) { " Upozornenie: $upozornenie" })"
 exit 0

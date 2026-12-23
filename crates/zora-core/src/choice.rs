@@ -59,6 +59,11 @@ impl Setting {
         Ok(setting)
     }
 
+    /// Či obe voľby nemôžu platiť naraz.
+    pub fn conflicts_with(&self, other: &Self) -> bool {
+        self.excludes.contains(&other.id) || other.excludes.contains(&self.id)
+    }
+
     /// Výber, z ktorého voľba vznikla.
     pub fn choice(&self) -> Choice {
         Choice {
@@ -68,8 +73,22 @@ impl Setting {
     }
 }
 
+/// Prečo sa tieto voľby nedajú vybrať naraz, ak sa niektoré dve vylučujú.
+pub fn conflict<'a>(chosen: impl IntoIterator<Item = &'a Setting>) -> Option<String> {
+    let mut seen: Vec<&Setting> = Vec::new();
+    chosen.into_iter().find_map(|setting| {
+        let rival = seen.iter().find(|other| other.conflicts_with(setting));
+        let problem = rival.map(|rival| {
+            let (first, second) = (&rival.name, &setting.name);
+            format!("„{first}“ a „{second}“ sa navzájom vylučujú, vyber iba jednu z nich.")
+        });
+        seen.push(setting);
+        problem
+    })
+}
+
 /// Nájde vybrané voľby a vyplní ich. Stačí jedna chyba a nevráti sa žiadna: neznáma alebo
-/// opakovaná voľba, zlý text, skupina s názvom počítača.
+/// opakovaná voľba, dve protichodné, zlý text, skupina s názvom počítača.
 pub fn choose(
     system: &dyn System,
     catalog: &[Setting],
@@ -89,6 +108,9 @@ pub fn choose(
         if let Some(problem) = clash(system, setting, &chosen) {
             return Err(format!("{}: {problem}", setting.name));
         }
+    }
+    if let Some(problem) = conflict(&chosen) {
+        return Err(problem);
     }
     Ok(chosen)
 }

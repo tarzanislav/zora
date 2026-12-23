@@ -299,8 +299,9 @@ function IbaSystemove([string] $subor) {
     Over ($script:nacitala.Count -gt 5 -and -not $cudzie) "na konci práce má načítané: $($cudzie -join ', ')"
 }
 
-# Sieťový disk potrebuje server a heslo, má vlastnú skúšku app/tests/disk.ps1.
-$katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings } | Where-Object id -NE 'konto.sietovy-disk'
+# Sieťový disk potrebuje server a heslo, má vlastnú skúšku app/tests/disk.ps1. Voľba, ktorá sa s inou
+# vylučuje, sa s ňou naraz nastaviť nedá.
+$katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings } | Where-Object { $_.id -ne 'konto.sietovy-disk' -and -not $_.excludes }
 $texty = @{ 'pocitac.skupina' = 'SKUPINA'; 'pocitac.nazov' = 'PC-01'; 'pocitac.nazov-disku' = 'WIN11' }
 $vsetky = @{ set = @($katalog | Where-Object scope -EQ 'computer' | ForEach-Object { [ordered]@{ id = $_.id; text = $texty[$_.id] } }) } | ConvertTo-Json -Depth 4 -Compress
 
@@ -639,6 +640,24 @@ if ($Cli) {
         }
         Over ((Nazvy) -eq $povodneNazvy -and (Stav) -eq $povodne -and -not (Zaznamy)) "stav je $(Nazvy)"
         "$($zle.Count) žiadostí"
+    }
+
+    Skuska 'dve voľby, ktoré sa vylučujú, skrytá časť odmietne a nezmení nič' {
+        $pred = @(& pwsh -NoProfile -File $stav)
+        $dvojica = 'pocitac.obrazovka-spanok', 'pocitac.spanok-v-sieti'
+        foreach ($poradie in $dvojica, $dvojica[1, 0]) {
+            $ziadost = '{"set":[' + (($poradie | ForEach-Object { "{`"id`":`"$_`",`"text`":null}" }) -join ',') + ']}'
+            $odpoved = try { Rozhovor "$program\zora-cli.exe" $ziadost | Out-String } catch { "$_" }
+            Over ($odpoved -match 'skončila predčasne') "prešlo $($poradie -join ' a '): $odpoved"
+        }
+        Obsahuje (AkoSpravca (@('nastav') + $dvojica + '--naozaj')) 'vylučujú'
+        Over (-not (Compare-Object $pred @(& pwsh -NoProfile -File $stav)) -and -not (Zaznamy)) 'niečo sa zmenilo'
+        $text = AkoSpravca 'nastav', 'pocitac.spanok-v-sieti', '--naozaj'
+        $spanok = @(& pwsh -NoProfile -File $stav) -match '^siet 29f6c1db '
+        Over ($spanok -and -not ($spanok -notmatch '= 3600$')) "spánok v sieti: $($spanok -join '; '): $text"
+        $text = AkoSpravca 'vrat', '--naozaj'
+        Over (-not (Compare-Object $pred @(& pwsh -NoProfile -File $stav))) "po vrátení: $text"
+        "samotný spánok v sieti nastavený na $($spanok.Count) plánoch a vrátený"
     }
 
     ZostavNastrahu

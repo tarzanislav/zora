@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use serde::Serialize;
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::Choice;
-use zora_core::computer::Computer;
 use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
 use zora_core::drive::{Field, Form, Letter, free_letters};
 use zora_core::names::{Named, before_restart, clash};
@@ -26,6 +25,8 @@ pub struct Overview {
     /// Prečo ZORA voľby konta nezmení.
     account_problem: Option<&'static str>,
     groups: Vec<GroupView>,
+    /// Dvojice volieb, ktoré sa navzájom vylučujú.
+    rivals: Vec<[String; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,22 +66,6 @@ struct FieldView {
     example: String,
     /// Či text patrí iba jednému počítaču, takže do spoločného profilu nepatrí.
     unique: bool,
-}
-
-/// Prehľad počítača: záver jednou vetou a riadky s názvom a hodnotou.
-#[derive(Debug, Clone, Serialize)]
-pub struct About {
-    verdict: String,
-    rows: Vec<(&'static str, String)>,
-}
-
-impl From<&Computer> for About {
-    fn from(computer: &Computer) -> Self {
-        Self {
-            verdict: computer.verdict(),
-            rows: computer.rows(),
-        }
-    }
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -174,7 +159,16 @@ pub fn overview(
             .collect(),
         account_problem,
         groups: groups.collect(),
+        rivals: rivals(&catalog.settings),
     }
+}
+
+fn rivals(settings: &[Setting]) -> Vec<[String; 2]> {
+    let pairs = settings.iter().flat_map(|setting| {
+        let own = move |id: &String| [setting.id.clone(), id.clone()];
+        setting.excludes.iter().map(own)
+    });
+    pairs.collect()
 }
 
 fn setting_view(setting: &Setting) -> SettingView {
@@ -626,6 +620,7 @@ mod tests {
         assert_eq!(view.groups[0].name, "Počítač");
         assert_eq!(view.groups[0].settings[0].id, ZONE);
         assert_eq!(view.version, env!("CARGO_PKG_VERSION"));
+        assert_eq!(view.rivals, [["pocitac.spanok-v-sieti", POWER]]);
     }
 
     #[test]

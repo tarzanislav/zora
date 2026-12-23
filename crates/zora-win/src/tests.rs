@@ -708,8 +708,8 @@ fn windows_refuses_a_bad_name_without_a_change() {
 fn whole_catalog_is_set_and_reverted_exactly() {
     let _one = permitted();
     let mut catalog = embedded().unwrap().settings;
-    // Sieťový disk potrebuje server, má vlastnú skúšku.
-    catalog.retain(|setting| setting.drive_example().is_none());
+    // Sieťový disk potrebuje server, má vlastnú skúšku. Vlastnú má aj voľba, ktorá sa s inou vylučuje.
+    catalog.retain(|setting| setting.drive_example().is_none() && setting.excludes.is_empty());
     for setting in &mut catalog {
         let example = setting.field().map(|field| field.example.clone());
         *setting = setting.filled(example.as_deref()).unwrap();
@@ -885,6 +885,50 @@ fn whole_catalog_is_set_and_reverted_exactly() {
         before.len()
     );
     message("notice", "Stav po vrátení je presne pôvodný", &[summary]);
+}
+
+/// Spánok v sieti prepíše aj to, čo predtým nastavila voľba, s ktorou sa vylučuje. Oba behy sa potom
+/// vrátia presne, od posledného.
+#[test]
+#[ignore = "mení napájanie"]
+fn sleep_replaces_its_rival_and_both_are_reverted() {
+    let _one = permitted();
+    let mut catalog = embedded().unwrap().settings;
+    catalog.retain(|setting| setting.group == "napajanie");
+    let edition = ThisComputer.windows().unwrap().edition;
+    let mut system = WithEdition(edition.or(Some(Edition::Enterprise)));
+    let before = independent_state();
+    let mut records = Vec::new();
+    for id in ["pocitac.obrazovka-spanok", "pocitac.spanok-v-sieti"] {
+        let setting = catalog.iter().find(|setting| setting.id == id).unwrap();
+        let mut record = Record::default();
+        let results = apply(
+            &mut system,
+            Scope::Computer,
+            &[setting],
+            &mut record,
+            &mut |_| Ok(()),
+            &mut |_| {},
+        );
+        assert!(
+            results.iter().all(|r| r.outcome == Outcome::Changed),
+            "{id}"
+        );
+        records.push(record);
+    }
+    let set = independent_state();
+    for (name, wanted) in [("3c0bc021", 900), ("29f6c1db", 3600), ("7bc4a2f9", 120)] {
+        let name = format!("siet {name}");
+        let values: Vec<_> = set.iter().filter(|line| line.starts_with(&name)).collect();
+        let wanted = format!("= {wanted}");
+        assert!(!values.is_empty(), "{name}");
+        assert!(values.iter().all(|v| v.ends_with(&wanted)), "{values:?}");
+    }
+    for record in records.iter().rev() {
+        let results = revert(&mut system, Scope::Computer, &catalog, record, &mut |_| {});
+        assert!(results.iter().all(|r| r.outcome == RevertOutcome::Restored));
+    }
+    assert_eq!(independent_state(), before);
 }
 
 /// Zvuk sa zapíše iba do kľúča, ktorý už existuje, a s pôvodným typom.

@@ -1,4 +1,4 @@
-/* Ponuka Profil a prehľad O počítači. Farby majú od vzhľadu; kde Windows pozná kotvenie, Profil sa otvorí pod svojím tlačidlom, prehľad je vždy v strede. */
+/* Ponuka Profil. Farby má od vzhľadu; kde Windows pozná kotvenie, otvorí sa pod svojím tlačidlom. */
 #profile {
   max-width: 220px;
   overflow: hidden;
@@ -17,9 +17,6 @@ body:not([data-mode="choice"]) #profile {
   position-area: bottom span-left;
   position-try-fallbacks: flip-inline;
   margin-block: 8px;
-}
-
-:is(#profiles, #computer) {
   width: min(440px, 100vw - 24px);
   max-height: calc(100vh - 100px);
   padding: 18px 20px;
@@ -31,35 +28,21 @@ body:not([data-mode="choice"]) #profile {
   font-size: 15px;
 }
 
-:is(#profiles, #profile-ask, #computer) > * + * {
+:is(#profiles, #profile-ask) > * + * {
   margin-top: 10px;
 }
 
-#computer {
-  width: min(560px, 100vw - 24px);
-
-  dl {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 6px 16px;
-  }
-
-  dd {
-    text-align: left;
-  }
-}
-
-#profiles .line {
+:is(#profiles, #audit) .line {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-#profiles .button {
+:is(#profiles, #audit) .button {
   height: 40px;
 }
 
-#profiles :is(select, [type="text"]) {
+:is(#profiles, #audit) :is(select, [type="text"]) {
   height: 40px;
   padding: 0 10px;
   border: 1.5px solid var(--muted);
@@ -67,7 +50,7 @@ body:not([data-mode="choice"]) #profile {
   background: var(--card);
 }
 
-#profiles select {
+:is(#profiles, #audit) select {
   flex: 1;
   min-width: 0;
 }

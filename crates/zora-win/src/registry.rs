@@ -9,8 +9,8 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_QUERY_VALUE, KEY_SET_VALUE, KEY_WOW64_64KEY,
     REG_CREATED_NEW_KEY, REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_QWORD,
     REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW,
-    RegDeleteValueW, RegEnumKeyExW, RegFlushKey, RegOpenKeyExW, RegQueryInfoKeyW, RegQueryValueExW,
-    RegSetValueExW,
+    RegDeleteValueW, RegEnumKeyExW, RegEnumValueW, RegFlushKey, RegOpenKeyExW, RegQueryInfoKeyW,
+    RegQueryValueExW, RegSetValueExW,
 };
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::system::SystemError;
@@ -177,6 +177,37 @@ impl Key {
             // druh kľúča ani čas zmeny netreba, tie ukazovatele smú byť nulové.
             let code = unsafe {
                 RegEnumKeyExW(
+                    self.0,
+                    index,
+                    name.as_mut_ptr(),
+                    &mut size,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )
+            };
+            match code {
+                ERROR_NO_MORE_ITEMS => break,
+                code => check(code)?,
+            }
+            let name = name.get(..size as usize).unwrap_or_default();
+            names.push(String::from_utf16_lossy(name));
+        }
+        Ok(names)
+    }
+
+    /// Názvy hodnôt.
+    pub(crate) fn value_names(&self) -> Result<Vec<String>, SystemError> {
+        let mut names = Vec::new();
+        // Názov hodnoty má najviac 16 383 znakov.
+        let mut name = vec![0; 16 * 1024];
+        for index in 0.. {
+            let mut size = name.len() as u32;
+            // SAFETY: kľúč je otvorený, `name` je miesto na výsledok a `size` jeho skutočná dĺžka;
+            // druh ani samotný údaj netreba, tie ukazovatele smú byť nulové.
+            let code = unsafe {
+                RegEnumValueW(
                     self.0,
                     index,
                     name.as_mut_ptr(),

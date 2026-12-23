@@ -151,6 +151,21 @@ fn empty_field_changes_nothing() {
 }
 
 #[test]
+fn settings_that_exclude_each_other_are_never_chosen_together() {
+    let system = Memory::new(Vec::new());
+    let catalog = embedded().unwrap().settings;
+    let [screen, sleep] = ["pocitac.obrazovka-spanok", "pocitac.spanok-v-sieti"];
+    let choose = |ids: &[&str]| {
+        let choices = ids.iter().map(|id| find(&catalog, id).choice());
+        choose(&system, &catalog, &choices.collect::<Vec<_>>())
+    };
+    assert!(choose(&[screen]).is_ok() && choose(&[sleep]).is_ok());
+    for both in [[screen, sleep], [sleep, screen]] {
+        assert!(choose(&both).unwrap_err().contains("vyber iba jednu"));
+    }
+}
+
+#[test]
 fn letter_case_is_not_a_change() {
     let mut system = computer("Pc-01", "Skupina");
     let chosen = pick(&system, &[(GROUP, "SKUPINA"), (NAME, "PC-01")]).unwrap();

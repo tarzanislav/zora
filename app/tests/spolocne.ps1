@@ -44,6 +44,55 @@ function Napis([string] $pole, [string] $text) {
 
 function Stlac($tlacidlo) { $tlacidlo.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
 
+# Vyberie možnosť v prepínači a počká, kým ju prepínač ukazuje. Zatvorený prepínač svoje možnosti
+# čítačke neukáže, preto ho najprv otvorí. Kde to nejde, stlačí klávesy ako človek. Vráti, ako to šlo.
+Add-Type -AssemblyName System.Windows.Forms
+function Vyber([string] $prepinac, [string] $nazov, [int] $poradie) {
+    $prvok = Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq $prepinac }
+    Over ($null -ne $prvok) "chýba prepínač $prepinac"
+    $vybrany = { $prvok.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq $nazov }
+    $sposoby = [ordered]@{
+        'z ponuky'  = {
+            $prvok.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+            $moznost = Pockaj 'možnosť v ponuke' {
+                $uia::RootElement.FindAll($vsade, (Podmienka $uia::NameProperty $nazov)) | Where-Object { $_.Current.ControlType -eq $druhy::ListItem } | Select-Object -First 1
+            } 5
+            $moznost.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        }
+        'klávesmi' = {
+            $prvok.SetFocus()
+            [Windows.Forms.SendKeys]::SendWait('{HOME}' + '{DOWN}' * $poradie + '{ENTER}')
+        }
+    }
+    $preco = @()
+    foreach ($sposob in $sposoby.Keys) {
+        try {
+            & $sposoby[$sposob]
+            $null = Pockaj 'prepnutie' $vybrany 5
+            return $sposob
+        } catch { $preco += "${sposob}: $_" }
+    }
+    throw "$nazov sa v prepínači $prepinac nedá vybrať – $($preco -join '; ')"
+}
+
+# Otvorí návrh pre tento počítač a počká naň. Vráti záver a po koľkých milisekundách ho vidno.
+function OtvorNavrh {
+    $hodiny = [Diagnostics.Stopwatch]::StartNew()
+    (Tlacidlo '^Návrh').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $zaver = Pockaj 'návrh pre tento počítač' { MaText '^(Slabší|Bežný|Výkonný) počítač: .+ (Hodí sa naň šablóna „|.*šablónu si preto vyber sám)' } 15
+    $null = Pockaj 'výber šablóny' { Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Šablóna' } } 5
+    $zaver, $hodiny.ElapsedMilliseconds
+}
+
+# Vyberie v otvorenom návrhu šablónu; $poradie je od nuly. Odporúčaná má pri názve poznámku, bez
+# odporúčania je na začiatku ponuky ešte výzva.
+function VyberSablonu($sablona, [int] $poradie, [string] $zaver) {
+    # Slovenské úvodzovky by reťazec v dvojitých ukončili.
+    if ($zaver.Contains('„' + $sablona.name + '“')) { $null = Vyber 'Šablóna' "$($sablona.name) – odporúčaná" $poradie }
+    else { $null = Vyber 'Šablóna' $sablona.name ($poradie + $zaver.EndsWith('vyber sám.')) }
+    $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
+}
+
 # Okno sa počas čítania prekresľuje, zmiznutý prvok preto nie je chyba.
 function Pockaj([string] $naco, [scriptblock] $kym, [int] $sekund = 60) {
     $dokedy = [DateTime]::UtcNow.AddSeconds($sekund)

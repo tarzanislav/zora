@@ -13,7 +13,8 @@
     "allow-profiles",
     "allow-load-profile",
     "allow-save-profile",
-    "allow-computer",
+    "allow-audit",
+    "allow-open-settings",
     "allow-restart"
   ]
 }
