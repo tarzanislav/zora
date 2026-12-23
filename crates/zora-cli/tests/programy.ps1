@@ -242,7 +242,7 @@ Pokus 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
     "$(($klik.Trim() -split '\r?\n') -join ', '); knižníc $($kniznice.Count), z WinSxS: $(($kniznice -like '*\WinSxS\*' | Split-Path -Leaf) -join ', ')"
 }
 
-Pokus 'skrytá časť zahodí premenné konta aj s podvrhnutým SystemRoot, okienko načíta iba systémové knižnice' {
+Pokus 'skrytá časť zahodí všetky premenné konta, okienko načíta iba systémové knižnice' {
     Prichystaj dlhy
     $podvrh = "$praca\podvrh"
     $docasne = 'HKCU:\Volatile Environment'
@@ -265,7 +265,7 @@ Pokus 'skrytá časť zahodí premenné konta aj s podvrhnutým SystemRoot, okie
     Over ($premenne.Count -eq 23 -and $premenne -contains "SystemRoot=$env:SystemRoot" -and $premenne -contains "TEMP=$env:SystemRoot\System32") "premenné skrytej časti: $($premenne -join '; ')"
     Over (-not ($premenne -match 'podvrh|ZORA_|USERNAME')) "do skrytej časti sa dostalo konto: $($premenne -join '; ')"
     Cisto
-    "iný program dostal $(($iny -match '^(SystemRoot|windir)=') -join ', '); knižnice skrytej časti: $(($kniznice | Split-Path -Leaf | Sort-Object) -join ' ')"
+    "iný program správcu z podvrhnutých dostal: $((($iny -match 'podvrh$') -replace '=.*') -join ', '); knižnice skrytej časti: $(($kniznice | Split-Path -Leaf | Sort-Object) -join ' ')"
 }
 
 # ---- útoky cez kanál ----
@@ -401,8 +401,15 @@ Pokus 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalš�
     Over ((Chranene).Count -eq 1 -and [bool] (Procesy "$pf\Zora-*\zaseknuty-1.0.exe")) 'priečinok bežiaceho inštalátora zmizol alebo už nebežal'
     Over (-not (JeV 'Skuska dobra')) 'popri bežiacom inštalátore sa začal ďalší'
     Vyprsi 'inštalátor skončí' 90 { -not (Procesy "$pf\Zora-*") }
-    $null = Beh 'odinstaluj'
+    $vystup = Beh 'odinstaluj'
     Over (-not (Test-Path "$pf\Skuska zaseknuta")) 'ostal program'
+    # Po chybnom inštalátore ostali súbory bez programu v zozname. ZORA to povie a záznam nezahodí, kým
+    # tam sú.
+    Obsahuje $vystup 'ZORA program nenašla'
+    Over ([bool] (Zaznam chybny)) 'záznam o zvyšných súboroch zmizol'
+    Remove-Item "$pf\Skuska chybna" -Recurse
+    Obsahuje (Beh 'odinstaluj') 'už nebol'
+    Over (-not (Test-Path $zaznamy)) 'záznam ostal'
 }
 
 Pokus 'balík MSI: nainštaluje ho Windows Installer do určeného priečinka a odinštaluje podľa kódu' {

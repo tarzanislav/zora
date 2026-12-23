@@ -199,10 +199,26 @@ pub fn run(
 /// začiatku: Windows jej dá premenné konta, a z tých by si knižnice Windows mohli zložiť cestu, ktorú
 /// určil niekto iný. Dočasné súbory nepoužíva; keby predsa, smerujú tam, kam bežné konto nezapíše.
 pub fn replace_environment() -> Result<(), SystemError> {
-    let environment = environment(&system_folder()?)?;
-    // SAFETY: blok sa končí dvoma nulami a volanie prežije. Volá sa na začiatku programu, kým iné
-    // vlákno premenné nečíta.
-    check_bool(unsafe { SetEnvironmentStringsW(environment.as_ptr()) })
+    let set = |block: &[u16]| {
+        // SAFETY: blok sa končí dvoma nulami a volanie prežije. Volá sa na začiatku programu, kým iné
+        // vlákno premenné nečíta.
+        check_bool(unsafe { SetEnvironmentStringsW(block.as_ptr()) })
+    };
+    let system = system_folder()?;
+    // Niektoré priečinky Windows skladá z premenných, preto najprv iba tie, ktoré od nich nezávisia.
+    set(&block(&system_variables(&system))?)?;
+    set(&environment(&system)?)
+}
+
+/// Kde je Windows, podľa jeho systémového priečinka.
+fn system_variables(system: &Path) -> [(&'static str, OsString); 3] {
+    let windows = system.parent().unwrap_or(system);
+    let drive: String = windows.to_string_lossy().chars().take(2).collect();
+    [
+        ("SystemDrive", drive.into()),
+        ("SystemRoot", windows.into()),
+        ("windir", windows.into()),
+    ]
 }
 
 /// Celé prostredie skrytej časti a inštalátora. Zo súčasného neberie nič: to mohlo určiť konto.
@@ -210,18 +226,12 @@ pub fn replace_environment() -> Result<(), SystemError> {
 /// nepracuje so súbormi, ktoré by mu niekto nastražil.
 fn environment(folder: &Path) -> Result<Vec<u16>, SystemError> {
     let system = system_folder()?;
-    let windows = system.parent().unwrap_or(&system).to_owned();
-    let drive: OsString = windows
-        .to_string_lossy()
-        .chars()
-        .take(2)
-        .collect::<String>()
-        .into();
+    let [drive, windows, windir] = system_variables(&system);
     let programs = program_files()?;
     let common = known_folder(&FOLDERID_ProgramFilesCommon)?;
     let shared = known_folder(&FOLDERID_ProgramData)?;
     let mut path = system.clone().into_os_string();
-    for more in [windows.clone(), system.join("Wbem")] {
+    for more in [&windows.1, system.join("Wbem").as_os_str()] {
         path.push(";");
         path.push(more);
     }
@@ -256,13 +266,18 @@ fn environment(folder: &Path) -> Result<Vec<u16>, SystemError> {
             system.join(r"WindowsPowerShell\v1.0\Modules").into(),
         ),
         ("PUBLIC", known_folder(&FOLDERID_Public)?.into()),
-        ("SystemDrive", drive),
-        ("SystemRoot", windows.clone().into()),
+        drive,
+        windows,
         ("TEMP", vault()),
         ("TMP", vault()),
         ("USERPROFILE", vault()),
-        ("windir", windows.into()),
+        windir,
     ];
+    block(&variables)
+}
+
+/// Premenné tak, ako ich chce Windows: každá sa končí nulou a za poslednou je ešte jedna.
+fn block(variables: &[(&str, OsString)]) -> Result<Vec<u16>, SystemError> {
     let mut block = Vec::new();
     for (name, value) in variables {
         let mut variable = OsString::from(name);

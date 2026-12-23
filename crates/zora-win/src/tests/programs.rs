@@ -52,25 +52,30 @@ const FOOLED: &str = "ZORA_PODVRHNUTE_PREMENNE";
 
 #[test]
 fn program_folders_do_not_come_from_the_environment() {
-    let right = [
-        program_files().unwrap(),
-        program_files_32().unwrap(),
-        known_folder(&FOLDERID_ProgramFilesCommon).unwrap(),
-        known_folder(&FOLDERID_ProgramFilesCommonX86).unwrap(),
-        known_folder(&FOLDERID_ProgramData).unwrap(),
-        known_folder(&FOLDERID_Public).unwrap(),
-    ];
+    let targets = || [program_files().unwrap(), program_files_32().unwrap()];
+    // Tieto Windows skladá aj z premenných, platia až po ich výmene.
+    let others = || {
+        [
+            &FOLDERID_ProgramFilesCommon,
+            &FOLDERID_ProgramFilesCommonX86,
+            &FOLDERID_ProgramData,
+            &FOLDERID_Public,
+        ]
+        .map(|id| known_folder(id).unwrap())
+    };
     if std::env::var_os(FOOLED).is_some() {
-        for folder in right {
-            println!("PRIECINOK {}", folder.display());
-        }
+        let before = targets();
         // Takto si skrytá časť premenné konta vymení za vlastné.
         replace_environment().unwrap();
+        for folder in before.into_iter().chain(others()) {
+            println!("PRIECINOK {}", folder.display());
+        }
         for (name, value) in std::env::vars() {
             println!("PREMENNA {name}={value}");
         }
         return;
     }
+    let right: Vec<PathBuf> = targets().into_iter().chain(others()).collect();
     assert!(right.iter().all(|folder| folder.is_dir()) && right[0] != right[1]);
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
