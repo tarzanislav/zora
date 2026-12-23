@@ -29,3 +29,7 @@ Raz za rok podpíš vydanie aj záložným kľúčom (krok 2 s `-Ktory zalozny`)
 - **Jeden kľúč sa stratil alebo pokazil:** ďalšie vydanie podpíš druhým. Vytvor nový a v `verejne-kluce.txt` nahraď iba ten stratený. Kľúč, ktorým podpisuješ, tam musí ostať.
 - **Kľúč má niekto cudzí:** hneď vydaj verziu, v ktorej je nahradený, a podpíš ju druhým. Zmeň aj heslo ku GitHubu. Kto novú verziu nemá, jeho ZORA uniknutému kľúču ešte verí, preto o tom napíš aj na stránku projektu.
 - **Prišiel si o oba:** ZORA u ľudí už nič neprijme a novú verziu si musia stiahnuť ručne.
+
+## Dá rovnaký commit rovnaký súbor?
+
+Na rovnakom stroji GitHubu áno, aj v inom priečinku; dá sa to zopakovať úlohou „Dve zostavy“. Bez voľby `/Brepro` by bol v programe čas zostavenia. Rozdiel urobí aj iné miesto knižníc na disku, lebo ich cesty ostávajú v programe. Iný súbor treba čakať aj po zmene prekladača alebo nástrojov Microsoftu, takže staršie vydanie sa neskôr nemusí dať zostaviť na bajt rovnako.

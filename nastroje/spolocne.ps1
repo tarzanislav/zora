@@ -58,7 +58,7 @@ function CitajProgram([string] $Priecinok, $Verejne) {
     $peciatka = [Text.Encoding]::UTF8.GetString($bajty, $od, $do - $od)
     if (-not ($peciatka -cmatch '(?s)^verzia: (\d+\.\d+\.\d+)\ncommit: ([0-9a-f]*)\n(.*)$')) { throw 'Pečiatka v Zora.exe má iný tvar.' }
     $verzia, $commit, $kluce = $Matches[1..3]
-    if ($commit.Length -ne 40) { throw 'Zora.exe nevznikol na GitHube zo značky. Nepodpisuj ho.' }
+    if ($commit.Length -ne 40) { throw 'V Zora.exe chýba commit, takže nevznikol na GitHube. Nepodpisuj ho.' }
     $zabudovane = CitajKluce $kluce
     foreach ($meno in $Verejne.Keys) {
         if ($zabudovane[$meno] -cne $Verejne[$meno]) { throw "Zora.exe verí inému kľúču ($meno), než je v súbore s verejnými kľúčmi. Nepodpisuj ho." }

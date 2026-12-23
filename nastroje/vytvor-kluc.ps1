@@ -57,7 +57,12 @@ if ([Security.Cryptography.CngKey]::Exists("ZORA-$Ktory", $poskytovatel)) {
         $parametre.UIPolicy = [Security.Cryptography.CngUIPolicy]::new('ForceHighProtection', 'ZORA', 'Podpis vydania ZORY')
     }
     $null = Read-Host "Vytvorím kľúč $Ktory. Pokračuj klávesom Enter, zrušíš to cez Ctrl+C"
-    $kluc = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, "ZORA-$Ktory", $parametre)
+    try {
+        $kluc = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, "ZORA-$Ktory", $parametre)
+    } catch {
+        if ($Kde -eq 'kluc') { Write-Warning 'Windows v tomto zariadení kľúč nevytvoril. Vytvor ho programom od výrobcu, aj s certifikátom, a pridaj -Kde certifikat.' }
+        throw
+    }
 }
 # Z hardvérového kľúča sa kopírovať nedá nikdy, pri ostatných to treba overiť.
 if ($Kde -ne 'kluc' -and $kluc.ExportPolicy -ne 'None') { throw 'Kľúč by sa dal skopírovať, nepoužívaj ho.' }
