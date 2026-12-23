@@ -37,6 +37,9 @@ const PEOPLE: [&str; 2] = ["S-1-5-21-", "S-1-12-1-"];
 const LIMIT: Duration = Duration::from_secs(5 * 60);
 const STEP: Duration = Duration::from_millis(100);
 
+/// Pomocné procesy Windows s balíkom aplikácie. Nemajú okno a bežia ešte chvíľu po jej zatvorení.
+const HELPERS: [&str; 2] = ["RuntimeBroker.exe", "backgroundTaskHost.exe"];
+
 /// Najdlhšie rodinné meno aj s ukončovacou nulou.
 const MAX_FAMILY: usize = 65;
 
@@ -150,7 +153,13 @@ fn subkeys(key: &str) -> Result<Vec<String>, SystemError> {
 /// Či beží niektorý proces aplikácie. Procesy iných kont sa otvoriť nedajú a nezáleží na nich.
 fn is_running(family: &str) -> Result<bool, SystemError> {
     let own = |id| family_of(id).is_some_and(|other| other.eq_ignore_ascii_case(family));
-    Ok(processes()?.into_iter().any(|(id, _)| own(id)))
+    let running = processes()?.into_iter().any(|entry| {
+        let name = entry.szExeFile.split(|unit| *unit == 0).next();
+        let name = String::from_utf16_lossy(name.unwrap_or_default());
+        let helper = HELPERS.iter().any(|own| own.eq_ignore_ascii_case(&name));
+        !helper && own(entry.th32ProcessID)
+    });
+    Ok(running)
 }
 
 fn family_of(process: u32) -> Option<String> {

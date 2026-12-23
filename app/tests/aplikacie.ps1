@@ -91,6 +91,12 @@ function Siet([bool] $ano) {
 }
 function MaSiet { try { $null = Invoke-WebRequest 'http://www.msftconnecttest.com/connecttest.txt' -TimeoutSec 8 -NoProxy; $true } catch { $false } }
 
+# Kde všade o hre hovorí register Windows a či je jej balík v počítači, očami obyčajného konta.
+function Stopy([string] $kedy) {
+    $kde = AkoIny $moje "Get-ChildItem HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore -Recurse | Where-Object Name -Match 'SolitaireCollection' | ForEach-Object { `$_.Name -replace '.*AppxAllUserStore\\' }; Add-Type -Namespace Z -Name P -MemberDefinition '[DllImport(`"kernel32.dll`", CharSet = CharSet.Unicode)] public static extern int GetStagedPackagePathByFullName(string meno, ref int dlzka, System.Text.StringBuilder cesta);'; `$d = 400; `$c = New-Object Text.StringBuilder 400; 'cesta: ' + [Z.P]::GetStagedPackagePathByFullName('$((Jedna $pred $hra).konto)', [ref] `$d, `$c) + ' ' + `$c"
+    $dobre.Add("stopy ${kedy}: $kde")
+}
+
 try {
     if (Test-Path $profil) { Remove-Item $profil -Recurse -Force }
     New-Item -ItemType Directory $vedla | Out-Null
@@ -116,6 +122,7 @@ try {
     New-Item -ItemType Directory $udaje -Force | Out-Null
     Set-Content "$udaje\zora-skuska.txt" 'rozohraná hra'
 
+    Stopy 'na začiatku'
     # Čo z toho vidí obyčajné konto; podľa toho ZORA vopred hovorí, či sa aplikácia bude dať vrátiť.
     $vidi = AkoIny $moje "`$k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore'; (Get-ChildItem `$k).PSChildName -join ', '; 'pripravenych ' + @(Get-ChildItem `$k\Applications).Count; try { `$null = [Windows.Management.Deployment.PackageManager, Windows.Management.Deployment, ContentType = WindowsRuntime]; 'FindProvisionedPackages ' + @([Windows.Management.Deployment.PackageManager]::new().FindProvisionedPackages()).Count } catch { 'FindProvisionedPackages: ' + `$_.Exception.Message }"
     $dobre.Add("obyčajné konto vidí: $vidi")
@@ -159,6 +166,8 @@ try {
     Over ($log.Contains('aplikácia: v konte → odobratá') -and -not $log.Contains('Povolenie na zmenu') -and -not $log.Contains($env:USERNAME, 'OrdinalIgnoreCase')) "záznam: $log"
     $dobre.Add("odobratie: $cas. $suhrn`n$(Opis $po)")
 
+    Stopy 'po odobratí'
+
     # ---- druhý beh nemá čo robiť a „Vrátiť zmeny“ o aplikáciách nevie ----
     NaVyber
     Over ([bool] (MaText '^Nie je v konte')) 'okno nevidí, že aplikácie v konte nie sú'
@@ -198,17 +207,29 @@ try {
         $preco = MaText '^práve beží'
         Over ($preco -and (& $bezi) -and (Jedna (Baliky) $hra).konto) "bežiaca aplikácia: $preco, beží $(@(& $bezi).Count)"
         $dobre.Add("bežiaca aplikácia ($(@(& $bezi).ProcessName -join ', ')) ostala: $preco")
+        $procesy = { (tasklist /apps /fo csv | Select-String SolitaireCollection) -join '; ' }
+        $dobre.Add("procesy aplikácie: $(& $procesy)")
         & $bezi | Stop-Process -Force
         $null = Pockaj 'koniec aplikácie' { -not (& $bezi) } 20
+        $dobre.Add("procesy po zatvorení: $(& $procesy)")
         NaVyber
     } else { Oznam warning 'Upratovanie Windows' "$($hra.name) sa na tomto stroji nespustila, bežiaca aplikácia sa v okne neskúšala: $spustenie; $appId; $koren" }
 
     # ---- balík medzitým niekto odstránil všetkým; druhá aplikácia sa vráti aj tak ----
+    $meno = $hra.family.Split('_')[0]
+    $odstranenie = Ps5 "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -EQ $meno | Remove-AppxProvisionedPackage -Online | Out-Null"
+    Stopy 'nečaká na nové kontá'
+    Stlac (Tlacidlo '^Zistiť znova$')
+    Start-Sleep 2
+    (Policko $hra.name).SetFocus()
+    Start-Sleep 1
+    $dobre.Add("keď ju má už iba iné konto, okno hovorí: $(MaText '^(Jej súbory ostanú|Pozor, iné konto|Či sa dá vrátiť)')")
     IbaAplikacie $hra.name, $pocasie.name
     Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
     $null = Pracuj '^Odobrať 2 aplikácie$' 'Hotovo'
-    $meno = $hra.family.Split('_')[0]
-    $odstranenie = Ps5 "Get-AppxProvisionedPackage -Online | Where-Object DisplayName -EQ $meno | Remove-AppxProvisionedPackage -Online | Out-Null; Get-AppxPackage -AllUsers $meno | Remove-AppxPackage -AllUsers"
+    Stopy 'má ju iba iné konto'
+    $odstranenie += Ps5 "Get-AppxPackage -AllUsers $meno | Remove-AppxPackage -AllUsers"
+    Stopy 'nemá ju nikto'
     $bez = Jedna (Baliky) $hra
     Over (-not $bez.ine -and -not $bez.nove) "balík sa nepodarilo odstrániť všetkým: $odstranenie $(Opis (Baliky))"
     NaVyber
