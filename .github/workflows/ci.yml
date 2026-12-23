@@ -53,12 +53,9 @@ jobs:
       max-parallel: 4
       matrix:
         include:
-          - { stroj: windows-latest, programy: firefox shotcut sumatrapdf mediainfo }
-          - { stroj: windows-latest, programy: vlc notepad temurin-25 handbrake }
-          - { stroj: windows-latest, programy: libreoffice }
-          - { stroj: windows-11-arm, programy: firefox shotcut sumatrapdf mediainfo vlc }
-          - { stroj: windows-11-arm, programy: double-commander temurin-25 temurin-8 audacity notepad }
-          - { stroj: windows-11-arm, programy: mkvtoolnix handbrake kdenlive obs libreoffice }
+          - { stroj: windows-latest, programy: firefox sumatrapdf }
+          - { stroj: windows-latest, programy: obs libreoffice, navyse: -BezVisualC }
+          - { stroj: windows-11-arm, programy: firefox sumatrapdf libreoffice }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,7 +66,7 @@ jobs:
           key: udaje-programy-${{ hashFiles('catalog/udaje-skuska.json') }}
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
       - name: Nainštalovať, porovnať, odinštalovať
-        run: ./skuska-udaje/skuska.ps1 -Vyber '${{ matrix.programy }}'
+        run: ./skuska-udaje/skuska.ps1 -Vyber '${{ matrix.programy }}' ${{ matrix.navyse }}
       - { name: Výpis 1, if: always(), run: ./skuska-udaje/vypis.ps1 -Cast 0 }
       - { name: Výpis 2, if: always(), run: ./skuska-udaje/vypis.ps1 -Cast 1 }
       - { name: Výpis 3, if: always(), run: ./skuska-udaje/vypis.ps1 -Cast 2 }

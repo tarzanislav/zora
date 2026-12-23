@@ -1,5 +1,5 @@
 # Nainštaluje a odinštaluje programy tak ako ZORA a porovná počítač pred a po.
-param([Parameter(Mandatory)] [string] $Vyber)
+param([Parameter(Mandatory)] [string] $Vyber, [switch] $BezVisualC)
 . $PSScriptRoot/spolocne.ps1
 Add-Type -Path $PSScriptRoot/pomocnik.cs -IgnoreWarnings
 
@@ -55,7 +55,7 @@ $korene = @(
     'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options', 'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
     'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKLM\SYSTEM\CurrentControlSet\Services|1', 'HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
     'HKCU', 'HKU\.DEFAULT', 'HKU\S-1-5-19', 'HKU\S-1-5-20')
-$sumReg = '\\Classes\\Installer\\(Products|Features|UpgradeCodes|Patches|Assemblies)|\\Classes\\Local Settings\\(MuiCache|Software\\Microsoft\\Windows\\CurrentVersion\\AppModel)|\\Classes\\(AppX|ActivatableClasses|PackagedCom|Extensions\\ContractId)|^HKLM\\SOFTWARE\\(Classes|WOW6432Node\\Classes)$|\\CurrentVersion\\(CloudStore|ContentDeliveryManager|Search|PushNotifications|Notifications|Diagnostics|AppHost|SearchSettings|Authentication|WindowsUpdate|DeliveryOptimization|UFH|StorageSense|Explorer\\(FileExts|UserAssist|SessionInfo|FeatureUsage|StartPage|TaskFlow|CIDSizeMRU))|\\SystemCertificates|\\Microsoft\\(InputPersonalization|Input|IdentityCRL|OneDrive|Edge|EdgeUpdate|Speech|CTF|Phone|Internet Explorer|RestartManager|Windows\\Shell\\Bags|Windows\\DWM)|^HKCU\\(Software\\Classes\\Local Settings|Volatile Environment)|\[ParseAutoexec\]|Windows Defender|Services\\(Ksl|Wd|MDCore|WinDefend)|Services\\(bam|Tcpip|W32Time|BITS|rdyboost|SecurityHealthService|Win(Defend|Update)|EventLog)'
+$sumReg = '\\Classes\\Installer\\(Products|Features|UpgradeCodes|Patches|Assemblies)|\\Classes\\Local Settings\\(MuiCache|Software\\Microsoft\\Windows\\CurrentVersion\\AppModel)|\\Classes\\(AppX|ActivatableClasses|PackagedCom|Extensions\\ContractId)|^HKLM\\SOFTWARE\\(Classes|WOW6432Node\\Classes)$|\\CurrentVersion\\(CloudStore|ContentDeliveryManager|Search|PushNotifications|Notifications|Diagnostics|AppHost|SearchSettings|Authentication|WindowsUpdate|DeliveryOptimization|UFH|StorageSense|Start\\TileProperties|Explorer\\(FileExts|UserAssist|SessionInfo|FeatureUsage|StartPage|TaskFlow|CIDSizeMRU))|\\SystemCertificates|\\Microsoft\\(InputPersonalization|Input|IdentityCRL|OneDrive|Edge|EdgeUpdate|Speech|CTF|Phone|Internet Explorer|RestartManager|Windows\\Shell\\Bags|Windows\\DWM)|^HKCU\\(Software\\Classes\\Local Settings|Volatile Environment)|\[ParseAutoexec\]|Windows Defender|Services\\(Ksl|Wd|MDCore|WinDefend)|Services\\(bam|Tcpip|W32Time|BITS|rdyboost|SecurityHealthService|Win(Defend|Update)|EventLog)'
 $miesta = @("$pf|1", 'C:\Program Files (x86)|1', "$pf\Common Files|2", 'C:\Program Files (x86)\Common Files|2', 'C:\ProgramData|4', 'C:\Users|9|cas', 'C:\Windows|0', 'C:\Windows\System32|0', 'C:\Windows\SysWOW64|0', 'C:\Windows\System32\drivers|0', 'C:\Windows\System32\Tasks|5', 'C:\Windows\Temp|2', 'C:\Windows\Fonts|0', 'C:\Windows\System32\config\systemprofile|7', 'C:\Windows\SysWOW64\config\systemprofile|7', 'C:\|0')
 $sumSub = '^C:\\(skuska|sklad|podvrh|actions|a\\|hostedtoolcache|Config\.Msi|pagefile|DumpStack)|\\Zora-[0-9a-f]{32}|\\NTUSER|\\ntuser|UsrClass\.dat|ProgramData\\(Microsoft\\(Windows\\OneSettings|Windows Defender|Windows\\(WER|AppRepository|Caches|SystemData)|Search|Diagnosis|EdgeUpdate|Network|SmsRouter|Crypto|NetFramework)|Packages|docker|chocolatey|Package Cache|regid)|AppData\\Local\\(Microsoft\\(Windows|PowerShell|Edge|CLR|TokenBroker|OneDrive|CLR_)|Packages|Temp\\(__PSScript|.{8}\..{3}\.ps)|ConnectedDevicesPlatform|D3DSCache|NuGet)|AppData\\LocalLow\\Microsoft|AppData\\Roaming\\Microsoft\\(Windows\\Recent|Crypto|SystemCertificates|Protect)|\\\.(cargo|rustup|nuget|dotnet|vscode)|systemprofile\\AppData\\Local(Low)?\\Microsoft|\\WindowsPowerShell|config\\systemprofile\\AppData\\Local\\Temp'
 function Fotka {
@@ -115,7 +115,7 @@ function Procesy([datetime] $od, [string] $nadpis, [int] $n = 40) {
     $r = foreach ($x in $e) {
         $v = $x.Properties; $novy = [string] $v[5].Value; $rodic = [string] $v[13].Value
         if ($novy -match '\\(conhost|svchost|backgroundTaskHost|RuntimeBroker|MpCmdRun|dllhost|taskhostw|SearchProtocolHost|SearchFilterHost|WmiPrvSE|smartscreen|provisioner|Runner\.Worker|sppsvc|TrustedInstaller|TiWorker|MoUsoCoreWorker|WmiApSrv|ngen|mscorsvw|csrss|winlogon|dwm|fontdrvhost|LogonUI|MicrosoftEdgeUpdate|CompatTelRunner|consent)\.exe$' -and $rodic -notmatch 'msiexec|Zora-|podvrh') { continue }
-        if ($novy -match '\\net1?\.exe$' -or $novy -match '\\(icacls|wsl)\.exe$') { continue }
+        if ($novy -match '\\net1?\.exe$' -or $novy -match '\\(icacls|wsl|takeown|xtac|xtac64se)\.exe$') { continue }
         $kto = switch ([string] $v[0].Value) { 'S-1-5-18' { 'SYSTEM' } $ja { 'konto' } default { 'iné' } }
         $ciel = [string] $v[9].Value; if ($ciel -and $ciel -ne 'S-1-0-0') { $kto += '→' + $(if ($ciel -eq 'S-1-5-18') { 'SYSTEM' } elseif ($ciel -eq $ja) { 'konto' } else { 'iné' }) }
         "$kto | $($rodic -replace '^.*\\') > $novy | $($v[8].Value)"
@@ -180,15 +180,22 @@ const cb = arguments[arguments.length - 1];
   const { PlacesUtils } = ChromeUtils.importESModule('resource://gre/modules/PlacesUtils.sys.mjs');
   let b = null;
   for (let i = 0; i < 20 && !b; i++) { b = await PlacesUtils.bookmarks.fetch({ url: 'https://www.example.org/' }); await new Promise(r => window.setTimeout(r, 500)); }
-  return { stav: Services.policies.status, domov: d.getStringPref('browser.startup.homepage', ''), start: d.getIntPref('browser.startup.page', -1), jazyk: Services.locale.appLocaleAsBCP47, zalozka: b && b.title, kde: b && b.parentGuid, lista: d.getStringPref('browser.toolbars.bookmarks.visibility', ''), verzia: Services.appinfo.version, aktualizacie: Services.policies.isAllowed('appUpdate') };
+  return { zoznam: JSON.stringify(Services.policies.getActivePolicies()), listaPouzivatela: Services.prefs.getStringPref('browser.toolbars.bookmarks.visibility', ''), stav: Services.policies.status, domov: d.getStringPref('browser.startup.homepage', ''), start: d.getIntPref('browser.startup.page', -1), jazyk: Services.locale.appLocaleAsBCP47, zalozka: b && b.title, kde: b && b.parentGuid, lista: d.getStringPref('browser.toolbars.bookmarks.visibility', ''), verzia: Services.appinfo.version, aktualizacie: Services.policies.isAllowed('appUpdate') };
 })().then(cb, e => cb('chyba ' + e));
 '@
         $o = (& $posli "session/$s/execute/async" @{ script = $js; args = @() }).value
-        Pis "PRAVIDLÁ (stav 2 = platia): $($o | ConvertTo-Json -Compress)"
+        Pis "PRAVIDLÁ (stav 1 = platia): $($o | ConvertTo-Json -Compress)"
         $null = Invoke-RestMethod "http://127.0.0.1:4455/session/$s" -Method Delete -TimeoutSec 60
     } catch { Pis "PRAVIDLÁ zlyhali: $(Kratko "$_" 600)" }
     Stop-Process $d -Force -ErrorAction SilentlyContinue; Start-Sleep 3
     Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force
+    # To isté bez ovládania zvonka: nový profil a potom pohľad do jeho súborov.
+    New-Item -ItemType Directory "$praca\profil" -Force | Out-Null
+    $null = Start-Process "$pf\$($p.priecinok)\firefox.exe" '-headless', '-no-remote', '-profile', "$praca\profil" -PassThru
+    Start-Sleep 40; Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+    $kde = foreach ($x in Get-ChildItem "$praca\profil" -File | Where-Object Name -Match '^(places|prefs)') { if ([Skuska.Foto]::Obsahuje($x.FullName, 'www.example.org')) { $x.Name } }
+    Pis "ZÁLOŽKA v novom profile: $(if ($kde) { $kde -join ', ' } else { 'nenašla sa' }); záznam o pravidlách: $((Get-Content "$praca\profil\prefs.js" | Where-Object { $_ -match 'policies|toolbars.bookmarks' }) -join ' ')"
+    Pis "úlohy Mozilly po spustení: $((Get-ScheduledTask -TaskPath '\Mozilla\*' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.TaskName) [$($_.Triggers.Count) spúšťačov]" }) -join '; ')"
 }
 function Spusti($p) {
     $f = "$pf\$($p.priecinok)\$($p.spusti)"
@@ -252,7 +259,7 @@ function Kolo($p, [string] $parametre, [int] $kolo) {
     try { $null = Nainstaluj $p $parametre $zapis } finally {
         if ($podvrh) { foreach ($m in $prem.Keys) { if ($ulozene.ContainsKey($m)) { Set-ItemProperty HKCU:\Environment $m $ulozene[$m] -Type ExpandString } else { Remove-ItemProperty HKCU:\Environment $m } } }
     }
-    Procesy $od 'spustené procesy' $(if ($kolo -eq 1) { 40 } else { 15 })
+    Procesy $od 'spustené procesy' $(if ($kolo -eq 1) { 24 } else { 12 })
     $z = Najdi $p $za
     if ($p.druh -eq 'msi') { PisMsi $zapis 'záznam MSI' }
     if ($podvrh) { PisPodvrh 'C:\podvrh' }
@@ -264,12 +271,15 @@ function Kolo($p, [string] $parametre, [int] $kolo) {
     foreach ($d in Get-ChildItem 'C:\ProgramData' -Directory -Force) { if ($b.sub.ContainsKey("$($d.FullName)\") -and -not $a.sub.ContainsKey("$($d.FullName)\")) { PisNajviac "práva $($d.FullName)" ([Skuska.Foto]::Prava($d.FullName)) 8 } }
     if ($p.id -eq 'firefox' -and $kolo -eq 1) { PravidlaFirefoxu $p }
     if ($p.spusti) { Spusti $p }
+    if ($p.id -eq 'sumatrapdf') { Pis "náhľad .pdf v Prieskumníkovi: <$(Predvolene '.pdf\ShellEx\{8895b1c6-b41f-4c1c-a562-0d564250836f}')>" }
+    if ($BezVisualC) { PisNajviac 'Visual C++ v System32 po inštalácii' (Get-ChildItem $sys -Filter *140*.dll | Where-Object Name -Match '^(msvcp|vcruntime|concrt|vccorlib)' | ForEach-Object { "$($_.Name) $($_.VersionInfo.FileVersion)" }) }
     if ($p.id -like 'temurin*') { Pis "java: $((& "$pf\$($p.priecinok)\bin\java.exe" -version 2>&1) -join ' / ')"; Pis "HKCR .jar: <$(Predvolene '.jar')> príkaz <$(Predvolene 'jarfile\shell\open\command')>" }
     if (-not $z) { Pis 'NEDÁ SA ODINŠTALOVAŤ: v zozname nie je'; return }
     if ($podvrh) { OpravaBeznymKontom $z }
     Odinstaluj $p $z
     if (Zoznam | Where-Object { $_.kde -eq $z.kde -and $_.kluc -eq $z.kluc }) { Pis 'PO ODINŠTALOVANÍ JE STÁLE V ZOZNAME' }
     Pis "cieľ po odinštalovaní: $(if (Test-Path "$pf\$($p.priecinok)") { 'OSTAL: ' + (Kratko ((Get-ChildItem "$pf\$($p.priecinok)" -Recurse -Force -Name) -join ' ') 400) } else { 'zmizol' })"
+    if ($p.id -eq 'sumatrapdf') { Pis "náhľad .pdf po odinštalovaní: <$(Predvolene '.pdf\ShellEx\{8895b1c6-b41f-4c1c-a562-0d564250836f}')>" }
     if ($kolo -eq 1) { PisBezi $ba (Bezi) 'po odinštalovaní ostali služby, ovládače a úlohy'; Pis '--- ČO OSTALO PO ODINŠTALOVANÍ'; PisRozdiel $p (Zisti $a (Fotka)) 20 }
     Remove-Item "$pf\$($p.priecinok)" -Recurse -Force -ErrorAction SilentlyContinue
     if ($p.nastraz) { Pis "nastražený záznam v HKCU: $(if (Test-Path "$($zoznamy['konto'])\$($p.nastraz)") { 'ostal' } else { 'nie je' }); C:\podvrh\ciel $(Test-Path C:\podvrh\ciel)"; Remove-Item "$($zoznamy['konto'])\$($p.nastraz)" -Recurse -ErrorAction SilentlyContinue }
@@ -290,6 +300,14 @@ foreach ($p in $poradie) {
         if ($z.msi) { Start-Process msiexec.exe "/x $($z.kluc) /qn /norestart" -Wait } else { $o = [regex]::Match($z.odinstalovanie, '^"?(.+?\.exe)"?').Groups[1].Value; if (Test-Path $o) { Start-Process $o '/S' -Wait; Start-Sleep 10 } }
     }
     Remove-Item "$pf\$($p.priecinok)" -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($BezVisualC) {
+    # Napodobí čistý počítač, na ktorom Visual C++ nie je.
+    foreach ($x in Get-ChildItem $sys -Filter *140*.dll | Where-Object Name -Match '^(msvcp|vcruntime|concrt|vccorlib)') {
+        takeown /f $x.FullName /a | Out-Null; icacls $x.FullName /grant '*S-1-5-32-544:F' /Q | Out-Null
+        try { Move-Item $x.FullName "$praca\$($x.Name).mimo" } catch { Pis "nedá sa odložiť $($x.Name): $_" }
+    }
+    Pis 'Knižnice Visual C++ zo System32 sú odložené.'
 }
 # Čo sa mení aj samo od seba, sa nepočíta.
 $n0 = Fotka; Start-Sleep 45; $n1 = Fotka
