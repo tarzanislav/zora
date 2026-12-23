@@ -1,7 +1,7 @@
-//! Pečiatka v programe: verzia, commit a kľúče, ktorým verí. V hotovom `Zora.exe` je ako obyčajný
-//! text, takže ju pred podpisom prečíta aj nástroj, ktorý program nespúšťa.
+//! Pečiatka v programe: verzia, commit, značka vydania, adresa vydaní a kľúče, ktorým verí. V hotovom
+//! `Zora.exe` je ako obyčajný text, takže ju pred podpisom prečíta aj nástroj, ktorý program nespúšťa.
 
-use crate::release::Version;
+use crate::release::{SITE, Version};
 use crate::signed::Keys;
 
 /// Súbor s verejnými kľúčmi. Je jediný a zabuduje sa celý.
@@ -13,15 +13,26 @@ const COMMIT: &str = match option_env!("ZORA_COMMIT") {
     None => "",
 };
 
+/// Značka, z ktorej je vydanie, napríklad `v1.2.3`. Nastaví ju iba `vydanie.yml`; inde je prázdna
+/// a taký program skript vlastníka nepodpíše.
+const TAG: &str = match option_env!("ZORA_ZNACKA") {
+    Some(tag) => tag,
+    None => "",
+};
+
 const BEGIN: &str = "ZORA-PECIATKA\n";
 const END: &str = "ZORA-PECIATKA-KONIEC\n";
 
-const PARTS: [&str; 8] = [
+const PARTS: [&str; 12] = [
     BEGIN,
     "verzia: ",
     env!("CARGO_PKG_VERSION"),
     "\ncommit: ",
     COMMIT,
+    "\nvydanie: ",
+    TAG,
+    "\nadresa: ",
+    SITE,
     "\n",
     KEYS,
     END,
@@ -73,6 +84,10 @@ pub struct Stamp {
     pub version: Version,
     /// Commit, 40 číslic; prázdny v zostave mimo GitHubu.
     pub commit: String,
+    /// Značka vydania; prázdna vo vývojovej zostave.
+    pub tag: String,
+    /// Kde program hľadá nové vydania.
+    pub site: String,
     /// Obsah súboru s verejnými kľúčmi.
     pub keys: String,
 }
@@ -86,15 +101,18 @@ impl Stamp {
         let text = std::str::from_utf8(&rest[..end]).map_err(|_| "pečiatka nie je text")?;
         let parts = || {
             let (version, rest) = text.strip_prefix("verzia: ")?.split_once('\n')?;
-            let (commit, keys) = rest.strip_prefix("commit: ")?.split_once('\n')?;
-            Some((version.to_owned().try_into().ok()?, commit, keys))
+            let (commit, rest) = rest.strip_prefix("commit: ")?.split_once('\n')?;
+            let (tag, rest) = rest.strip_prefix("vydanie: ")?.split_once('\n')?;
+            let (site, keys) = rest.strip_prefix("adresa: ")?.split_once('\n')?;
+            Some(Self {
+                version: version.to_owned().try_into().ok()?,
+                commit: commit.to_owned(),
+                tag: tag.to_owned(),
+                site: site.to_owned(),
+                keys: keys.to_owned(),
+            })
         };
-        let (version, commit, keys) = parts().ok_or("pečiatka má iný tvar")?;
-        Ok(Self {
-            version,
-            commit: commit.to_owned(),
-            keys: keys.to_owned(),
-        })
+        parts().ok_or("pečiatka má iný tvar")
     }
 }
 
@@ -116,6 +134,8 @@ mod tests {
         let stamp = Stamp::find(&STAMP).unwrap();
         assert_eq!(stamp.version.to_string(), env!("CARGO_PKG_VERSION"));
         assert_eq!(stamp.commit, COMMIT);
+        assert_eq!(stamp.tag, TAG);
+        assert_eq!(stamp.site, SITE);
         assert_eq!(stamp.keys, KEYS);
         embedded_keys().unwrap();
     }
@@ -129,6 +149,8 @@ mod tests {
             good.replace(END, ""),
             good.replace("verzia: ", "verzia "),
             good.replace("\ncommit: ", " "),
+            good.replace("\nvydanie: ", " "),
+            good.replace("\nadresa: ", " "),
         ] {
             assert!(Stamp::find(bad.as_bytes()).is_err(), "{bad}");
         }

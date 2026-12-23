@@ -230,7 +230,7 @@ fn commits(root: &Path) -> Result<Vec<Commit>, String> {
         .collect())
 }
 
-fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+pub fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(root)
