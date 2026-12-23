@@ -13,8 +13,6 @@ $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$koren/catalog/$_
 $poStarte = @(& pwsh -NoProfile -File "$koren/crates/zora-win/src/tests/programy.ps1") -notmatch 'StartupApproved|\[desktop\.ini\]'
 $skupinyStartu = @(if ($poStarte -match '^(HKCU|Startup)') { 'konto' }) + @(if ($poStarte -match '^(HKLM|CommonStartup)') { 'počítač' })
 $pocetSkupin = (Get-Content "$koren/catalog/pocitac.json" -Raw | ConvertFrom-Json).groups.Count + $skupinyStartu.Count
-# Aplikácie, ktoré toto konto nemá, sa ho netýkajú.
-$chybaju = $katalog | Where-Object { $_.operations[0].'background-app' -and -not (Test-Path "$env:LOCALAPPDATA\Packages\$($_.operations[0].'background-app'.package)") } | ForEach-Object name
 # Server katalóg nepozná, tam sa žiadna voľba netýka.
 $windows11 = (Get-CimInstance Win32_OperatingSystem).ProductType -eq 1
 
@@ -53,6 +51,11 @@ function Vzhlad([string] $nazov) { Vyber 'Vzhľad okna' $nazov $vzhlady.IndexOf(
 
 $pred = StavPocitaca
 Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
+# Aplikácie, ktoré toto konto nemá, sa ho netýkajú.
+$chybaju = $katalog | Where-Object {
+    $balik = $_.operations[0].'background-app'.package
+    $balik -and $pred -notmatch "(?m)^pozadie $([regex]::Escape($balik)) ="
+} | ForEach-Object name
 try {
     $prvy = Spusti
 
@@ -73,7 +76,7 @@ try {
         elseif ($_ -in $nezaskrtnute) { $stav -notmatch '^(Treba zmeniť|Už nastavené)$' }
         else { $stav -notmatch '^(Treba zmeniť|Už nastavené), zaškrtnuté$' }
     }
-    Over (-not $zle) "nečakaný stav volieb: $prehlad"
+    Over (-not $zle) "nečakaný stav volieb: $($zle -join ', '); vidno: $prehlad"
 
     if ($windows11) {
         Stlac (Tlacidlo '^Sieť')

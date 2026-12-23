@@ -30,8 +30,9 @@ if ($Nazvy) { exit 0 }
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings.operations }
 $register = $katalog | ForEach-Object { $_.registry; $_.policy } | Where-Object { $_ }
 $sluzby = $katalog | ForEach-Object { $_.service } | Where-Object { $_ }
-# Balík, ktorý konto má, má v jeho profile vlastný priečinok.
-$pozadie = $katalog | ForEach-Object { $_.'background-app' } | Where-Object { $_ -and (Test-Path "$env:LOCALAPPDATA\Packages\$($_.package)") } | ForEach-Object package
+# Aplikácie zo Store na tomto konte. Priečinok v profile vzniká až neskôr, preto rozhoduje výpis balíkov.
+$balicky = & powershell.exe -NoProfile -Command '(Get-AppxPackage).PackageFamilyName'
+$pozadie = $katalog | ForEach-Object { $_.'background-app'.package } | Where-Object { $_ -and $_ -in $balicky }
 if ($Ciel) {
     foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
     foreach ($s in $sluzby) { "katalog sluzba $($s.name) = Disabled Stopped" }
