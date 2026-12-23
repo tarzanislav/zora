@@ -430,6 +430,7 @@ const viewOf = (id) => settings.get(id)?.view ?? { id, name: id };
 /** Každá zmenená časť má vlastný riadok, názov a stav voľby sú pri nich iba raz. */
 function sheetRow(finding) {
   const view = viewOf(finding.id);
+  const { group, place } = settings.get(view.id) ?? {};
   const across = (text) => {
     const cell = element("td", "from", text);
     cell.colSpan = 3;
@@ -447,7 +448,8 @@ function sheetRow(finding) {
   const name = element("th", "", view.name);
   name.scope = "rowgroup";
   const state = element("td", "", element("span", `state ${finding.kind}`, finding.label));
-  if (settings.has(view.id)) {
+  // Program je vždy v počítači a hovorí to už jeho stav.
+  if (group && !group.programs) {
     state.append(element("small", "", view.computer ? "v počítači" : "v konte"));
   }
   if (["change", "changed"].includes(finding.kind) && view.takes_effect) {
@@ -458,7 +460,6 @@ function sheetRow(finding) {
   cells[0].push(state);
   const row = element("tbody", "", ...cells.map((line) => element("tr", "", ...line)));
   row.dataset.id = view.id;
-  const { group, place } = settings.get(view.id) ?? {};
   if (group) paint(row, group, place);
   return row;
 }

@@ -59,7 +59,7 @@ try {
     Stlac (Tlacidlo '^Nastaviť \d+')
     PotvrdOkienko
     Nadpis 'Hotovo' 300
-    Over ((Texty) -contains 'Nainštalovaný' -and (Test-Path "$ciel\*.exe")) "program nie je nainštalovaný: $((Texty) -join ' | ')"
+    Over ([bool] (MaText '^Nainštalovaný') -and (Test-Path "$ciel\*.exe")) "program nie je nainštalovaný: $((Texty) -join ' | ')"
     $suhrn = Texty | Where-Object { $_ -match '^Počet volieb' }
 
     # ---- odinštalovanie ----
