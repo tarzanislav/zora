@@ -1,0 +1,43 @@
+/* Čo v zozname programov po štarte nie je; vo všetkých vzhľadoch pod poslednou skupinou. */
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 14px;
+
+  p {
+    flex: 1 1 60%;
+  }
+}
+
+/* Cesta k súboru môže byť dlhá a bez medzier. */
+#about dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Dlhší nápis tlačidla má v úzkom okne vlastný riadok, nadpis by inak zlomil. */
+.group:has(.hint) .heading {
+  flex-wrap: wrap;
+}
+
+.hint {
+  padding-bottom: 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* V Dlaždiciach je nadpis skupiny vľavo od zoznamu; tieto riadky patria cez celú šírku. */
+[data-look="tiles"] {
+  .hint {
+    order: -1;
+    padding-bottom: 0;
+  }
+
+  .group > :is(.hint, .more) {
+    grid-column: 1 / -1;
+  }
+}

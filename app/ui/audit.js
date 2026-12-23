@@ -10,7 +10,7 @@ let audit;
 const PLACES = {
   "optional-updates": "Otvoriť voliteľné aktualizácie",
   storage: "Otvoriť úložisko",
-  "startup-apps": "Otvoriť programy po štarte",
+  "startup-apps": "Ukázať programy po štarte",
 };
 
 const proposal = () => audit.proposals[byId("audit-template").value];
@@ -27,18 +27,19 @@ function adviceList(title, list) {
     if (!page) return item;
     const open = element("button", "link", PLACES[page]);
     open.type = "button";
-    open.addEventListener("click", () => openPlace(page));
+    // Programy po štarte vie ZORA vypnúť sama; Nastavenia sú, iba keď ich zistiť nevie.
+    open.addEventListener("click", () => (page === "startup-apps" && showStartup()) || openPlace(page));
     item.append(" ", open);
     return item;
   });
   return [element("h3", "", title), element("ul", "", ...items)];
 }
 
-async function openPlace(page) {
+async function openPlace(page, say = tellAudit) {
   try {
     await invoke("open_settings", { page });
   } catch (error) {
-    tellAudit(`Nastavenia sa neotvorili. ${ended(`${error}`)} Otvor ich cez ponuku Štart.`);
+    say(`Nastavenia sa neotvorili. ${ended(`${error}`)} Otvor ich cez ponuku Štart.`);
   }
 }
 

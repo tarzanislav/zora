@@ -152,9 +152,18 @@ pub fn load(
     let Profile {
         look,
         theme,
-        choices,
+        mut choices,
         drive,
     } = loaded.profile;
+    let all = choices.len();
+    let here = |id: &str| catalog.iter().any(|setting| setting.id == id);
+    choices.retain(|choice| here(&choice.id));
+    if choices.len() < all {
+        let missing = all - choices.len();
+        notes.push(format!(
+            "Programy, ktoré sa tu po štarte nespúšťajú, sa vynechali: {missing}."
+        ));
+    }
     if choices.iter().any(|choice| is_unique(choice, catalog)) {
         notes.push(
             "Nastaví aj názov počítača. Dva počítače v sieti ho nesmú mať rovnaký.".to_owned(),

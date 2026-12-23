@@ -14,6 +14,8 @@
     "allow-load-profile",
     "allow-save-profile",
     "allow-audit",
+    "allow-startup-programs",
+    "allow-signature",
     "allow-open-settings",
     "allow-restart"
   ]

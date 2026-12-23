@@ -5,6 +5,12 @@ use zora_core::catalog::{Catalog, Setting};
 use zora_core::computer::Computer;
 use zora_core::drive::{Form, fill};
 use zora_core::secret::Secret;
+use zora_core::startup::Item;
+#[cfg(windows)]
+use zora_core::{
+    catalog::Scope,
+    startup::{Found, with_programs},
+};
 use zora_helper::Session;
 use zora_helper::access::FolderAccess;
 
@@ -39,8 +45,10 @@ impl Program {
         work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
     ) -> Result<T, String> {
         let data = zora_helper::windows::data_folder()?;
-        let session = self.0.session(&catalog.settings, owner);
-        Ok(work(session, &self.host(catalog, Some(data))))
+        let found = zora_win::startup::list(&[Scope::Account, Scope::Computer], true);
+        let settings = with_programs(&catalog.settings, &found.programs);
+        let session = self.0.session(&settings, owner);
+        Ok(work(session, &self.host(&settings, found, Some(data))))
     }
 
     /// Ako [`Self::with`], ale bez okna a bez otázok ZORY.
@@ -56,10 +64,18 @@ impl Program {
             std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
             Some(data)
         };
-        let session = self.0.unattended(&catalog.settings);
+        // S právami správcu je konto programu iné než to prihlásené, jeho programy sa ani nečítajú.
+        let scopes: &[Scope] = if self.is_elevated() {
+            &[Scope::Computer]
+        } else {
+            &[Scope::Account, Scope::Computer]
+        };
+        let found = zora_win::startup::list(scopes, !self.is_elevated());
+        let settings = with_programs(&catalog.settings, &found.programs);
+        let session = self.0.unattended(&settings);
         let host = Host {
             unattended: true,
-            ..self.host(catalog, data)
+            ..self.host(&settings, found, data)
         };
         Ok(work(session, &host))
     }
@@ -70,13 +86,19 @@ impl Program {
         let _ = self.0.save_last_run(result);
     }
 
-    fn host<'a>(&self, catalog: &'a Catalog, data: Option<std::path::PathBuf>) -> Host<'a> {
+    fn host<'a>(
+        &self,
+        settings: &'a [Setting],
+        startup: Found,
+        data: Option<std::path::PathBuf>,
+    ) -> Host<'a> {
         let computer = zora_win::names::computer_name().unwrap_or_else(|_| "PC".to_owned());
         Host {
             words: zora_core::describe::Words {
-                catalog: &catalog.settings,
+                catalog: settings,
                 system: &zora_win::ThisComputer,
             },
+            startup,
             hidden: crate::log::Hidden::new(personal(&computer)),
             data,
             beside: self.0.program_folder().map(ToOwned::to_owned),
@@ -128,6 +150,17 @@ pub fn open_settings(page: Page) -> Result<(), String> {
 #[cfg(not(windows))]
 pub fn open_settings(_: Page) -> Result<(), String> {
     Err("Nastavenia sú iba vo Windows.".to_owned())
+}
+
+/// Čo Windows hovorí o podpise programu po štarte.
+#[cfg(windows)]
+pub fn signature(item: &Item) -> &'static str {
+    zora_win::startup::signature(item)
+}
+
+#[cfg(not(windows))]
+pub fn signature(_: &Item) -> &'static str {
+    "nedá sa overiť"
 }
 
 /// Požiada Windows o bežný reštart.

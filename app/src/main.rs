@@ -12,6 +12,7 @@ mod log;
 mod profiles;
 mod program;
 mod run;
+mod startup;
 mod suggestion;
 mod unattended;
 mod view;
@@ -27,10 +28,12 @@ use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
 use zora_core::secret::Secret;
+use zora_core::startup::Item;
 
 use profiles::{Draft, Listed, Opened, Saved, Shelf};
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
+use startup::StartupView;
 use suggestion::Suggestion;
 use view::{Finding, Overview};
 
@@ -116,7 +119,7 @@ fn inspect(
     drive: Option<Form>,
 ) -> Result<Vec<Finding>, String> {
     let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
-        view::inspect(&catalog, host.words.system, &choices, drive.as_ref())
+        view::inspect(host.words, &choices, drive.as_ref())
     };
     program.with(&catalog, 0, look)?
 }
@@ -139,7 +142,7 @@ fn apply(
         let _ = progress.send(message);
     };
     let done = program.with(&catalog, owner(&window), |mut session, host| {
-        let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
+        let mut settings = choose(host.words.system, host.words.catalog, &choices)?;
         program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
         let settings: Vec<&Setting> = settings.iter().collect();
         run::set(session, &settings, host, &send)
@@ -201,7 +204,7 @@ fn load_profile(
     name: String,
 ) -> Result<Opened, String> {
     program.with(&catalog, 0, |_, host| {
-        profiles::load(host, shelf, &name, &catalog.settings)
+        profiles::load(host, shelf, &name, host.words.catalog)
     })?
 }
 
@@ -213,7 +216,7 @@ fn save_profile(
     draft: Draft,
 ) -> Result<Saved, String> {
     program.with(&catalog, 0, |_, host| {
-        profiles::save(host, draft, &catalog.settings)
+        profiles::save(host, draft, host.words.catalog)
     })?
 }
 
@@ -223,6 +226,21 @@ fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Sug
     program.with(&catalog, 0, |_, host| {
         suggestion::suggest(&(host.about)(), &catalog.settings, host.words.system)
     })?
+}
+
+/// Programy po štarte: čo sa spúšťa samo a čo s tým. Iba číta.
+#[tauri::command(async)]
+fn startup_programs(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+) -> Result<StartupView, String> {
+    program.with(&catalog, 0, |_, host| startup::view(&host.startup))
+}
+
+/// Čo Windows hovorí o podpise súboru, ktorý položka spúšťa. Cestu k nemu si nájde program.
+#[tauri::command(async)]
+fn signature(item: Item) -> &'static str {
+    program::signature(&item)
 }
 
 /// Otvorí jedno z troch miest v Nastaveniach Windows. Adresu pozná iba program.
@@ -341,6 +359,8 @@ fn main() -> ExitCode {
             load_profile,
             save_profile,
             audit,
+            startup_programs,
+            signature,
             open_settings,
             restart
         ])

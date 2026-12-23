@@ -12,6 +12,8 @@ const COMMANDS: &[&str] = &[
     "load_profile",
     "save_profile",
     "audit",
+    "startup_programs",
+    "signature",
     "open_settings",
     "restart",
 ];

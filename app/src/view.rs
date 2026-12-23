@@ -2,6 +2,7 @@
 //!
 //! Počítač sa tu iba číta: [`inspect`] ho dostane tak, že doň zapísať nemôže. Prácu robí `run`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use serde::Serialize;
@@ -12,9 +13,13 @@ use zora_core::drive::{Field, Form, Letter, free_letters};
 use zora_core::names::{Named, before_restart, clash};
 use zora_core::plan::{PlanItem, Status, current, plan};
 use zora_core::record::Change;
+use zora_core::startup::find;
 use zora_core::system::System;
 use zora_helper::access::FolderAccess;
 use zora_helper::protocol::{SetReport, SetResult, UndoReport, UndoResult};
+
+/// O koľko programov po štarte mohlo od otvorenia okna ubudnúť.
+const MAX_VANISHED: usize = 100;
 
 /// Všetko, čo okno potrebuje hneď po otvorení, ešte bez stavu počítača.
 #[derive(Debug, Clone, Serialize)]
@@ -30,14 +35,14 @@ pub struct Overview {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct GroupView {
-    name: String,
-    settings: Vec<SettingView>,
+pub struct GroupView {
+    pub name: String,
+    pub settings: Vec<SettingView>,
 }
 
 /// Voľba a jej popis.
 #[derive(Debug, Clone, Serialize)]
-struct SettingView {
+pub struct SettingView {
     id: String,
     name: String,
     recommended: bool,
@@ -46,7 +51,7 @@ struct SettingView {
     /// Na čo treba upozorniť osobitne.
     notes: Vec<&'static str>,
     /// Krátke údaje: názov a hodnota.
-    facts: Vec<(&'static str, String)>,
+    pub facts: Vec<(&'static str, String)>,
     /// Presné technické názvy toho, čo voľba mení.
     technical: Vec<String>,
     /// Či mení počítač; inak mení iba konto.
@@ -57,6 +62,10 @@ struct SettingView {
     field: Option<FieldView>,
     /// Príklad cesty, ak voľba pripája sieťový adresár.
     drive: Option<String>,
+    /// Pri programe po štarte, či ho ZORA navrhuje vypnúť; inak nič.
+    pub suggested: Option<bool>,
+    /// Vlastné slová pre niektoré stavy v zozname.
+    pub labels: Vec<(Kind, &'static str)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -171,7 +180,7 @@ fn rivals(settings: &[Setting]) -> Vec<[String; 2]> {
     pairs.collect()
 }
 
-fn setting_view(setting: &Setting) -> SettingView {
+pub fn setting_view(setting: &Setting) -> SettingView {
     let takes_effect = takes_effect(setting.restart);
     let computer = setting.scope == Scope::Computer;
     let yes_no = |yes| if yes { "áno" } else { "nie" }.to_owned();
@@ -204,6 +213,8 @@ fn setting_view(setting: &Setting) -> SettingView {
             unique: field.name == Named::Computer,
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
+        suggested: None,
+        labels: Vec::new(),
     }
 }
 
@@ -223,19 +234,16 @@ fn warning(access: &FolderAccess) -> Option<String> {
 
 /// Zistí skutočný stav volieb v poradí, v akom si ich okno vypýtalo, a posúdi texty v nich.
 ///
-/// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. `form` sú
+/// Voľby musia byť z katalógu alebo programy po štarte, každá iba raz a text smie mať iba tá, ktorá si ho pýta. `form` sú
 /// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič.
 pub fn inspect(
-    catalog: &Catalog,
-    system: &dyn System,
+    words: Words<'_>,
     choices: &[Choice],
     form: Option<&Form>,
 ) -> Result<Vec<Finding>, String> {
-    let settings = known(catalog, choices).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
-    let words = Words {
-        catalog: &catalog.settings,
-        system,
-    };
+    let system = words.system;
+    let settings =
+        known(words.catalog, choices).ok_or("Okno si vypýtalo neplatný zoznam volieb.")?;
     let texts = choices.iter().map(|choice| choice.text.as_deref());
     let filled = settings
         .iter()
@@ -247,7 +255,7 @@ pub fn inspect(
                 let drive = drive.map_err(|problem| (problem.text, Some(problem.field)))?;
                 Ok(setting.with_drive(&drive))
             }
-            _ => Ok((*setting).clone()),
+            _ => Ok(setting.clone().into_owned()),
         });
     let filled: Vec<Result<Setting, _>> = filled.collect();
     let valid: Vec<Setting> = filled.iter().flatten().cloned().collect();
@@ -293,15 +301,15 @@ pub fn preview(setting: &Setting, words: Words<'_>) -> Finding {
     finding(plan(words.system, [setting]).remove(0), words)
 }
 
-/// Nájde voľby, ktoré si okno vypýtalo.
-fn known<'a>(catalog: &'a Catalog, choices: &[Choice]) -> Option<Vec<&'a Setting>> {
-    // Každá voľba raz, viac ich teda byť nemôže. Dlhší zoznam sa ani neprezerá.
-    if choices.len() > catalog.settings.len() {
+/// Nájde voľby, ktoré si okno vypýtalo. Program, ktorý medzitým z počítača zmizol, nie je chyba.
+fn known<'a>(catalog: &'a [Setting], choices: &[Choice]) -> Option<Vec<Cow<'a, Setting>>> {
+    // Každá voľba raz, programov mohlo ubudnúť. Dlhší zoznam sa ani neprezerá.
+    if choices.len() > catalog.len() + MAX_VANISHED {
         return None;
     }
     let mut seen = HashSet::new();
     let find = |Choice { id, text }: &Choice| {
-        let setting = catalog.settings.iter().find(|setting| setting.id == *id)?;
+        let setting = find(catalog, id)?;
         let fits = text.is_none() || setting.field().is_some();
         (seen.insert(id.clone()) && fits).then_some(setting)
     };
@@ -580,6 +588,7 @@ mod tests {
                 Place::VolumeLabel => Reading::Found(State::Label("Windows".to_owned())),
                 Place::NetworkLogin(_) => Reading::Found(State::NetworkLogin(None)),
                 Place::NetworkDrive(_) => Reading::Found(State::NetworkDrive(None)),
+                Place::BackgroundApp(_) | Place::Startup(_) => Reading::Absent("nie je".to_owned()),
             })
         }
 
@@ -608,7 +617,9 @@ mod tests {
             text: text.map(ToOwned::to_owned),
         });
         let choices: Vec<_> = choices.collect();
-        inspect(&embedded().unwrap(), &Example(edition), &choices, None)
+        let (catalog, system) = (embedded().unwrap().settings, &Example(edition));
+        let catalog = &catalog;
+        inspect(Words { catalog, system }, &choices, None)
     }
 
     #[test]
@@ -783,8 +794,9 @@ mod tests {
                 id: DRIVE.to_owned(),
                 text: None,
             }];
-            let system = Example(Edition::Pro);
-            let found = inspect(&embedded().unwrap(), &system, &choices, Some(&form));
+            let (catalog, system) = (embedded().unwrap().settings, &Example(Edition::Pro));
+            let catalog = &catalog;
+            let found = inspect(Words { catalog, system }, &choices, Some(&form));
             found.unwrap().remove(0)
         };
         let (path, missing) = (r"\\server\adresar", Password::Missing);
