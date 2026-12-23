@@ -112,7 +112,7 @@
     }
 
     .whole {
-      white-space: normal;
+      flex: 0 1 auto;
       text-align: right;
     }
 
