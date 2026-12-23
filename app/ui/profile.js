@@ -109,6 +109,7 @@ async function loadProfile(profile) {
   if (looks.includes(opened.look)) showLook(opened.look);
   else if (opened.look) notes.push("Vzhľad okna z profilu táto verzia nemá.");
   showTheme({ den: "light", noc: "dark" }[opened.theme]);
+  if (opened.diary !== null) byId("diary").checked = opened.diary;
   use(profile);
   // Názov počítača ostane v profile iba vtedy, keď ho tam človek už raz chcel.
   byId("profile-with-name").checked = wanted().some(({ view }) => view.field?.unique);

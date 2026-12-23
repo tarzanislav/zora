@@ -18,6 +18,11 @@
     "allow-save-profile",
     "allow-audit",
     "allow-open-settings",
-    "allow-restart"
+    "allow-restart",
+    "allow-note-activity",
+    "allow-keep-diary",
+    "allow-clear-diaries",
+    "allow-preview-report",
+    "allow-save-report"
   ]
 }

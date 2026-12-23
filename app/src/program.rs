@@ -10,6 +10,8 @@ use zora_helper::Session;
 use zora_helper::access::FolderAccess;
 
 use crate::run::Host;
+#[cfg(windows)]
+use crate::steps::Watched;
 
 /// Tento program, ako ho spustil človek, a jeho zoznam programov na inštaláciu.
 #[derive(Debug)]
@@ -44,7 +46,8 @@ impl Program {
         work: impl FnOnce(Session<'_>, &Host<'_>) -> T,
     ) -> Result<T, String> {
         let data = zora_helper::windows::data_folder()?;
-        let session = self.window.session(&catalog.settings, owner);
+        let mut session = self.window.session(&catalog.settings, owner);
+        session.system = Box::new(Watched(zora_win::ThisComputer));
         Ok(work(session, &self.host(catalog, Some(data))))
     }
 
@@ -61,7 +64,8 @@ impl Program {
             std::fs::create_dir_all(&data).map_err(|error| error.to_string())?;
             Some(data)
         };
-        let session = self.window.unattended(&catalog.settings);
+        let mut session = self.window.unattended(&catalog.settings);
+        session.system = Box::new(Watched(zora_win::ThisComputer));
         let host = Host {
             unattended: true,
             ..self.host(catalog, data)
@@ -80,7 +84,7 @@ impl Program {
         Host {
             words: zora_core::describe::Words {
                 catalog: &catalog.settings,
-                system: &zora_win::ThisComputer,
+                system: &Watched(zora_win::ThisComputer),
             },
             shop: zora_helper::supply::Shop {
                 programs: &self.list.programs,
@@ -112,7 +116,7 @@ pub fn with_drive(
     let drive = fill(&*session.system, settings, form, &secret)?;
     #[cfg(windows)]
     if let Some(drive) = drive {
-        session.system = Box::new(zora_win::Connector::new(drive, secret));
+        session.system = Box::new(Watched(zora_win::Connector::new(drive, secret)));
     }
     #[cfg(not(windows))]
     drop(drive);

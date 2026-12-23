@@ -28,6 +28,10 @@ pub struct Overview {
     warnings: Vec<String>,
     /// Prečo ZORA voľby konta nezmení.
     account_problem: Option<&'static str>,
+    /// Čo povedať o minulom spustení, ktoré sa neskončilo normálne. Doplní to `main`.
+    pub unfinished: Option<&'static str>,
+    /// Či sa píše podrobný denník.
+    pub diary: bool,
     pub groups: Vec<GroupView>,
     /// Dvojice volieb, ktoré sa navzájom vylučujú.
     rivals: Vec<[String; 2]>,
@@ -191,6 +195,8 @@ pub fn overview(
             .chain(warning(access))
             .collect(),
         account_problem,
+        unfinished: None,
+        diary: true,
         groups: groups.chain(programs::group(programs)).collect(),
         rivals: rivals(&catalog.settings),
     }

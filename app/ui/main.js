@@ -953,6 +953,7 @@ new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
     byId("warning-text").replaceChildren(...warnings);
     byId("warning").hidden = !warnings.length;
     accountProblem = overview.account_problem;
+    startHelp(overview);
     overview.groups.forEach(addGroup);
     for (const [one, other] of overview.rivals.map((pair) => pair.map((id) => settings.get(id)))) {
       one.rivals.push(other);

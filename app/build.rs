@@ -17,6 +17,11 @@ const COMMANDS: &[&str] = &[
     "audit",
     "open_settings",
     "restart",
+    "note_activity",
+    "keep_diary",
+    "clear_diaries",
+    "preview_report",
+    "save_report",
 ];
 
 fn main() {

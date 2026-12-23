@@ -56,6 +56,11 @@ const fn join<const N: usize>(parts: &[&str]) -> [u8; N] {
     joined
 }
 
+/// Commit, z ktorého je program zostavený. V zostave mimo GitHubu je prázdny.
+pub fn commit() -> &'static str {
+    COMMIT
+}
+
 /// Kľúče zabudované v tomto programe.
 pub fn embedded_keys() -> Result<Keys, &'static str> {
     Keys::parse(KEYS)

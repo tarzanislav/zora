@@ -1,0 +1,103 @@
+/* Nastavenia ZORY: denník a správa pre vývojára. Farby má od vzhľadu, je v strede okna. */
+#options {
+  width: min(600px, 100vw - 24px);
+  max-height: calc(100vh - 32px);
+  padding: 18px 20px;
+  overflow-y: auto;
+  border: 1.5px solid var(--muted);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 15px;
+
+  > * + * {
+    margin-top: 10px;
+  }
+
+  > h2 + p,
+  > label + p,
+  > label + textarea {
+    margin-top: 4px;
+  }
+
+  > .line + h2 {
+    margin-top: 20px;
+  }
+
+  .line,
+  #diary-ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .button {
+    height: 40px;
+    padding: 0 16px;
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    padding: 8px 10px;
+    border: 1.5px solid var(--muted);
+    border-radius: 8px;
+    background: var(--card);
+    color: inherit;
+    font: inherit;
+    resize: vertical;
+  }
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+
+  input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+}
+
+#diary-ask {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--picked);
+
+  p {
+    flex: 1 1 100%;
+  }
+}
+
+#options-text:empty {
+  display: none;
+}
+
+#report-shown {
+  max-height: 260px;
+  padding: 10px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--card);
+  font: 12px/1.5 Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+/* Kým sa pracuje, na nastavenia nie je čas. */
+[data-mode="work"] #help {
+  display: none;
+}
+
+#sheet-help {
+  margin-top: 4px;
+
+  button {
+    padding: 0;
+  }
+}

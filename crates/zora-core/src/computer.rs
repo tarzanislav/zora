@@ -10,7 +10,8 @@ use crate::describe::count;
 use crate::system::Windows;
 
 pub(crate) const GB: u64 = 1 << 30;
-const UNKNOWN: &str = "nezistené";
+/// Hodnota v prehľade, keď sa údaj zistiť nedal.
+pub const UNKNOWN: &str = "nezistené";
 /// Najdlhší názov, aký sa ukáže celý.
 const MAX_NAME: usize = 80;
 /// Koľko zariadení s chybou sa vymenuje.

@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="tiles.css">
     <link rel="stylesheet" href="profile.css">
     <link rel="stylesheet" href="audit.css">
+    <link rel="stylesheet" href="help.css">
+    <script src="help.js" defer></script>
     <script src="main.js" defer></script>
     <script src="profile.js" defer></script>
     <script src="audit.js" defer></script>
@@ -38,6 +40,7 @@
         </select>
         <button type="button" id="theme">Nočný režim</button>
         <button type="button" id="profile" popovertarget="profiles">Profil</button>
+        <button type="button" id="help" popovertarget="options">Nastavenia</button>
       </div>
     </header>
     <div id="parts" aria-hidden="true"></div>
@@ -97,6 +100,35 @@
       </div>
     </section>
 
+    <section id="options" popover aria-labelledby="options-name">
+      <h2 id="options-name">Nastavenia ZORY</h2>
+      <label class="switch">
+        <input type="checkbox" id="diary" aria-describedby="diary-about" checked>
+        Podrobný denník
+      </label>
+      <p id="diary-about">Zapisuje, čo v okne robíš a čo robí ZORA, aby sa dala nájsť chyba. Keď ho vypneš, ostane iba záznam zmien a krátky údaj o páde.</p>
+      <div class="line">
+        <button type="button" id="logs-show" class="button">Otvoriť priečinok so záznamami</button>
+        <button type="button" id="diary-clear" class="button">Zmazať denníky</button>
+      </div>
+      <div id="diary-ask" hidden>
+        <p>Zmazať denníky tohto počítača? Záznamy zmien a správy ostanú.</p>
+        <button type="button" id="diary-yes" class="button">Zmazať</button>
+        <button type="button" id="diary-no" class="button">Zrušiť</button>
+      </div>
+      <h2>Správa pre vývojára</h2>
+      <p>Jeden súbor o tom, čo sa stalo a v akom stave je počítač. ZORA ho nikam neposiela, pošleš ho sám. Nie je v ňom heslo k sieťovému disku, meno konta, názov počítača ani texty z polí.</p>
+      <label for="report-note">Čo sa stalo? Písať nemusíš. Heslá sem nepatria.</label>
+      <textarea id="report-note" rows="3" maxlength="1000"></textarea>
+      <div class="line">
+        <button type="button" id="report-view" class="button">Prezrieť obsah</button>
+        <button type="button" id="report-save" class="button main">Vytvoriť správu</button>
+        <button type="button" id="report-show" class="button" hidden>Ukázať súbor</button>
+      </div>
+      <p id="options-text" role="status"></p>
+      <pre id="report-shown" role="region" aria-label="Obsah správy" tabindex="0" hidden></pre>
+    </section>
+
     <main>
       <div id="choice">
         <nav id="groups" aria-label="Skupiny volieb"></nav>
@@ -108,6 +140,7 @@
         <progress id="progress" aria-labelledby="sheet-name" hidden></progress>
         <p id="step"></p>
         <p id="sheet-alert" class="note" role="alert"></p>
+        <p id="sheet-help" hidden><button type="button" id="sheet-report" class="quiet">Nepodarilo sa niečo? Vytvoriť správu pre vývojára</button></p>
         <div class="table" role="region" aria-labelledby="sheet-name" tabindex="0">
           <div id="sheet-lines"></div>
           <table>

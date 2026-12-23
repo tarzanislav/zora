@@ -18,6 +18,7 @@
 pub mod computer;
 pub mod console;
 mod desktop;
+pub mod diagnostics;
 pub mod download;
 mod drive;
 mod error;

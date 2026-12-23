@@ -28,6 +28,12 @@ const NEWEST_LIST: &str = "ZoznamProgramov";
 /// Najdlhší výsledok behu v znakoch. Je to krátky text pre človeka, nie záznam.
 const MAX_LAST_RUN: usize = 4000;
 
+/// Hodnota tamtiež: kde a prečo naposledy spadla časť s právami správcu.
+const LAST_ERROR: &str = "PoslednaChyba";
+
+/// Najdlhší text o páde v znakoch.
+const MAX_LAST_ERROR: usize = 1000;
+
 /// Záznamy zmien počítača.
 #[derive(Debug)]
 pub struct ComputerRecords {
@@ -91,10 +97,29 @@ impl ComputerRecords {
 
     /// Zapíše krátky výsledok behu. Je iba jeden, predošlý sa nahradí, a pridlhý sa skráti.
     pub fn write_last_run(&self, text: &str) -> Result<(), SystemError> {
-        let text = text.chars().take(MAX_LAST_RUN).collect();
+        self.write_text(LAST_RUN, text, MAX_LAST_RUN)
+    }
+
+    /// Zapíše, prečo časť s právami správcu spadla. Tiež je iba jeden a skráti sa.
+    pub fn write_last_error(&self, text: &str) -> Result<(), SystemError> {
+        self.write_text(LAST_ERROR, text, MAX_LAST_ERROR)
+    }
+
+    fn write_text(&self, value: &str, text: &str, max: usize) -> Result<(), SystemError> {
+        let text = text.chars().take(max).collect();
         let (kind, bytes) = encode(&RegistryData::String(text))?;
         let (key, _) = Key::create(Hive::LocalMachine, self.key)?;
-        key.set(LAST_RUN, kind, &bytes)
+        key.set(value, kind, &bytes)
+    }
+
+    /// Krátky výsledok posledného behu a posledný pád; čo chýba alebo sa nedá prečítať, je `None`.
+    pub fn last_texts(&self) -> [Option<String>; 2] {
+        [LAST_RUN, LAST_ERROR].map(|value| {
+            match registry::read(Hive::LocalMachine, self.key, value) {
+                Ok(Some(RegistryData::String(text))) => Some(text),
+                _ => None,
+            }
+        })
     }
 
     /// Najvyššie číslo zoznamu programov, s akým sa inštalovalo; nula, keď ešte s nijakým.

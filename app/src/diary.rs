@@ -1,0 +1,856 @@
+//! Podrobný denník: čo človek v okne robil, čo pritom robil program, ako dlho to trvalo a čo zlyhalo.
+//! Je pre toho, kto hľadá chybu a pri počítači nebol. Zmeny nastavení má záznam behu
+//! ([`crate::log`]), denník naň iba odkáže.
+//!
+//! Každý riadok je na disku hneď, takže ostane aj po páde. Nie je v ňom heslo, text z poľa, meno
+//! konta ani počítača a cesta v sieti: premenlivý text prejde cez [`Hidden`]. Čo pošle stránka, tomu sa
+//! neverí, má pevný limit dĺžky aj počtu.
+//!
+//! Denník sa dá vypnúť. Potom vznikne súbor, iba keď program spadne alebo sa okno neotvorí.
+
+use std::fmt::Write as _;
+use std::fs::{self, File};
+use std::io::{self, Write as _};
+use std::panic::{self, AssertUnwindSafe, PanicHookInfo, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use zora_core::choice::Choice;
+
+use crate::log::{Hidden, create_with, dated, listed, read, safe};
+use crate::run::{Host, Progress, Summary};
+use crate::view::{Finding, Kind};
+use crate::{open, profiles, program, site};
+
+/// Začiatok názvu súboru.
+const PREFIX: &str = "dennik";
+/// Koľko denníkov sa uchová.
+const KEEP: usize = 10;
+/// Najväčší denník v bajtoch.
+pub const LIMIT: usize = 512 * 1024;
+/// Koľko z neho ostáva na pád a na koniec.
+const RESERVE: usize = 32 * 1024;
+/// Najdlhší cudzí text na jednom riadku, v znakoch.
+const MAX_TEXT: usize = 4000;
+/// Najdlhší text a najviac chýb od stránky.
+const MAX_PAGE_TEXT: usize = 2000;
+const MAX_PAGE_ERRORS: u32 = 20;
+/// Najdlhší text tlačidla.
+const MAX_LABEL: usize = 80;
+/// Koľko pádov sa zapíše; zvyšok by bol ten istý dokola.
+const MAX_PANICS: u32 = 5;
+/// Ako dlho sa na konci čaká na kópiu vedľa programu.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+/// Posledný riadok denníka, ktorý sa skončil normálne.
+const END: &str = "Koniec denníka.";
+/// Čím sa začína riadok s chybou a s pádom. Hľadá ich správa pre vývojára.
+const TROUBLE: &str = "CHYBA";
+const PANIC: &str = "PÁD";
+
+/// Súbor v priečinku konta, ktorý hovorí, že denník je vypnutý. Nič v ňom nie je.
+const OFF: &str = "dennik-vypnuty";
+
+const CRASHED: &str = "ZORA pri tom urobila vlastnú chybu. Vytvor správu pre vývojára v ponuke \
+                       Nastavenia.";
+
+static DIARY: Mutex<Option<Diary>> = Mutex::new(None);
+/// Kedy sa program spustil.
+static START: OnceLock<Instant> = OnceLock::new();
+/// Či okno už žije. Pád jeho vlákna potom treba človeku povedať, okno po ňom zmizne.
+static WINDOW: AtomicBool = AtomicBool::new(false);
+/// Či sa stránka ohlásila.
+static PAGE: AtomicBool = AtomicBool::new(false);
+
+/// Kam sa píše.
+#[derive(Debug, Clone)]
+struct Place {
+    data: PathBuf,
+    beside: Option<PathBuf>,
+    computer: String,
+}
+
+/// Denník jedného spustenia.
+#[derive(Debug)]
+pub struct Diary {
+    start: Instant,
+    place: Place,
+    hidden: Hidden,
+    /// Riadky na začiatku každého súboru.
+    head: Vec<String>,
+    on: bool,
+    file: Option<Open>,
+    panics: u32,
+    page_errors: u32,
+    /// Koľko bajtov zapísala stránka.
+    page_size: usize,
+    /// Posledná činnosť človeka a koľkokrát sa hneď zopakovala.
+    last: (String, u32),
+    /// Posledný úplný výsledok zisťovania.
+    found: String,
+}
+
+/// Rozpísaný súbor. Text je aj v pamäti, správu tak ide vytvoriť, aj keď sa na disk zapisovať nedá.
+#[derive(Debug)]
+struct Open {
+    name: String,
+    text: String,
+    file: Option<(File, PathBuf)>,
+    copy: Option<Copy>,
+    full: bool,
+}
+
+/// Kópia vedľa programu. Píše ju vlastné vlákno, pomalý kľúč ani sieť tak okno nezdržia.
+#[derive(Debug)]
+struct Copy {
+    lines: Sender<String>,
+    done: Receiver<()>,
+}
+
+impl Copy {
+    /// Založí kópiu a na oboch miestach zmaže staré denníky.
+    fn start(place: Place, name: String) -> Self {
+        let (lines, received) = channel::<String>();
+        let (finished, done) = channel();
+        std::thread::spawn(move || {
+            forget_old(&place.data, &place.computer, KEEP);
+            if let Some(beside) = &place.beside {
+                match create(beside, &name) {
+                    Ok((mut file, _)) => {
+                        forget_old(beside, &place.computer, KEEP);
+                        for line in received {
+                            if file.write_all(line.as_bytes()).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    Err(error) => foreign("kópia vedľa programu nebude: ", &error.to_string()),
+                }
+            }
+            drop(finished);
+        });
+        Self { lines, done }
+    }
+}
+
+fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    create_with(parent, name, site::keep_own(File::options().write(true)))
+}
+
+/// Či je to denník tohto počítača. Na kľúči môžu byť aj denníky iných.
+fn is_own(name: &str, computer: &str) -> bool {
+    let rest = name
+        .strip_prefix(PREFIX)
+        .and_then(|rest| rest.strip_prefix('-')?.strip_prefix(&safe(computer)))
+        .and_then(|rest| rest.strip_prefix('-')?.strip_suffix(".txt"));
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let lengths = rest.map(|rest| {
+        let parts = rest.split('-');
+        parts
+            .map(|part| if digits(part) { part.len() } else { 0 })
+            .collect::<Vec<_>>()
+    });
+    // rok-mesiac-deň-čas a prípadne poradie v tej istej sekunde
+    matches!(lengths.as_deref(), Some([4, 2, 2, 6] | [4, 2, 2, 6, 1..=3]))
+}
+
+/// Denníky tohto počítača od najnovšieho.
+pub fn all(parent: &Path, computer: &str) -> Vec<PathBuf> {
+    listed(parent, |name| is_own(name, computer))
+}
+
+/// Nechá iba `keep` najnovších. Rozpísaný denník iného okna sa zmazať nedá.
+fn forget_old(parent: &Path, computer: &str, keep: usize) {
+    for old in all(parent, computer).into_iter().skip(keep) {
+        let _ = fs::remove_file(old);
+    }
+}
+
+/// Skráti cudzí text.
+pub fn cut(text: &str, max: usize) -> String {
+    let mut chars = text.chars();
+    let mut short: String = chars.by_ref().take(max).collect();
+    if chars.next().is_some() {
+        short.push_str("… (skrátené)");
+    }
+    short
+}
+
+/// Označenie, ktoré prišlo zo stránky: iba znaky, aké označenia majú.
+fn token(id: &str) -> String {
+    let known = |c: char| c.is_ascii_alphanumeric() || ".-_".contains(c);
+    let id = cut(id, 64);
+    if !id.is_empty() && id.chars().all(known) {
+        id
+    } else {
+        "?".to_owned()
+    }
+}
+
+impl Diary {
+    fn new(place: Place, hidden: Hidden, head: Vec<String>, on: bool) -> Self {
+        let mut diary = Self {
+            start: *START.get_or_init(Instant::now),
+            place,
+            hidden,
+            head,
+            on,
+            file: None,
+            panics: 0,
+            page_errors: 0,
+            page_size: 0,
+            last: Default::default(),
+            found: String::new(),
+        };
+        if on {
+            diary.open();
+        }
+        diary
+    }
+
+    /// Začne súbor. Keď sa nedá, práca pokračuje a denník je iba v pamäti.
+    fn open(&mut self) {
+        let now = program::local_time(None).unwrap_or_default();
+        let name = dated(PREFIX, &self.place.computer, now);
+        // Priečinok konta pri prvom spustení ešte nie je.
+        let file =
+            fs::create_dir_all(&self.place.data).and_then(|()| create(&self.place.data, &name));
+        let (file, problem) = match file {
+            Ok(file) => (Some(file), None),
+            Err(error) => (None, Some(error)),
+        };
+        self.file = Some(Open {
+            text: String::new(),
+            file,
+            copy: Some(Copy::start(self.place.clone(), name.clone())),
+            name,
+            full: false,
+        });
+        let [year, month, day, hour, minute, second] = now;
+        let begun = format!("Začiatok: {day}. {month}. {year} {hour}:{minute:02}:{second:02}");
+        for line in self.head.clone().iter().chain([
+            &begun,
+            &"Číslo na začiatku riadka je čas od štartu programu v milisekundách.".to_owned(),
+            &String::new(),
+        ]) {
+            self.append(line);
+        }
+        if let Some(error) = problem {
+            self.trouble("denník sa v profile konta nedá zapísať", &error.to_string());
+        }
+    }
+
+    fn append(&mut self, line: &str) {
+        let Some(open) = &mut self.file else {
+            return;
+        };
+        let line = format!("{}\r\n", line.trim_end());
+        open.text.push_str(&line);
+        if let Some((file, _)) = &mut open.file
+            && file.write_all(line.as_bytes()).is_err()
+        {
+            open.file = None;
+        }
+        if let Some(copy) = &open.copy {
+            // Keď sa kópia písať nedá, vlákno už skončilo.
+            let _ = copy.lines.send(line);
+        }
+    }
+
+    /// Zapíše riadok s časom. `vital` je pád a koniec: majú miesto aj v plnom denníku.
+    fn write(&mut self, text: &str, vital: bool) {
+        let (_, repeated) = std::mem::take(&mut self.last);
+        if repeated > 0 {
+            self.write(&format!("človek: to isté ešte {repeated}×"), false);
+        }
+        let time = self.start.elapsed().as_millis();
+        let Some(open) = &mut self.file else {
+            return;
+        };
+        let line = format!("{time:>8}  {text}");
+        let room = if vital { LIMIT } else { LIMIT - RESERVE };
+        if open.text.len() + line.len() + 2 > room {
+            if !std::mem::replace(&mut open.full, true) {
+                self.append(&format!(
+                    "{time:>8}  Denník je plný, ďalej je v ňom iba pád alebo koniec."
+                ));
+            }
+        } else {
+            self.append(&line);
+        }
+    }
+
+    /// Slová programu.
+    fn note(&mut self, text: &str) {
+        if self.on {
+            self.write(text, false);
+        }
+    }
+
+    fn clean(&self, text: &str) -> String {
+        // Najprv čistenie, skrátením by z mena ostal nespoznaný kus.
+        cut(&self.hidden.clean(&cut(text, 4 * MAX_TEXT)), MAX_TEXT)
+    }
+
+    fn trouble(&mut self, what: &str, error: &str) {
+        let line = format!("{TROUBLE} {what}: {}", self.clean(error));
+        self.note(&line);
+    }
+
+    /// Zapíše pád. Aj vypnutý denník preň začne súbor.
+    fn panic(&mut self, text: &str) {
+        self.panics += 1;
+        if self.panics <= MAX_PANICS {
+            let line = format!("{PANIC} {}", self.clean(text));
+            self.demand(&line);
+        }
+    }
+
+    fn demand(&mut self, line: &str) {
+        if self.file.is_none() {
+            self.open();
+            self.write(
+                "Podrobný denník je vypnutý, toto je iba údaj o chybe.",
+                true,
+            );
+        }
+        self.write(line, true);
+    }
+
+    fn end(&mut self) {
+        if self.file.is_none() {
+            return;
+        }
+        self.write(END, true);
+        let copy = self.file.take().and_then(|open| open.copy);
+        if let Some(Copy { lines, done }) = copy {
+            drop(lines);
+            // Skončí sa zavretím druhej strany, nie správou.
+            let _ = done.recv_timeout(PATIENCE);
+        }
+    }
+
+    fn switch(&mut self, on: bool) {
+        if self.on == on {
+            return;
+        }
+        if on {
+            self.end();
+            self.on = true;
+            self.open();
+            self.write("Podrobný denník sa začína nanovo.", false);
+        } else {
+            self.note("Podrobný denník sa vypol.");
+            self.end();
+            self.on = false;
+        }
+    }
+
+    /// Čo človek urobil. Text aj označenia pochádzajú od stránky.
+    fn activity(&mut self, Activity { what, id, text }: &Activity) {
+        if !self.on {
+            return;
+        }
+        if *what == What::Problem {
+            self.page_errors += 1;
+            if self.page_errors < MAX_PAGE_ERRORS {
+                self.trouble("stránky", &cut(text, MAX_PAGE_TEXT));
+            } else if self.page_errors == MAX_PAGE_ERRORS {
+                self.trouble("stránky", "je ich priveľa, ďalšie sa nezapíšu");
+            }
+            return;
+        }
+        let id = token(id);
+        let text = cut(&self.clean(&cut(text, MAX_LABEL)), MAX_LABEL);
+        let line = match what {
+            What::Press => format!("človek: stlačil „{text}“ [{id}]"),
+            What::Check => format!("človek: zaškrtol {id}"),
+            What::Uncheck => format!("človek: odškrtol {id}"),
+            What::Open => format!("človek: otvoril voľbu {id}"),
+            What::Typed => format!("človek: písal do poľa {id}"),
+            What::Choose => format!("človek: vybral „{text}“ [{id}]"),
+            What::Screen => format!("okno: obrazovka {id}"),
+            What::Look => format!("okno: vzhľad {id}"),
+            What::Problem => return,
+        };
+        if self.last.0 == line {
+            self.last.1 += 1;
+            return;
+        }
+        // Stránka nesmie minúť miesto, ktoré patrí programu.
+        self.page_size += line.len();
+        if self.page_size <= LIMIT / 2 {
+            self.write(&line, false);
+            self.last = (line, 0);
+        }
+    }
+
+    /// Výsledok zisťovania: najprv to, čo sa zistiť nedalo, aj s dôvodom.
+    fn findings(&mut self, findings: &[Finding], typed: &[String]) {
+        if !self.on {
+            return;
+        }
+        let hidden = with_typed(&self.hidden, typed);
+        let mut lines = Vec::new();
+        for row in findings.iter().filter(|row| row.kind == Kind::Unknown) {
+            let reason = hidden.clean(row.reason.as_deref().unwrap_or("bez dôvodu"));
+            lines.push(format!("nedá sa zistiť {}: {reason}", token(&row.id)));
+        }
+        let mut labels: Vec<&str> = findings.iter().map(|row| row.label).collect();
+        labels.sort_unstable();
+        labels.dedup();
+        for label in labels {
+            let same = findings.iter().filter(|row| row.label == label);
+            let ids: Vec<String> = same.map(|row| token(&row.id)).collect();
+            lines.push(format!("{label} ({}): {}", ids.len(), ids.join(", ")));
+        }
+        let found = lines.join("\n");
+        if found == self.found {
+            return self.note(&format!(
+                "zistené ({}): rovnako ako naposledy",
+                findings.len()
+            ));
+        }
+        for line in lines {
+            self.note(&format!("    {}", cut(&line, MAX_TEXT)));
+        }
+        self.found = found;
+    }
+}
+
+/// Doplní texty, ktoré človek napísal do polí. Jediné písmeno by zmizlo aj z vety programu.
+fn with_typed(hidden: &Hidden, typed: &[String]) -> Hidden {
+    let mut hidden = hidden.clone();
+    for text in typed.iter().filter(|text| text.chars().count() > 1) {
+        hidden.add(text.clone(), "<text z poľa>");
+    }
+    hidden
+}
+
+/// Čo stránka hlási.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Activity {
+    what: What,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    text: String,
+}
+
+/// Druh hlásenia.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum What {
+    Press,
+    Check,
+    Uncheck,
+    Open,
+    Typed,
+    Choose,
+    Screen,
+    Look,
+    /// Chyba v kóde stránky.
+    Problem,
+}
+
+fn with(act: impl FnOnce(&mut Diary)) {
+    if let Some(diary) = &mut *open(&DIARY) {
+        act(diary);
+    }
+}
+
+/// Slová programu, nič z počítača v nich nesmie byť.
+pub fn note(text: &str) {
+    with(|diary| diary.note(text));
+}
+
+/// Slová programu a za nimi text, v ktorom môže byť čokoľvek.
+pub fn foreign(own: &str, text: &str) {
+    with(|diary| {
+        let line = format!("{own}{}", diary.clean(text));
+        diary.note(&line);
+    });
+}
+
+/// Chyba: čo sa nepodarilo a prečo.
+pub fn trouble(what: &str, error: &str) {
+    with(|diary| diary.trouble(what, error));
+}
+
+/// Čo hlási stránka.
+pub fn activity(activity: &Activity) {
+    with(|diary| diary.activity(activity));
+}
+
+/// Hlásenia skrytej časti.
+pub fn helper(text: &str) {
+    note(&format!("skrytá časť: {text}"));
+    // Kódom 101 sa končí program v Ruste, ktorý spadol. Prečo, nechal v registri.
+    if text.ends_with(" 101")
+        && let [_, Some(reason)] = site::last_texts()
+    {
+        trouble("skrytej časti", &reason);
+    }
+}
+
+/// S ktorými voľbami príkaz pracuje.
+pub fn selection(choices: &[Choice]) {
+    let ids: Vec<String> = choices.iter().map(|choice| token(&choice.id)).collect();
+    note(&format!(
+        "    voľby ({}): {}",
+        ids.len(),
+        cut(&ids.join(", "), MAX_TEXT)
+    ));
+}
+
+/// Výsledok zisťovania. `typed` sú texty z polí, ktoré v dôvode byť nesmú.
+pub fn findings(findings: &[Finding], typed: &[String]) {
+    with(|diary| diary.findings(findings, typed));
+}
+
+/// Kroky behu, ako ich hlási oknu.
+pub fn progress(message: &Progress) {
+    let line = match message {
+        Progress::Asking => "beh: čaká na povolenie Windows".to_owned(),
+        Progress::Confirming => "beh: čaká na potvrdenie programov v okienku".to_owned(),
+        Progress::Started { id } => format!("beh: začína sa {}", token(id)),
+        Progress::Done { row, done, total } => {
+            format!("beh: {done}/{total} {}: {}", token(&row.id), row.label)
+        }
+        // Stačí začiatok, koniec a štvrtiny.
+        Progress::Downloading { id, percent } if percent % 25 == 0 => {
+            format!("beh: sťahuje sa {}, {percent} %", token(id))
+        }
+        Progress::Downloading { .. } => return,
+        Progress::Stay => "okno sa pokúsil niekto zavrieť počas práce".to_owned(),
+    };
+    note(&line);
+}
+
+/// Ako beh dopadol a kde je jeho záznam. Dôvody sú v ňom.
+pub fn finished(summary: &Summary) {
+    note(&format!("beh: {}", summary.title));
+    let name = summary.file.as_ref().and_then(|file| file.file_name());
+    if let Some(name) = name {
+        foreign("beh: podrobnosti sú v zázname ", &name.to_string_lossy());
+    }
+    for problem in summary
+        .lines
+        .iter()
+        .filter(|line| line.starts_with("Pozor"))
+    {
+        trouble("behu", problem);
+    }
+}
+
+/// Vykoná príkaz stránky a zapíše jeho trvanie a výsledok. Vlastnú chybu programu zmení na chybu
+/// príkazu, stránka by inak čakala navždy. `typed` sú texty z polí, v chybe sa nahradia.
+pub fn command<T>(
+    name: &str,
+    typed: &[String],
+    act: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let start = Instant::now();
+    note(&format!("{name}: začiatok"));
+    let result = catch_unwind(AssertUnwindSafe(act)).unwrap_or_else(|_| Err(CRASHED.to_owned()));
+    let took = start.elapsed().as_millis();
+    match &result {
+        Ok(_) => note(&format!("{name}: v poriadku, {took} ms")),
+        Err(error) => with(|diary| {
+            let error = with_typed(&diary.hidden, typed).clean(error);
+            diary.trouble(&format!("{name} po {took} ms"), &error);
+        }),
+    }
+    result
+}
+
+/// Začne denník tohto spustenia. Či má byť zapnutý, určí profil `profile` vedľa programu, inak konto.
+/// Vráti, čo povedať o minulom spustení, ak sa neskončilo normálne.
+pub fn begin(
+    host: &Host<'_>,
+    what: &str,
+    site: &site::Site,
+    profile: &str,
+) -> Option<&'static str> {
+    let data = host.data.clone()?;
+    let from_profile = profiles::read(host, profiles::Shelf::Program, profile, host.words.catalog);
+    let from_profile = from_profile.ok().flatten();
+    let from_profile = from_profile.and_then(|loaded| loaded.profile.diary);
+    let on = from_profile.unwrap_or_else(|| fs::symlink_metadata(data.join(OFF)).is_err());
+    let previous = previous(&data, &host.computer);
+    let mut hidden = host.hidden.clone();
+    hidden.add(safe(&host.computer), "<počítač>");
+    let mut head = vec![title("denník", what)];
+    head.extend(site.lines().map(|line| hidden.clean(&line)));
+    let place = Place {
+        data,
+        beside: host.beside.clone(),
+        computer: host.computer.clone(),
+    };
+    let mut diary = Diary::new(place, hidden, head, on);
+    diary.note("program je pripravený");
+    let offer = match previous {
+        Previous::Fine => None,
+        Previous::Off => {
+            diary.note("minulé spustenie nemá koniec, počítač sa však medzitým vypol");
+            None
+        }
+        Previous::Broken => {
+            diary.note("minulé spustenie sa neskončilo normálne");
+            Some(
+                "Minulé spustenie ZORY sa neskončilo normálne. Ak nevieš prečo, vytvor správu pre \
+                 vývojára.",
+            )
+        }
+    };
+    *open(&DIARY) = Some(diary);
+    offer
+}
+
+/// Prvý riadok denníka aj správy.
+pub fn title(kind: &str, what: &str) -> String {
+    let commit = match zora_core::stamp::commit() {
+        "" => "neuvedený",
+        commit => commit,
+    };
+    let version = env!("CARGO_PKG_VERSION");
+    format!("ZORA {version}, commit {commit} – {kind}, {what}")
+}
+
+/// Ako sa skončilo minulé spustenie.
+#[derive(Debug, PartialEq, Eq)]
+enum Previous {
+    Fine,
+    /// Koniec chýba, ale počítač sa medzitým vypol.
+    Off,
+    Broken,
+}
+
+fn previous(data: &Path, computer: &str) -> Previous {
+    let mut diaries = all(data, computer).into_iter();
+    let Some(last) = diaries.find(|path| !site::is_written(path)) else {
+        return Previous::Fine;
+    };
+    // Keď sa prečítať nedá, nič sa netvrdí.
+    let Ok(text) = read(&last, 2 * LIMIT) else {
+        return Previous::Fine;
+    };
+    if is_ended(&text) {
+        return Previous::Fine;
+    }
+    let time = fs::metadata(&last).and_then(|about| about.modified());
+    let crashed = text.lines().any(|line| is_line(line, PANIC));
+    if !crashed && time.is_ok_and(site::restarted_since) {
+        Previous::Off
+    } else {
+        Previous::Broken
+    }
+}
+
+/// Riadok bez času, ak ho zapísal denník sám.
+fn without_time(line: &str) -> Option<&str> {
+    let (time, text) = line.trim_start().split_once("  ")?;
+    let number = !time.is_empty() && time.bytes().all(|byte| byte.is_ascii_digit());
+    number.then_some(text)
+}
+
+fn is_line(line: &str, start: &str) -> bool {
+    without_time(line).is_some_and(|text| text.starts_with(start))
+}
+
+/// Či sa denník skončil normálne.
+pub fn is_ended(text: &str) -> bool {
+    let last = text.lines().rfind(|line| !line.trim().is_empty());
+    last.and_then(without_time) == Some(END)
+}
+
+/// Riadky o chybách a pádoch.
+pub fn troubles(text: &str) -> impl Iterator<Item = &str> {
+    let wanted = |line: &&str| is_line(line, TROUBLE) || is_line(line, PANIC);
+    text.lines().filter(wanted)
+}
+
+/// Názov a text rozpísaného denníka.
+pub fn current() -> Option<(String, String)> {
+    let diary = open(&DIARY);
+    let open = diary.as_ref()?.file.as_ref()?;
+    Some((open.name.clone(), open.text.clone()))
+}
+
+/// Či sa podrobný denník píše.
+pub fn is_on() -> bool {
+    open(&DIARY).as_ref().is_none_or(|diary| diary.on)
+}
+
+/// Zapne alebo vypne denník pre toto spustenie, napríklad podľa načítaného profilu.
+pub fn switch(on: bool) {
+    with(|diary| diary.switch(on));
+}
+
+/// Zapne alebo vypne denník a zapamätá si to pre konto.
+pub fn remember(host: &Host<'_>, on: bool) -> Result<(), String> {
+    switch(on);
+    let data = host.data.as_ref().ok_or("Priečinok konta chýba.")?;
+    let mark = data.join(OFF);
+    let done = if on {
+        match fs::remove_file(mark) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    } else {
+        match fs::create_dir_all(data).and_then(|()| File::create_new(mark)) {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            result => result.map(drop),
+        }
+    };
+    done.map_err(|error| format!("Platí to iba teraz, zapamätať sa to nepodarilo: {error}"))
+}
+
+/// Zmaže denníky tohto počítača na oboch miestach. Zapnutý denník potom začne nový.
+pub fn clear(host: &Host<'_>) -> Result<(), String> {
+    let mut on = false;
+    with(|diary| {
+        on = diary.on;
+        diary.switch(false);
+        diary.end();
+    });
+    let places = [host.data.as_deref(), host.beside.as_deref()];
+    let mut failed = 0;
+    for parent in places.into_iter().flatten() {
+        for path in all(parent, &host.computer) {
+            failed += usize::from(fs::remove_file(path).is_err());
+        }
+    }
+    switch(on);
+    if failed == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "Niektoré denníky sa zmazať nedali ({failed}). Zavri iné okná ZORY a skús to znova."
+        ))
+    }
+}
+
+/// Normálny koniec programu.
+pub fn end() {
+    with(Diary::end);
+}
+
+/// Kde je denník, pre človeka.
+pub fn place() -> Option<PathBuf> {
+    let diary = open(&DIARY);
+    let (_, path) = diary.as_ref()?.file.as_ref()?.file.as_ref()?;
+    Some(path.clone())
+}
+
+/// Chyba, pre ktorú sa okno neotvorilo. Zapíše sa aj do vypnutého denníka.
+pub fn window_failed(error: &str) {
+    with(|diary| {
+        let line = format!("{TROUBLE} okno sa neotvorilo: {}", diary.clean(error));
+        diary.demand(&line);
+    });
+}
+
+/// Okno sa začína kresliť.
+pub fn window_lives() {
+    WINDOW.store(true, Ordering::Relaxed);
+    note("okno: vytvorené");
+}
+
+/// Stránka sa ohlásila.
+pub fn page_lives() {
+    PAGE.store(true, Ordering::Relaxed);
+}
+
+/// Prázdne okno by inak nepovedalo nič. Vlákno iba spí.
+pub fn watch_page() {
+    const LATE: Duration = Duration::from_secs(60);
+    std::thread::spawn(|| {
+        std::thread::sleep(LATE);
+        if !PAGE.load(Ordering::Relaxed) {
+            window_failed("stránka sa ani po minúte neohlásila");
+            site::tell(&format!(
+                "Okno ZORY sa zatiaľ nenačítalo. Ak ostane prázdne, zatvor ho a vytvor správu pre \
+                 vývojára: stlač Win + R a napíš cestu k programu a za ňu medzeru a {}.",
+                crate::report::SWITCH
+            ));
+        }
+    });
+}
+
+/// Odteraz sa každý pád zapíše: do denníka, a kde nie je, teda v časti s právami správcu, do registra.
+/// Volá sa ako prvé, nič pritom nenačíta.
+pub fn watch_panics() {
+    START.get_or_init(Instant::now);
+    let before = panic::take_hook();
+    panic::set_hook(Box::new(move |info| {
+        crashed(&described(info));
+        before(info);
+    }));
+}
+
+fn crashed(text: &str) {
+    let written = match patiently() {
+        Some(mut diary) => match &mut *diary {
+            Some(diary) => {
+                diary.panic(text);
+                true
+            }
+            None => false,
+        },
+        // Denník drží vlákno, ktoré práve spadlo.
+        None => false,
+    };
+    if !written {
+        let hidden = Hidden::new(site::names());
+        site::save_last_error(&hidden.clean(text));
+    }
+    let main = std::thread::current().name() == Some("main");
+    if main && WINDOW.load(Ordering::Relaxed) {
+        let place = place().map_or_else(String::new, |place| {
+            format!(" Čo sa stalo, je v súbore\n{}", place.display())
+        });
+        site::tell(&format!(
+            "ZORA sa nečakane ukončila.{place}\n\nSpusti ju znova a ponúkne ti vytvoriť správu pre \
+             vývojára."
+        ));
+    }
+}
+
+/// Denník do sekundy, alebo nič. Pád mohol prísť, práve keď ho to isté vlákno držalo.
+fn patiently() -> Option<MutexGuard<'static, Option<Diary>>> {
+    for _ in 0..100 {
+        match DIARY.try_lock() {
+            Ok(diary) => return Some(diary),
+            Err(TryLockError::Poisoned(diary)) => return Some(diary.into_inner()),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    None
+}
+
+/// Miesto v kóde a text pádu.
+fn described(info: &PanicHookInfo<'_>) -> String {
+    let mut text = String::new();
+    if let Some(place) = info.location() {
+        let _ = write!(text, "{}:{}: ", short(place.file()), place.line());
+    }
+    text + info.payload_as_str().unwrap_or("bez textu")
+}
+
+/// Súbor kódu bez priečinkov toho, kto program zostavil: od názvu knižnice po súbor.
+fn short(file: &str) -> String {
+    let parts: Vec<&str> = file.split(['/', '\\']).collect();
+    let source = parts.iter().rposition(|part| *part == "src");
+    let start = source.map_or(parts.len() - 1, |source| source.saturating_sub(1));
+    parts[start..].join("/")
+}
+
+#[cfg(test)]
+#[path = "tests/diary.rs"]
+mod tests;

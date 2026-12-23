@@ -31,6 +31,7 @@ fn everything() -> Profile {
         theme: Some(Theme::Night),
         choices: choices.collect(),
         drive: Some(address("S", r"\\server\adresar\dokumenty", "Žofia")),
+        diary: Some(false),
     }
 }
 
@@ -52,6 +53,27 @@ fn profile_survives_the_way_there_and_back() {
         // Poznámkový blok pridá značku kódovania a konce riadkov Windows
         let edited = format!("\u{feff}{}", text.replace('\n', "\r\n"));
         assert!(read(&edited).is_ok());
+    }
+}
+
+/// Profily bez denníka majú stále prvú verziu formátu, takže platia staršie súbory aj staršia ZORA.
+#[test]
+fn only_a_profile_about_the_diary_has_the_newer_format() {
+    let catalog = catalog();
+    for (diary, format, field) in [
+        (None, 1, None),
+        (Some(false), 2, Some("\"dennik\": false")),
+        (Some(true), 2, Some("\"dennik\": true")),
+    ] {
+        let profile = Profile {
+            diary,
+            ..Profile::default()
+        };
+        let text = profile.to_json(&catalog, &[]).unwrap();
+        assert!(text.contains(&format!("\"format\": {format}")), "{text}");
+        assert_eq!(text.contains("dennik"), field.is_some());
+        assert!(field.is_none_or(|field| text.contains(field)));
+        assert_eq!(read(&text).unwrap().profile.diary, diary);
     }
 }
 
@@ -201,7 +223,8 @@ fn wrong_file_is_refused_with_a_reason() {
         ("{}", "nie je profil"),
         (r#"{"format":"1","volby":[]}"#, "nie je profil"),
         (r#"{"format":0,"volby":[]}"#, "nie je profil"),
-        (r#"{"format":2,"nove":1}"#, "novšej ZORY"),
+        (r#"{"format":3,"nove":1}"#, "novšej ZORY"),
+        (r#"{"format":2,"volby":[],"dennik":"nie"}"#, "zlú hodnotu"),
         (r#"{"format":1}"#, "niečo chýba"),
         (r#"{"format":1,"volby":[],"prikaz":"x"}"#, "nepatrí"),
         (r#"{"format":1,"volby":[],"volby":[]}"#, "opakuje"),

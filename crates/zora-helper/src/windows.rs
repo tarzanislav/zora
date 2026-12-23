@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zora_core::catalog::{Setting, embedded};
 use zora_core::programs::{Added, Day, Entry, Found, Identity, Program, embedded as programs};
@@ -13,8 +13,8 @@ use zora_core::record::Record;
 use zora_core::system::SystemError;
 use zora_win::files::{free_space, lock_file, open_folder};
 use zora_win::pipe::{self, Pipe};
-pub use zora_win::process::show_message;
-use zora_win::process::{self, Rights};
+use zora_win::process::{self, Process};
+pub use zora_win::process::{Rights, show_message};
 use zora_win::records::{ComputerRecords, ProgramRecords};
 use zora_win::screen::has_screen;
 use zora_win::security::{describe, local_app_data, random_key};
@@ -359,7 +359,11 @@ pub struct Window {
     program: PathBuf,
     locked: Result<File, String>,
     rights: Rights,
+    note: Note,
 }
+
+/// Komu povedať, čo robí skrytá časť. Text je celý z programu, nič z počítača v ňom nie je.
+pub type Note = fn(&str);
 
 impl Window {
     fn new(program: PathBuf) -> Result<Self, String> {
@@ -371,7 +375,18 @@ impl Window {
             program: without_prefix(program),
             locked,
             rights: process::rights().map_err(text)?,
+            note: |_| {},
         })
+    }
+
+    /// Odteraz sa bude hlásiť začiatok a koniec skrytej časti. Hlási ich aj iné vlákno.
+    pub fn watch_helper(&mut self, note: Note) {
+        self.note = note;
+    }
+
+    /// S akými právami program beží.
+    pub fn rights(&self) -> Rights {
+        self.rights
     }
 
     /// Či sa smie otvoriť okno s WebView2. Po voľbe „Spustiť ako správca“ nie: premennou prostredia
@@ -472,18 +487,34 @@ impl Window {
         self.locked.as_ref().map_err(Clone::clone)?;
         let key = random_key().map_err(text)?;
         let server = pipe::Server::create(&key).map_err(text)?;
+        let asked = Instant::now();
+        (self.note)("Windows sa pýta na povolenie");
         let helper =
             match process::launch_elevated(&self.program, &format!("{SWITCH} {key}"), owner) {
                 Ok(Some(helper)) => helper,
-                Ok(None) => return Err(REFUSED.to_owned()),
+                Ok(None) => {
+                    (self.note)("povolenie nikto nepotvrdil");
+                    return Err(REFUSED.to_owned());
+                }
                 Err(SystemError::Denied) => {
                     return Err("správca počítača nedovoľuje práva správcu potvrdiť".to_owned());
                 }
                 Err(error) => return Err(format!("práva správcu sa nepodarilo získať: {error}")),
             };
-        let pipe = server.accept(&helper, CONNECT).map_err(text)?;
-        Ok(Box::new(pipe))
+        let waited = asked.elapsed().as_millis();
+        (self.note)(&format!("spustená, na povolenie sa čakalo {waited} ms"));
+        let pipe = server.accept(&helper, CONNECT).map_err(text);
+        report_end(helper, self.note);
+        Ok(Box::new(pipe?))
     }
+}
+
+/// Povie, ako skrytá časť skončila. Čaká na to vlastné vlákno, práca sa tým nezdrží.
+fn report_end(helper: Process, note: Note) {
+    std::thread::spawn(move || match helper.wait() {
+        Ok(code) => note(&format!("skončila, kód {code}")),
+        Err(error) => note(&format!("jej koniec sa nedá zistiť: {error}")),
+    });
 }
 
 /// Skrytá časť v inom vlákne tohto programu, ktorý práva správcu už má. Pravidlá aj záznamy má tie

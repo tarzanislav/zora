@@ -3,6 +3,7 @@
 //! namiesto záznamu uloží krátky výsledok do registra.
 //!
 //! Program pozná iba dva tvary: `--bez-otazok <názov profilu>` a `--iba-ukaz <názov profilu>`.
+//! Tretí tvar, `--sprava`, patrí k [`crate::report`].
 //! Profil je údaj, ktorému sa neverí, rovnako ako výber z okna.
 
 use std::collections::BTreeMap;
@@ -17,10 +18,12 @@ use zora_core::profile::{Loaded, check_name};
 use zora_core::programs::PREFIX;
 use zora_helper::Session;
 
+use crate::diary;
 use crate::log::Hidden;
 use crate::profiles::{Shelf, is_unique, read};
 use crate::program::Program;
 use crate::run::{Host, Summary, hidden, refuse, set, show, typed};
+use crate::site;
 use crate::view::Kind;
 
 /// Platí všetko, čo profil chce.
@@ -55,6 +58,7 @@ pub fn wanted() -> bool {
 pub fn run(program: &Program, catalog: &Catalog) -> ExitCode {
     std::thread::spawn(|| {
         std::thread::sleep(LIMIT);
+        diary::trouble("behu", "neskončil do 30 minút, program sa ukončuje");
         std::process::exit(NOT_STARTED.into());
     });
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -63,7 +67,14 @@ pub fn run(program: &Program, catalog: &Catalog) -> ExitCode {
         program.save_last_run("Beh bez otázok sa začal a ešte neskončil.");
     }
     let done = program.unattended(catalog, |session, host| {
-        perform(session, host, &args, elevated)
+        // S právami správcu sa do súborov konta nezapisuje, `host` vtedy priečinok nemá.
+        let profile = args.get(1).and_then(|name| name.to_str());
+        let site = site::Site::new(program);
+        diary::begin(host, "beh bez otázok", &site, profile.unwrap_or_default());
+        let done = perform(session, host, &args, elevated);
+        diary::note(&format!("návratový kód {}", done.0));
+        diary::end();
+        done
     });
     let Ok((code, result)) = done else {
         return ExitCode::from(NOT_STARTED);
@@ -104,12 +115,13 @@ pub fn perform(
             &[],
             &host,
             &AtomicBool::new(false),
-            &|_| {},
+            &|message| diary::progress(&message),
         ) {
             Ok(summary) => summary,
             Err(reason) => return refused(&host, NOT_STARTED, &reason),
         }
     };
+    diary::finished(&summary);
     let code = judge(&summary, &host, elevated);
     let mut lines = vec![summary.title.to_owned()];
     // Slová programu sa nečistia: skupina „volieb“ by v nich svojou značkou prezradila samu seba.
@@ -167,11 +179,9 @@ fn prepare<'a>(host: &Host<'a>, args: &[OsString]) -> Result<Task<'a>, String> {
         [Some("--bez-otazok"), Some(name)] => (false, name),
         [Some("--iba-ukaz"), Some(name)] => (true, name),
         _ => {
-            return Err(
-                "Nerozumiem zadaniu. Použi --bez-otazok <názov profilu> alebo \
-                 --iba-ukaz <názov profilu>."
-                    .to_owned(),
-            );
+            return Err("Nerozumiem zadaniu. Použi --bez-otazok <názov profilu>, \
+                 --iba-ukaz <názov profilu> alebo --sprava."
+                .to_owned());
         }
     };
     check_name(name)?;

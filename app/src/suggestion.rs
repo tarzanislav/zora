@@ -3,7 +3,7 @@
 use serde::Serialize;
 use zora_core::audit::{Audit, audit};
 use zora_core::catalog::Setting;
-use zora_core::computer::Computer;
+use zora_core::computer::{Computer, UNKNOWN};
 use zora_core::plan::plan;
 use zora_core::system::System;
 use zora_core::templates::embedded;
@@ -15,6 +15,17 @@ pub struct Suggestion {
     audit: Audit,
     /// Prehľad po riadkoch: názov a hodnota.
     rows: Vec<(&'static str, String)>,
+}
+
+impl Suggestion {
+    /// Čo sa o počítači zistiť nedalo.
+    pub fn unknown(&self) -> Vec<&'static str> {
+        let unknown = self
+            .rows
+            .iter()
+            .filter(|(_, value)| value.contains(UNKNOWN));
+        unknown.map(|(name, _)| *name).collect()
+    }
 }
 
 /// Zostaví návrh z faktov a z dnešného stavu všetkých volieb. Iba číta.

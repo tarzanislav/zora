@@ -37,8 +37,8 @@ const WAITING: [&str; 2] = [
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired",
 ];
 
-/// Zistí všetko naraz.
-pub fn read() -> Computer {
+/// Zistí iba vydanie Windows. Na rozdiel od [`read`] je to okamžite.
+pub fn windows() -> Computer {
     let revision = registry::read(Hive::LocalMachine, VERSION, "UBR");
     Computer {
         windows: version::read().ok(),
@@ -47,6 +47,13 @@ pub fn read() -> Computer {
             Ok(Some(RegistryData::Dword(number))) => Some(number),
             _ => None,
         },
+        ..Computer::default()
+    }
+}
+
+/// Zistí všetko naraz.
+pub fn read() -> Computer {
+    Computer {
         maker: text(BIOS, "SystemManufacturer"),
         model: text(BIOS, "SystemProductName"),
         portable: power::is_portable(),
@@ -65,6 +72,7 @@ pub fn read() -> Computer {
         startup: facts::startup(),
         restart: waits_for_restart(),
         uptime_days: Some(facts::uptime_days()),
+        ..windows()
     }
 }
 

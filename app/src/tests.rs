@@ -48,15 +48,17 @@ const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 3] = [
+const SCRIPTS: [&str; 4] = [
+    include_str!("../ui/help.js"),
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
     include_str!("../ui/audit.js"),
 ];
-const STYLES: [&str; 3] = [
+const STYLES: [&str; 4] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
     include_str!("../ui/audit.css"),
+    include_str!("../ui/help.css"),
 ];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
@@ -98,6 +100,11 @@ fn window_has_only_known_commands() {
         "audit",
         "open_settings",
         "restart",
+        "note_activity",
+        "keep_diary",
+        "clear_diaries",
+        "preview_report",
+        "save_report",
     ];
     let list = BUILD.split_once("COMMANDS: &[&str] = &[").unwrap().1;
     let list = list
@@ -132,6 +139,11 @@ fn window_has_only_known_commands() {
         ("audit", 0),
         ("open_settings", 1),
         ("restart", 0),
+        ("note_activity", 1),
+        ("keep_diary", 1),
+        ("clear_diaries", 0),
+        ("preview_report", 1),
+        ("save_report", 2),
     ] {
         let start = MAIN.find(&format!("fn {command}(")).unwrap();
         let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
@@ -145,9 +157,26 @@ fn window_has_only_known_commands() {
             "name: String",
             "draft: Draft",
             "page: Page",
+            "activity: Activity",
+            "on: bool",
+            "note: String",
+            "shown: bool",
         ];
         let known = known.iter().filter(|input| header.contains(*input));
         assert_eq!(known.count(), inputs);
+    }
+}
+
+/// Bez obalu by príkaz v denníku chýbal a jeho pád by stránku nechal navždy čakať.
+#[test]
+fn every_command_is_in_the_diary() {
+    let silent = ["overview", "stop", "note_activity"];
+    for command in MAIN.split("#[tauri::command").skip(1) {
+        let name = command.split_once("fn ").unwrap().1;
+        let name = name.split_once('(').unwrap().0;
+        let body = command.split_once("\n}\n").unwrap().0;
+        let noted = body.contains(&format!("diary::command(\"{name}\""));
+        assert_eq!(noted, !silent.contains(&name), "{name}");
     }
 }
 
@@ -156,7 +185,7 @@ fn page_has_no_inline_code_or_remote_content() {
     assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
     assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
     assert_eq!(PAGE.matches("<script").count(), SCRIPTS.len());
-    for file in ["main.js", "profile.js", "audit.js"] {
+    for file in ["help.js", "main.js", "profile.js", "audit.js"] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }
     // údaje sa do stránky vkladajú iba ako text

@@ -4,11 +4,14 @@
 //! v texte chyby, preto každý premenlivý text prejde cez [`Hidden`].
 
 use std::cmp::Reverse;
-use std::fs::{self, File};
-use std::io::{self, ErrorKind, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use zora_core::record::replace;
+
+use crate::site;
 
 /// Priečinok so záznamami, v profile konta aj vedľa programu.
 const FOLDER: &str = "logy";
@@ -40,12 +43,19 @@ impl Hidden {
 
     /// Text bez mien, bez ciest v sieti a na jednom riadku.
     pub fn clean(&self, text: &str) -> String {
-        let mut text = without_network_paths(&text.replace(char::is_control, " "));
+        let mut text = without_network_paths(&text.replace(is_invisible, " "));
         for (secret, instead) in &self.0 {
             text = replace_word(&text, secret, instead);
         }
-        text
+        without_other_accounts(&text)
     }
+}
+
+/// Riadiace znaky, iné konce riadka a značky, ktoré menia smer textu alebo ich nevidno. Zlomyseľný text
+/// by nimi vedel napodobniť vlastný riadok alebo rozdeliť meno.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// Nahradí celé slovo bez ohľadu na veľkosť písmen. Časť dlhšieho slova necháva: meno „adam“ by
@@ -75,25 +85,70 @@ fn replace_word(text: &str, word: &str, instead: &str) -> String {
 }
 
 /// Cestu v sieti nahradí až po najbližšiu úvodzovku, bodkočiarku alebo dvojbodku s medzerou.
-/// Môžu v nej byť medzery, preto radšej zmizne viac než menej.
+/// Môžu v nej byť medzery, preto radšej zmizne viac než menej. Lomky v adrese stránky cestou nie sú.
 fn without_network_paths(text: &str) -> String {
     let mut result = String::new();
     let mut rest = text;
-    while let Some(start) = rest.find(r"\\") {
+    let mut from = 0;
+    while let Some(start) = [r"\\", "//"]
+        .iter()
+        .filter_map(|pair| rest[from..].find(pair))
+        .min()
+    {
+        let start = from + start;
         let (before, path) = rest.split_at(start);
-        let ends = ["\"", "“", "”", ";", ": "];
-        let end = ends.iter().filter_map(|end| path.find(end)).min();
+        if path.starts_with("//") && before.ends_with(':') && !before.ends_with("file:") {
+            from = start + 2;
+            continue;
+        }
         result.push_str(before);
         result.push_str("<cesta v sieti>");
-        rest = &path[end.unwrap_or(path.len())..];
+        rest = &path[end_of_path(path)..];
+        from = 0;
     }
     result + rest
 }
 
+/// Kde sa v texte najneskôr končí cesta, ktorou sa začína.
+fn end_of_path(path: &str) -> usize {
+    let ends = ["\"", "“", "”", ";", ": "];
+    let end = ends.iter().filter_map(|end| path.find(end)).min();
+    end.unwrap_or(path.len())
+}
+
+/// Priečinok iného konta tiež prezradí meno. Vlastné už medzitým nahradili značky.
+fn without_other_accounts(text: &str) -> String {
+    const USERS: &str = "users";
+    let mut result = String::new();
+    let mut rest = text;
+    loop {
+        // Veľkosť písmen sa mení iba v ASCII, takže miesta v oboch textoch sedia.
+        let lower = rest.to_ascii_lowercase();
+        let found = [r"\users\", "/users/", r"\users/", r"/users\"].map(|part| lower.find(part));
+        let Some(start) = found.into_iter().flatten().min() else {
+            return result + rest;
+        };
+        let (before, name) = rest.split_at(start + USERS.len() + 2);
+        let end = name.find(['\\', '/']).unwrap_or(name.len());
+        result.push_str(before);
+        result.push_str("<konto>");
+        rest = &name[end.min(end_of_path(name))..];
+    }
+}
+
 /// Názov súboru so záznamom.
-pub fn file_name(computer: &str, [year, month, day, hour, minute, second]: [u16; 6]) -> String {
+pub fn file_name(computer: &str, time: [u16; 6]) -> String {
+    dated("log", computer, time)
+}
+
+/// Názov súboru v priečinku záznamov: čo to je, ktorý počítač a kedy.
+pub fn dated(
+    what: &str,
+    computer: &str,
+    [year, month, day, hour, minute, second]: [u16; 6],
+) -> String {
     let computer = safe(computer);
-    format!("log-{computer}-{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}")
+    format!("{what}-{computer}-{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}")
 }
 
 /// Názov záznamu posledného behu bez otázok, ktorý nič nezmenil. Každý počítač má jeden.
@@ -101,7 +156,8 @@ pub fn unchanged_name(computer: &str) -> String {
     format!("log-{}-bez-zmeny", safe(computer))
 }
 
-fn safe(computer: &str) -> String {
+/// Meno počítača v podobe, v akej je v názvoch súborov.
+pub fn safe(computer: &str) -> String {
     let safe = |c: char| if c.is_alphanumeric() { c } else { '-' };
     computer.chars().take(63).map(safe).collect()
 }
@@ -219,19 +275,63 @@ pub fn hold(_: &Path) -> io::Result<Held> {
 
 /// Vytvorí nový súbor v priečinku záznamov. Existujúci nikdy neprepíše ani neotvorí a cez odkaz,
 /// ktorý by tam mohol nastražiť niekto iný, nezapíše.
-fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+pub fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
+    create_with(parent, name, File::options().read(true).write(true))
+}
+
+/// Ako [`create`], ale určí aj to, čo so súborom smú robiť iní.
+pub fn create_with(
+    parent: &Path,
+    name: &str,
+    options: &mut OpenOptions,
+) -> io::Result<(File, PathBuf)> {
     let (folder, _held) = own_folder(parent, FOLDER)?;
     for attempt in 1..=ATTEMPTS {
         let path = folder.join(match attempt {
             1 => format!("{name}.txt"),
             _ => format!("{name}-{attempt}.txt"),
         });
-        match File::create_new(&path) {
+        match options.create_new(true).open(&path) {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             result => return result.map(|file| (file, path)),
         }
     }
     Err(ErrorKind::AlreadyExists.into())
+}
+
+/// Obyčajné súbory v priečinku záznamov, ktorých názov prejde cez `wanted`, od najnovšieho. Odkazy sa
+/// vynechajú a kde sa čítať nedá, tam nie je nič.
+pub fn listed(parent: &Path, wanted: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let folder = parent.join(FOLDER);
+    if !fs::symlink_metadata(&folder).is_ok_and(|about| about.is_dir()) {
+        return Vec::new();
+    }
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut files: Vec<(SystemTime, PathBuf)> = files
+        .filter(|file| file.file_name().to_str().is_some_and(&wanted))
+        .filter_map(|file| {
+            // Výpis priečinka ukazuje čas otvoreného súboru s oneskorením.
+            let about = fs::symlink_metadata(file.path()).ok()?;
+            let time = about.modified().ok()?;
+            about.is_file().then(|| (time, file.path()))
+        })
+        .collect();
+    files.sort();
+    files.into_iter().rev().map(|(_, path)| path).collect()
+}
+
+/// Prečíta obyčajný súbor, najviac `max` bajtov. Neplatné znaky nahradí.
+pub fn read(path: &Path, max: usize) -> io::Result<String> {
+    let file = site::open_itself(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "nie je to obyčajný súbor",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(max as u64).read_to_end(&mut bytes)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]
@@ -267,6 +367,26 @@ mod tests {
                 "„<cesta v sieti>“ → po 5 min",
             ),
             ("dva\r\nriadky", "dva  riadky"),
+            (
+                "dva\u{2028}riadky\u{202e}a E\u{200b}va",
+                "dva riadky a E va",
+            ),
+            (
+                r"súbor C:\Users\Jana Nová\x.dll a c:/users/jana",
+                r"súbor C:\Users\<konto>\x.dll a c:/users/<konto>",
+            ),
+            (
+                r#"Os { path: "C:\\Users\\Eva\\x" }, kód 5"#,
+                r#"Os { path: "C:<cesta v sieti>" }, kód 5"#,
+            ),
+            (
+                "http://tauri.localhost/main.js:7 //server/adresar",
+                "http://tauri.localhost/main.js:7 <cesta v sieti>",
+            ),
+            (
+                "file://server/a; file:///C:/x",
+                "file:<cesta v sieti>; file:<cesta v sieti>",
+            ),
             ("", ""),
         ] {
             assert_eq!(hidden.clean(text), clean);

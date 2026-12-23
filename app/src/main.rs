@@ -8,11 +8,15 @@
 // Mimo Windows niet čo meniť, časti na to určené tam preveria iba skúšky.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod diary;
 mod log;
 mod profiles;
 mod program;
 mod programs;
+mod report;
 mod run;
+mod site;
+mod steps;
 mod suggestion;
 mod unattended;
 mod view;
@@ -23,7 +27,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::ipc::Channel;
-use tauri::{Manager, State, WebviewWindow, WindowEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use zora_core::audit::Page;
 use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
@@ -31,9 +36,11 @@ use zora_core::drive::Form;
 use zora_core::programs::{embedded as embedded_programs, separate};
 use zora_core::secret::Secret;
 
+use diary::Activity;
 use profiles::{Draft, Listed, Opened, Saved, Shelf};
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
+use site::Site;
 use suggestion::Suggestion;
 use view::{Finding, Overview};
 
@@ -48,6 +55,8 @@ struct Work {
     restart: Mutex<bool>,
     /// Človek zrušil sťahovanie programov.
     stop: AtomicBool,
+    /// Naposledy prezeraná správa pre vývojára a poznámka, s ktorou vznikla.
+    report: Mutex<Option<(String, String)>>,
 }
 
 /// Prácu ukončí, aj keby skončila inak, než sa čakalo.
@@ -81,6 +90,7 @@ impl Work {
     fn keeps_open(&self) -> bool {
         let current = open(&self.progress);
         if let Some(progress) = &*current {
+            diary::progress(&Progress::Stay);
             let _ = progress.send(Progress::Stay);
         }
         current.is_some()
@@ -88,6 +98,7 @@ impl Work {
 
     fn finish(&self, summary: Result<Summary, String>) -> Result<Summary, String> {
         let summary = summary?;
+        diary::finished(&summary);
         open(&self.log).clone_from(&summary.file);
         *open(&self.restart) = summary.restart.is_some();
         Ok(summary)
@@ -104,9 +115,22 @@ impl Work {
     }
 }
 
+/// Texty, ktoré človek napísal do polí. Do denníka sa nedostanú ani v chybe. Heslo tu nie je.
+fn typed(choices: &[Choice], drive: Option<&Form>) -> Vec<String> {
+    let texts = choices.iter().filter_map(|choice| choice.text.clone());
+    let drive = drive.into_iter().flat_map(|form| {
+        let parts = form.path.split('\\').chain(form.user.split(['\\', '@']));
+        let whole = [&form.path, &form.user].map(String::clone);
+        whole.into_iter().chain(parts.map(ToOwned::to_owned))
+    });
+    texts.chain(drive).collect()
+}
+
 /// Zoznam volieb, ktorý okno ukáže hneď po otvorení. Počítača sa pritom nedotkne.
 #[tauri::command]
 fn overview(overview: State<'_, Overview>) -> Overview {
+    diary::page_lives();
+    diary::note("overview: stránka si pýta zoznam volieb");
     overview.inner().clone()
 }
 
@@ -121,16 +145,22 @@ fn inspect(
     choices: Vec<Choice>,
     drive: Option<Form>,
 ) -> Result<Vec<Finding>, String> {
-    let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
-        view::inspect(
-            &catalog,
-            host.words.system,
-            &host.shop,
-            choices,
-            drive.as_ref(),
-        )
-    };
-    program.with(&catalog, 0, look)?
+    let typed = typed(&choices, drive.as_ref());
+    diary::command("inspect", &typed, || {
+        diary::selection(&choices);
+        let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
+            view::inspect(
+                &catalog,
+                host.words.system,
+                &host.shop,
+                choices,
+                drive.as_ref(),
+            )
+        };
+        let findings = program.with(&catalog, 0, look)??;
+        diary::findings(&findings, &typed);
+        Ok(findings)
+    })
 }
 
 /// Nastaví vybrané voľby a nainštaluje vybrané programy. Stránka sa predtým opýta človeka. Heslo prijíma jedine tento príkaz.
@@ -146,18 +176,23 @@ fn apply(
     password: Secret,
     progress: Channel<Progress>,
 ) -> Result<Summary, String> {
-    let _busy = work.begin(&progress)?;
-    let send = |message| {
-        let _ = progress.send(message);
-    };
-    let done = program.with(&catalog, owner(&window), |mut session, host| {
-        let (programs, choices) = separate(host.shop.programs, choices)?;
-        let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
-        program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
-        let settings: Vec<&Setting> = settings.iter().collect();
-        run::set(session, &settings, &programs, host, &work.stop, &send)
-    });
-    work.finish(done?)
+    let typed = typed(&choices, drive.as_ref());
+    diary::command("apply", &typed, || {
+        diary::selection(&choices);
+        let _busy = work.begin(&progress)?;
+        let send = |message| {
+            diary::progress(&message);
+            let _ = progress.send(message);
+        };
+        let done = program.with(&catalog, owner(&window), |mut session, host| {
+            let (programs, choices) = separate(host.shop.programs, choices)?;
+            let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
+            program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
+            let settings: Vec<&Setting> = settings.iter().collect();
+            run::set(session, &settings, &programs, host, &work.stop, &send)
+        });
+        work.finish(done?)
+    })
 }
 
 /// Zruší sťahovanie programov. Čo sa už inštaluje, to sa dokončí.
@@ -169,7 +204,9 @@ fn stop(work: State<'_, Work>) {
 /// Ktoré programy by sa odinštalovali. Iba číta.
 #[tauri::command(async)]
 fn added(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<UndoPlan, String> {
-    program.with(&catalog, 0, |_, host| programs::removal(&host.shop))?
+    diary::command("added", &[], || {
+        program.with(&catalog, 0, |_, host| programs::removal(&host.shop))?
+    })
 }
 
 /// Odinštaluje programy, ktoré pridala ZORA. Ktoré to sú, určuje záznam na počítači, nie stránka.
@@ -181,21 +218,26 @@ fn uninstall(
     work: State<'_, Work>,
     progress: Channel<Progress>,
 ) -> Result<Summary, String> {
-    let _busy = work.begin(&progress)?;
-    let send = |message| {
-        let _ = progress.send(message);
-    };
-    let done = program.with(&catalog, owner(&window), |session, host| {
-        run::uninstall(session, host, &send)
-    });
-    work.finish(done?)
+    diary::command("uninstall", &[], || {
+        let _busy = work.begin(&progress)?;
+        let send = |message| {
+            diary::progress(&message);
+            let _ = progress.send(message);
+        };
+        let done = program.with(&catalog, owner(&window), |session, host| {
+            run::uninstall(session, host, &send)
+        });
+        work.finish(done?)
+    })
 }
 
 /// Čo by vrátenie posledného behu urobilo. Iba číta.
 #[tauri::command(async)]
 fn last(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<UndoPlan, String> {
-    program.with(&catalog, 0, |session, host| {
-        run::undo_plan(&session, host.words, |time| program::local_time(Some(time)))
+    diary::command("last", &[], || {
+        program.with(&catalog, 0, |session, host| {
+            run::undo_plan(&session, host.words, |time| program::local_time(Some(time)))
+        })
     })
 }
 
@@ -210,21 +252,27 @@ fn undo(
     close: bool,
     progress: Channel<Progress>,
 ) -> Result<Summary, String> {
-    let _busy = work.begin(&progress)?;
-    let send = |message| {
-        let _ = progress.send(message);
-    };
-    let done = program.with(&catalog, owner(&window), |session, host| {
-        run::undo(session, close, host, &send)
-    });
-    work.finish(done?)
+    diary::command("undo", &[], || {
+        let _busy = work.begin(&progress)?;
+        let send = |message| {
+            diary::progress(&message);
+            let _ = progress.send(message);
+        };
+        let done = program.with(&catalog, owner(&window), |session, host| {
+            run::undo(session, close, host, &send)
+        });
+        work.finish(done?)
+    })
 }
 
-/// Ukáže posledný záznam v Prieskumníkovi. Ktorý to je, určuje program, nie stránka.
+/// Ukáže v Prieskumníkovi posledný záznam alebo správu, inak denník. Čo to je, určuje program, nie
+/// stránka.
 #[tauri::command(async)]
 fn show_log(work: State<'_, Work>) -> Result<(), String> {
-    let file = open(&work.log).clone();
-    show(&file.ok_or("Záznam ešte nie je.")?)
+    diary::command("show_log", &[], || {
+        let file = open(&work.log).clone().filter(|file| file.exists());
+        show(&file.or_else(diary::place).ok_or("Záznam ešte nie je.")?)
+    })
 }
 
 /// Uložené profily vedľa programu a v profile konta.
@@ -233,7 +281,9 @@ fn profiles(
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
 ) -> Result<Vec<Listed>, String> {
-    program.with(&catalog, 0, |_, host| profiles::list(host))
+    diary::command("profiles", &[], || {
+        program.with(&catalog, 0, |_, host| profiles::list(host))
+    })
 }
 
 /// Prečíta profil. Nič nenastaví, výber zmení až stránka.
@@ -244,9 +294,15 @@ fn load_profile(
     shelf: Shelf,
     name: String,
 ) -> Result<Opened, String> {
-    program.with(&catalog, 0, |_, host| {
-        profiles::load(host, shelf, &name, &catalog.settings)
-    })?
+    diary::command("load_profile", std::slice::from_ref(&name), || {
+        program.with(&catalog, 0, |_, host| {
+            let opened = profiles::load(host, shelf, &name, &catalog.settings)?;
+            if let Some(on) = opened.diary {
+                diary::switch(on);
+            }
+            Ok(opened)
+        })?
+    })
 }
 
 /// Uloží výber do profilu.
@@ -256,23 +312,36 @@ fn save_profile(
     catalog: State<'_, Catalog>,
     draft: Draft,
 ) -> Result<Saved, String> {
-    program.with(&catalog, 0, |_, host| {
-        profiles::save(host, draft, &catalog.settings)
-    })?
+    let typed = [draft.name.clone()];
+    diary::command("save_profile", &typed, || {
+        program.with(&catalog, 0, |_, host| {
+            profiles::save(host, draft, &catalog.settings)
+        })?
+    })
 }
 
 /// Návrh pre tento počítač a jeho prehľad. Iba číta, výber zmení až stránka.
 #[tauri::command(async)]
 fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Suggestion, String> {
-    program.with(&catalog, 0, |_, host| {
-        suggestion::suggest(&(host.about)(), &catalog.settings, host.words.system)
-    })?
+    diary::command("audit", &[], || {
+        let made: Suggestion = program.with(&catalog, 0, |_, host| {
+            suggestion::suggest(&(host.about)(), &catalog.settings, host.words.system)
+        })??;
+        let unknown = made.unknown();
+        if !unknown.is_empty() {
+            diary::note(&format!(
+                "o počítači sa nedá zistiť: {}",
+                unknown.join(", ")
+            ));
+        }
+        Ok(made)
+    })
 }
 
 /// Otvorí jedno z troch miest v Nastaveniach Windows. Adresu pozná iba program.
 #[tauri::command(async)]
 fn open_settings(page: Page) -> Result<(), String> {
-    program::open_settings(page)
+    diary::command("open_settings", &[], || program::open_settings(page))
 }
 
 /// Reštartuje počítač po behu, ktorý to potrebuje. Stránka sa predtým opýta človeka.
@@ -282,12 +351,75 @@ fn restart(
     catalog: State<'_, Catalog>,
     work: State<'_, Work>,
 ) -> Result<(), String> {
-    work.allow_restart(|| {
-        program.with(&catalog, 0, |_, host| {
-            // Iné okno ZORY môže práve pracovať.
-            let _lock = run::lock(host)?;
-            program::restart()
-        })?
+    diary::command("restart", &[], || {
+        work.allow_restart(|| {
+            program.with(&catalog, 0, |_, host| {
+                // Iné okno ZORY môže práve pracovať.
+                let _lock = run::lock(host)?;
+                program::restart()
+            })?
+        })
+    })
+}
+
+/// Čo človek v okne urobil a chyby v kóde stránky. Iba sa zapíše do denníka, s pevným limitom.
+#[tauri::command]
+fn note_activity(activity: Activity) {
+    diary::activity(&activity);
+}
+
+/// Zapne alebo vypne podrobný denník a zapamätá si to pre konto.
+#[tauri::command(async)]
+fn keep_diary(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    on: bool,
+) -> Result<(), String> {
+    diary::command("keep_diary", &[], || {
+        program.with(&catalog, 0, |_, host| diary::remember(host, on))?
+    })
+}
+
+/// Zmaže denníky tohto počítača. Stránka sa predtým opýta človeka.
+#[tauri::command(async)]
+fn clear_diaries(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<(), String> {
+    diary::command("clear_diaries", &[], || {
+        program.with(&catalog, 0, |_, host| diary::clear(host))?
+    })
+}
+
+/// Zloží správu pre vývojára a ukáže ju. Nič neukladá.
+#[tauri::command(async)]
+fn preview_report(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+    note: String,
+) -> Result<String, String> {
+    diary::command("preview_report", &[], || {
+        let text = report::compose(&program, &catalog, &Site::new(&program), &note)?;
+        *open(&work.report) = Some((note, text.clone()));
+        Ok(text)
+    })
+}
+
+/// Uloží správu pre vývojára a vráti, kde je. S `shown` presne tú, ktorú si človek prezrel.
+#[tauri::command(async)]
+fn save_report(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+    note: String,
+    shown: bool,
+) -> Result<String, String> {
+    diary::command("save_report", &[], || {
+        let seen = open(&work.report).take();
+        let path = match seen.filter(|(old, _)| shown && *old == note) {
+            Some((_, text)) => program.with(&catalog, 0, |_, host| report::save(host, &text))?,
+            None => report::create_file(&program, &catalog, &note),
+        }?;
+        *open(&work.log) = Some(path.clone());
+        Ok(path.display().to_string())
     })
 }
 
@@ -320,6 +452,7 @@ fn prepare() -> Result<zora_helper::windows::Window, ExitCode> {
 
     let refused = match start() {
         Ok(Start::Helper(code)) => return Err(code),
+        // Správu bez okna posúdi `report`.
         Ok(Start::Window(window)) if unattended::wanted() => return Ok(window),
         Ok(Start::Window(window)) => match window.may_show() {
             Ok(()) => return Ok(window),
@@ -335,7 +468,7 @@ fn prepare() -> Result<zora_helper::windows::Window, ExitCode> {
 /// tam stačí návratový kód.
 #[cfg(windows)]
 fn show_error(text: &str) {
-    if !unattended::wanted() {
+    if !unattended::wanted() || report::wanted() {
         zora_helper::windows::show_message(text);
     }
 }
@@ -346,6 +479,7 @@ fn show_error(text: &str) {
 }
 
 fn main() -> ExitCode {
+    diary::watch_panics();
     // Hodnota žije do konca programu, dovtedy sa jeho súbor nedá vymeniť.
     #[cfg(windows)]
     let window = match prepare() {
@@ -361,12 +495,21 @@ fn main() -> ExitCode {
         window,
         list,
     };
+    if report::wanted() {
+        return report::emergency(&program, &catalog);
+    }
     if unattended::wanted() {
         return unattended::run(&program, &catalog);
     }
     let access = program.folder_access();
     let programs = &program.list.programs;
-    let choice = view::overview(&catalog, programs, &access, program.account_problem());
+    let mut choice = view::overview(&catalog, programs, &access, program.account_problem());
+    let site = Site::new(&program);
+    let begun = program.with(&catalog, 0, |_, host| {
+        diary::begin(host, "okno", &site, "Zora")
+    });
+    choice.unfinished = begun.ok().flatten();
+    choice.diary = diary::is_on();
     let result = tauri::Builder::default()
         .manage(choice)
         .manage(catalog)
@@ -387,7 +530,12 @@ fn main() -> ExitCode {
             save_profile,
             audit,
             open_settings,
-            restart
+            restart,
+            note_activity,
+            keep_diary,
+            clear_diaries,
+            preview_report,
+            save_report
         ])
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event
@@ -396,15 +544,51 @@ fn main() -> ExitCode {
                 api.prevent_close();
             }
         })
-        .setup(|app| Ok(open_window(app)?))
-        .run(tauri::generate_context!());
+        .setup(|app| {
+            match open_window(app) {
+                Ok(()) => diary::window_lives(),
+                Err(error) => {
+                    let (program, catalog) = (app.state::<Program>(), app.state::<Catalog>());
+                    window_failed(&program, &catalog, &error);
+                    std::process::exit(1);
+                }
+            }
+            diary::watch_page();
+            Ok(())
+        })
+        .build(tauri::generate_context!());
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(app) => {
+            // Program sa skončí v tomto volaní, tesne predtým príde `Exit`.
+            app.run(|_, event| {
+                if matches!(event, RunEvent::Exit) {
+                    diary::end();
+                }
+            });
+            ExitCode::SUCCESS
+        }
         Err(error) => {
+            diary::window_failed(&error.to_string());
             show_error(&format!("Okno sa nepodarilo otvoriť: {error}"));
             ExitCode::FAILURE
         }
     }
+}
+
+/// Bez okna si človek správu pre vývojára nevytvorí, preto vznikne hneď.
+fn window_failed(program: &Program, catalog: &Catalog, error: &tauri::Error) {
+    diary::window_failed(&error.to_string());
+    let report = report::create_file(program, catalog, "");
+    let mut text = format!("Okno sa nepodarilo otvoriť: {error}");
+    for (what, place) in [
+        ("Denník", diary::place()),
+        ("Správa pre vývojára", report.ok()),
+    ] {
+        if let Some(place) = place {
+            text.push_str(&format!("\n\n{what} je v súbore\n{}", place.display()));
+        }
+    }
+    show_error(&text);
 }
 
 /// Otvorí okno. WebView2 má svoje súbory v priečinku ZORY, aby po nej v profile konta ostal jediný.
@@ -413,7 +597,13 @@ fn open_window(app: &tauri::App) -> tauri::Result<()> {
         // Napísané texty si WebView2 nemá pamätať: nedopĺňa polia a z behu nič neukladá.
         let window = tauri::WebviewWindowBuilder::from_config(app, config)?
             .general_autofill_enabled(false)
-            .incognito(true);
+            .incognito(true)
+            .on_page_load(|_, page| {
+                diary::note(match page.event() {
+                    PageLoadEvent::Started => "stránka: načítava sa",
+                    PageLoadEvent::Finished => "stránka: načítaná",
+                })
+            });
         #[cfg(windows)]
         let window = match zora_helper::windows::data_folder() {
             Ok(folder) => window.data_directory(folder.join("WebView2")),

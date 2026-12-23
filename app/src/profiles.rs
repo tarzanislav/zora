@@ -15,6 +15,7 @@ use zora_core::names::Named;
 use zora_core::profile::{Address, Loaded, Profile, Theme, check_name};
 use zora_core::record::replace;
 
+use crate::diary;
 use crate::log::{hold, own_folder};
 use crate::run::Host;
 
@@ -48,6 +49,8 @@ pub struct Opened {
     theme: Option<Theme>,
     choices: Vec<Choice>,
     drive: Option<Address>,
+    /// Či má byť zapnutý podrobný denník, ak to profil určuje.
+    pub diary: Option<bool>,
     /// Na čo upozorniť.
     notes: Vec<String>,
 }
@@ -154,7 +157,11 @@ pub fn load(
         theme,
         choices,
         drive,
+        diary,
     } = loaded.profile;
+    if diary == Some(false) {
+        notes.push("Podrobný denník je podľa profilu vypnutý.".to_owned());
+    }
     if choices.iter().any(|choice| is_unique(choice, catalog)) {
         notes.push(
             "Nastaví aj názov počítača. Dva počítače v sieti ho nesmú mať rovnaký.".to_owned(),
@@ -168,6 +175,7 @@ pub fn load(
         theme,
         choices,
         drive,
+        diary,
         notes,
     })
 }
@@ -187,6 +195,8 @@ pub fn save(host: &Host<'_>, draft: Draft, catalog: &[Setting]) -> Result<Saved,
         theme: draft.theme,
         choices,
         drive: None,
+        // Zapnutý je bežný stav, o ňom profil mlčí.
+        diary: (!diary::is_on()).then_some(false),
     };
     let profile = profile.with_drive(draft.drive)?;
     let text = profile.to_json(catalog, host.shop.programs)?;

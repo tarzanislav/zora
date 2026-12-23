@@ -23,8 +23,11 @@ use crate::choice::{Choice, conflict};
 use crate::drive::{Field, Form, Password, Problem};
 use crate::programs::Program;
 
-/// Podporovaná verzia formátu.
-const FORMAT: u64 = 1;
+/// Podporovaná verzia formátu. Staršie sa čítajú ďalej.
+const FORMAT: u64 = 2;
+
+/// Verzia, ktorá ešte nepozná `dennik`. Zapíše sa, keď ho profil nemá, aby mu rozumela aj staršia ZORA.
+const WITHOUT_DIARY: u64 = 1;
 
 /// Najväčší súbor. Profil s celým katalógom má niekoľko KB.
 const MAX_FILE: usize = 64 * 1024;
@@ -46,6 +49,8 @@ pub struct Profile {
     pub choices: Vec<Choice>,
     /// Údaje o sieťovom disku, práve keď je jeho voľba vybraná.
     pub drive: Option<Address>,
+    /// Či si ZORA má písať podrobný denník; `None` znamená tak, ako je nastavená v konte.
+    pub diary: Option<bool>,
 }
 
 /// Sieťový disk v profile. Miesto na heslo tu nie je, ani na to, či ho človek napísal.
@@ -107,6 +112,8 @@ struct Content {
     vzhlad: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     rezim: Option<Theme>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dennik: Option<bool>,
     volby: Vec<Entry>,
 }
 
@@ -205,7 +212,7 @@ impl Profile {
             );
         }
         match value.get("format").and_then(Value::as_u64) {
-            Some(FORMAT) => {}
+            Some(WITHOUT_DIARY | FORMAT) => {}
             Some(newer) if newer > FORMAT => {
                 return Err("Profil je z novšej ZORY a táto mu nerozumie.".to_owned());
             }
@@ -298,6 +305,7 @@ impl Profile {
             theme: content.rezim,
             choices,
             drive,
+            diary: content.dennik,
         };
         Ok(Loaded { profile, unknown })
     }
@@ -317,7 +325,12 @@ impl Profile {
             setting.is_some_and(|setting| setting.drive_example().is_some())
         };
         let content = Content {
-            format: FORMAT,
+            format: if self.diary.is_some() {
+                FORMAT
+            } else {
+                WITHOUT_DIARY
+            },
+            dennik: self.diary,
             vzhlad: self.look.clone(),
             rezim: self.theme,
             volby: entries
