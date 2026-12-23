@@ -52,12 +52,13 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        stroj: [windows-latest]
-        programy:
-          - firefox shotcut sumatrapdf mediainfo
-          - vlc double-commander audacity notepad
-          - temurin-25 temurin-8 mkvtoolnix handbrake
-          - libreoffice kdenlive obs
+        include:
+          - { stroj: windows-latest, programy: firefox shotcut sumatrapdf mediainfo }
+          - { stroj: windows-latest, programy: vlc notepad temurin-25 handbrake }
+          - { stroj: windows-latest, programy: libreoffice }
+          - { stroj: windows-11-arm, programy: firefox shotcut sumatrapdf mediainfo vlc }
+          - { stroj: windows-11-arm, programy: double-commander temurin-25 temurin-8 audacity notepad }
+          - { stroj: windows-11-arm, programy: mkvtoolnix handbrake kdenlive obs libreoffice }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

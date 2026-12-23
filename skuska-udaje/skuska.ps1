@@ -55,9 +55,9 @@ $korene = @(
     'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options', 'HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting'
     'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'HKLM\SYSTEM\CurrentControlSet\Services|1', 'HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules'
     'HKCU', 'HKU\.DEFAULT', 'HKU\S-1-5-19', 'HKU\S-1-5-20')
-$sumReg = '\\Classes\\Installer\\(Products|Features|UpgradeCodes|Patches|Assemblies)|\\Classes\\Local Settings\\(MuiCache|Software\\Microsoft\\Windows\\CurrentVersion\\AppModel)|\\Classes\\(AppX|ActivatableClasses|PackagedCom|Extensions\\ContractId)|^HKLM\\SOFTWARE\\(Classes|WOW6432Node\\Classes)$|\\CurrentVersion\\(CloudStore|ContentDeliveryManager|Search|PushNotifications|Notifications|Diagnostics|AppHost|SearchSettings|Authentication|WindowsUpdate|DeliveryOptimization|Explorer\\(UserAssist|SessionInfo|FeatureUsage|StartPage|TaskFlow|CIDSizeMRU))|\\SystemCertificates|\\Microsoft\\(InputPersonalization|Input|IdentityCRL|OneDrive|Edge|EdgeUpdate|Speech|CTF|Phone|Internet Explorer|RestartManager|Windows\\Shell\\Bags|Windows\\DWM)|^HKCU\\(Software\\Classes\\Local Settings|Volatile Environment)|Services\\(bam|Tcpip|W32Time|BITS|rdyboost|SecurityHealthService|Win(Defend|Update)|EventLog)'
+$sumReg = '\\Classes\\Installer\\(Products|Features|UpgradeCodes|Patches|Assemblies)|\\Classes\\Local Settings\\(MuiCache|Software\\Microsoft\\Windows\\CurrentVersion\\AppModel)|\\Classes\\(AppX|ActivatableClasses|PackagedCom|Extensions\\ContractId)|^HKLM\\SOFTWARE\\(Classes|WOW6432Node\\Classes)$|\\CurrentVersion\\(CloudStore|ContentDeliveryManager|Search|PushNotifications|Notifications|Diagnostics|AppHost|SearchSettings|Authentication|WindowsUpdate|DeliveryOptimization|UFH|StorageSense|Explorer\\(FileExts|UserAssist|SessionInfo|FeatureUsage|StartPage|TaskFlow|CIDSizeMRU))|\\SystemCertificates|\\Microsoft\\(InputPersonalization|Input|IdentityCRL|OneDrive|Edge|EdgeUpdate|Speech|CTF|Phone|Internet Explorer|RestartManager|Windows\\Shell\\Bags|Windows\\DWM)|^HKCU\\(Software\\Classes\\Local Settings|Volatile Environment)|\[ParseAutoexec\]|Windows Defender|Services\\(Ksl|Wd|MDCore|WinDefend)|Services\\(bam|Tcpip|W32Time|BITS|rdyboost|SecurityHealthService|Win(Defend|Update)|EventLog)'
 $miesta = @("$pf|1", 'C:\Program Files (x86)|1', "$pf\Common Files|2", 'C:\Program Files (x86)\Common Files|2', 'C:\ProgramData|4', 'C:\Users|9|cas', 'C:\Windows|0', 'C:\Windows\System32|0', 'C:\Windows\SysWOW64|0', 'C:\Windows\System32\drivers|0', 'C:\Windows\System32\Tasks|5', 'C:\Windows\Temp|2', 'C:\Windows\Fonts|0', 'C:\Windows\System32\config\systemprofile|7', 'C:\Windows\SysWOW64\config\systemprofile|7', 'C:\|0')
-$sumSub = '^C:\\(skuska|sklad|podvrh|actions|a\\|hostedtoolcache|Config\.Msi|pagefile|DumpStack)|\\Zora-[0-9a-f]{32}|\\NTUSER|\\ntuser|UsrClass\.dat|ProgramData\\(Microsoft\\(Windows Defender|Windows\\(WER|AppRepository|Caches|SystemData)|Search|Diagnosis|EdgeUpdate|Network|SmsRouter|Crypto|NetFramework)|Packages|docker|chocolatey|Package Cache|regid)|AppData\\Local\\(Microsoft\\(Windows|PowerShell|Edge|CLR|TokenBroker|OneDrive|CLR_)|Packages|Temp\\(__PSScript|.{8}\..{3}\.ps)|ConnectedDevicesPlatform|D3DSCache|NuGet)|AppData\\LocalLow\\Microsoft|AppData\\Roaming\\Microsoft\\(Windows\\Recent|Crypto|SystemCertificates|Protect)|\\\.(cargo|rustup|nuget|dotnet|vscode)|systemprofile\\AppData\\Local(Low)?\\Microsoft|\\WindowsPowerShell|config\\systemprofile\\AppData\\Local\\Temp'
+$sumSub = '^C:\\(skuska|sklad|podvrh|actions|a\\|hostedtoolcache|Config\.Msi|pagefile|DumpStack)|\\Zora-[0-9a-f]{32}|\\NTUSER|\\ntuser|UsrClass\.dat|ProgramData\\(Microsoft\\(Windows\\OneSettings|Windows Defender|Windows\\(WER|AppRepository|Caches|SystemData)|Search|Diagnosis|EdgeUpdate|Network|SmsRouter|Crypto|NetFramework)|Packages|docker|chocolatey|Package Cache|regid)|AppData\\Local\\(Microsoft\\(Windows|PowerShell|Edge|CLR|TokenBroker|OneDrive|CLR_)|Packages|Temp\\(__PSScript|.{8}\..{3}\.ps)|ConnectedDevicesPlatform|D3DSCache|NuGet)|AppData\\LocalLow\\Microsoft|AppData\\Roaming\\Microsoft\\(Windows\\Recent|Crypto|SystemCertificates|Protect)|\\\.(cargo|rustup|nuget|dotnet|vscode)|systemprofile\\AppData\\Local(Low)?\\Microsoft|\\WindowsPowerShell|config\\systemprofile\\AppData\\Local\\Temp'
 function Fotka {
     @{ reg = [Skuska.Foto]::Register($korene, $sumReg); sub = [Skuska.Foto]::Subory($miesta, $sumSub) }
 }
@@ -65,8 +65,8 @@ function Kluc([string] $r) { $i = $r.IndexOf('] = '); if ($i -ge 0) { $r.Substri
 $sum = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
 function Zisti($a, $b) {
     $r = [Collections.Generic.List[string]]::new()
-    foreach ($x in $b.reg) { if (-not $a.reg.Contains($x) -and -not $sum.Contains((Kluc $x))) { $r.Add("+$x") } }
-    foreach ($x in $a.reg) { if (-not $b.reg.Contains($x) -and -not $sum.Contains((Kluc $x))) { $r.Add("-$x") } }
+    foreach ($x in $b.reg) { if (-not $a.reg.Contains($x) -and $x -notmatch 'ParseAutoexec|Windows Defender' -and -not $sum.Contains((Kluc $x))) { $r.Add("+$x") } }
+    foreach ($x in $a.reg) { if (-not $b.reg.Contains($x) -and $x -notmatch 'ParseAutoexec|Windows Defender' -and -not $sum.Contains((Kluc $x))) { $r.Add("-$x") } }
     $s = [Collections.Generic.List[string]]::new()
     foreach ($x in $b.sub.Keys) { if ($sum.Contains($x)) { continue }; if (-not $a.sub.ContainsKey($x)) { $s.Add("+$x") } elseif ($a.sub[$x] -ne $b.sub[$x]) { $s.Add("~$x") } }
     foreach ($x in $a.sub.Keys) { if (-not $b.sub.ContainsKey($x) -and -not $sum.Contains($x)) { $s.Add("-$x") } }
@@ -77,19 +77,22 @@ function PisRozdiel($p, $d, [int] $n) {
     $r = @($d.reg | Sort-Object { $_.Substring(1) })
     $berie = { param($vzor) $script:r2 = @($script:zvysok | Where-Object { $_ -match $vzor }); $script:zvysok = @($script:zvysok | Where-Object { $_ -notmatch $vzor }); $script:r2 }
     $script:zvysok = $r
-    PisNajviac 'premenné systému' (& $berie 'Session Manager\\Environment') 12 1500
-    PisNajviac 'po štarte' (& $berie 'CurrentVersion\\Run(Once)?( |\\|$)') 10
+    PisNajviac 'premenné systému' (& $berie 'Session Manager\\Environment') 12 260
+    PisNajviac 'po štarte' (& $berie 'CurrentVersion\\Run(Once)?( |\\|$)') 10 1500
     PisNajviac 'pravidlá brány' (& $berie 'FirewallRules') 10 400
     PisNajviac 'služby a ovládače v registri' (& $berie 'CurrentControlSet\\Services') 24
     $null = & $berie 'CurrentVersion\\Uninstall'
     PisNajviac 'konto (HKCU)' (& $berie '^.HKCU') ($n * 2) 260
     PisNajviac 'systémové kontá (HKU)' (& $berie '^.HKU') 15
-    PisNajviac 'predvolený druh prípony (HKLM)' (& $berie '^.HKLM\\SOFTWARE\\Classes\\\.[^\\ ]+ \[\] =') 80 120
+    $pr = @(& $berie '^.HKLM\\SOFTWARE\\Classes\\\.[^\\ ]+ \[\] =')
+    if ($pr.Count) { foreach ($zn in '+', '-') { Pis "predvolený druh prípony $zn ($(@($pr | Where-Object { $_[0] -eq $zn }).Count)): $(Kratko (($pr | Where-Object { $_[0] -eq $zn } | ForEach-Object { $_ -replace '^.HKLM\\SOFTWARE\\Classes\\(\S+) \[\] = ', '$1=' }) -join ' ') 1300)" } }
     $tr = @(& $berie '^.HKLM\\SOFTWARE\\Classes')
     PisNajviac 'HKLM Classes (skupiny kľúčov)' ($tr | ForEach-Object { ($_ -replace ' \[.*$', '') -replace '^(.HKLM\\SOFTWARE\\Classes\\((WOW6432Node\\)?(CLSID|Interface|TypeLib|AppID|Applications|MIME)\\)?[^\\]+).*$', '$1' } | Group-Object | ForEach-Object { "$($_.Name) ($($_.Count))" }) $n 160
     PisNajviac 'doplnky Prieskumníka' ($tr | Where-Object { $_ -match 'shellex|InprocServer32 \[\]' }) 12
     PisNajviac 'ostatné v HKLM' $script:zvysok $n 260
     $s = @($d.sub | Sort-Object { $_.Substring(1) })
+    $pisma = @($s | Where-Object { $_ -match 'Windows\\Fonts\\' }); if ($pisma.Count) { Pis "písma vo Windows: $($pisma.Count), prvé $($pisma[0])" }
+    $s = @($s | Where-Object { $_ -notmatch 'Windows\\Fonts\\' })
     PisNajviac 'súbory mimo cieľa' ($s | Where-Object { -not $_.Substring(1).StartsWith($ciel, 'OrdinalIgnoreCase') }) ($n + 15)
     Pis "v cieli pri povrchu: +$(@($s | Where-Object { $_.StartsWith("+$ciel", 'OrdinalIgnoreCase') }).Count)"
 }
@@ -112,6 +115,7 @@ function Procesy([datetime] $od, [string] $nadpis, [int] $n = 40) {
     $r = foreach ($x in $e) {
         $v = $x.Properties; $novy = [string] $v[5].Value; $rodic = [string] $v[13].Value
         if ($novy -match '\\(conhost|svchost|backgroundTaskHost|RuntimeBroker|MpCmdRun|dllhost|taskhostw|SearchProtocolHost|SearchFilterHost|WmiPrvSE|smartscreen|provisioner|Runner\.Worker|sppsvc|TrustedInstaller|TiWorker|MoUsoCoreWorker|WmiApSrv|ngen|mscorsvw|csrss|winlogon|dwm|fontdrvhost|LogonUI|MicrosoftEdgeUpdate|CompatTelRunner|consent)\.exe$' -and $rodic -notmatch 'msiexec|Zora-|podvrh') { continue }
+        if ($novy -match '\\net1?\.exe$' -or $novy -match '\\(icacls|wsl)\.exe$') { continue }
         $kto = switch ([string] $v[0].Value) { 'S-1-5-18' { 'SYSTEM' } $ja { 'konto' } default { 'iné' } }
         $ciel = [string] $v[9].Value; if ($ciel -and $ciel -ne 'S-1-0-0') { $kto += '→' + $(if ($ciel -eq 'S-1-5-18') { 'SYSTEM' } elseif ($ciel -eq $ja) { 'konto' } else { 'iné' }) }
         "$kto | $($rodic -replace '^.*\\') > $novy | $($v[8].Value)"
@@ -123,27 +127,27 @@ function Procesy([datetime] $od, [string] $nadpis, [int] $n = 40) {
 
 # ---- podvrhnuté premenné konta ----
 function PripravPodvrh([string] $k) {
-    foreach ($d in $k, "$k\temp", "$k\System32", "$k\System32\WindowsPowerShell\v1.0", "$k\SysWOW64", "$k\pf") { New-Item -ItemType Directory $d -Force | Out-Null }
+    foreach ($d in $k, "$k\temp", "$k\System32", "$k\System32\WindowsPowerShell\v1.0", "$k\SysWOW64", "$k\premenne") { New-Item -ItemType Directory $d -Force | Out-Null }
     # Neškodná náhrada: whoami. Že sa spustila, ukáže denník procesov.
     foreach ($m in 'cmd', 'reg', 'netsh', 'sc', 'net', 'icacls', 'schtasks', 'regsvr32', 'rundll32', 'taskkill', 'msiexec', 'wscript', 'cscript', 'powershell', 'attrib', 'xcopy') { foreach ($d in $k, "$k\System32", "$k\SysWOW64") { Copy-Item "$sys\whoami.exe" "$d\$m.exe" } }
     Copy-Item "$sys\whoami.exe" "$k\System32\WindowsPowerShell\v1.0\powershell.exe"
     icacls $k /grant '*S-1-1-0:(OI)(CI)F' /T /Q | Out-Null
 }
-function PodvrhPremenne([string] $k) { [ordered]@{ TEMP = "$k\temp"; TMP = "$k\temp"; Path = $k; windir = $k; SystemRoot = $k; ComSpec = "$k\cmd.exe"; ProgramFiles = "$k\pf"; CommonProgramFiles = "$k\pf"; ProgramData = "$k\pf"; APPDATA = "$k\pf"; LOCALAPPDATA = "$k\pf" } }
-function PisPodvrh([string] $k) { PisNajviac "čo pribudlo v podvrhnutých priečinkoch" (Get-ChildItem "$k\temp", "$k\pf" -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) | vlastník $((Get-Acl -LiteralPath $_.FullName).Owner)" }) 15 }
+function PodvrhPremenne([string] $k) { [ordered]@{ TEMP = "$k\temp"; TMP = "$k\temp"; Path = $k; windir = $k; SystemRoot = $k; ComSpec = "$k\cmd.exe"; ProgramFiles = "$k\premenne\ProgramFiles"; CommonProgramFiles = "$k\premenne\CommonProgramFiles"; ProgramData = "$k\premenne\ProgramData"; ALLUSERSPROFILE = "$k\premenne\ALLUSERSPROFILE"; PUBLIC = "$k\premenne\PUBLIC"; APPDATA = "$k\premenne\APPDATA"; LOCALAPPDATA = "$k\premenne\LOCALAPPDATA" } }
+function PisPodvrh([string] $k) { PisNajviac "čo pribudlo v podvrhnutých priečinkoch" (Get-ChildItem "$k\temp", "$k\premenne" -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) | vlastník $((Get-Acl -LiteralPath $_.FullName).Owner)" }) 15 }
 function PisMsi([string] $f, [string] $nadpis) {
     if (-not (Test-Path $f)) { return }
     $r = Get-Content $f
     PisNajviac "$nadpis – vlastnosti" ($r | Where-Object { $_ -match '^Property\((S|C)\): (TempFolder|WindowsFolder|SystemFolder|System64Folder|ProgramFiles64Folder|INSTALLDIR|APPLICATIONFOLDER|INSTALL_ROOT|INSTALLFOLDER|INSTALLLOCATION|ALLUSERS|ADDLOCAL|CustomActionData|MSIINSTALLPERUSER|UI_LANGS|VersionNT|AdminUser|Privileged|MsiRunningElevated) =' } | Sort-Object -Unique) 24
     PisNajviac "$nadpis – vlastné akcie" ($r | ForEach-Object { if ($_ -match 'CustomActionSchedule\(Action=([^,]+),ActionType=(\d+),Source=(.{0,60}).*?Target=(.{0,120})') { "odložená $($Matches[1]) typ $($Matches[2]) $($Matches[3]) | $($Matches[4])" } elseif ($_ -match 'Invoking remote custom action. DLL: (\S+), Entrypoint: (\S+)') { "knižnica $($Matches[1] -replace 'MSI[0-9A-F]+', 'MSI*') $($Matches[2])" } } | Group-Object | ForEach-Object Name) 40 260
-    PisNajviac "$nadpis – chyby" ($r | Where-Object { $_ -match 'Return value 3|Error \d{4}|elevat|1730|1925|administrator|SECURITY|Installation success or error|MainEngineThread is returning' -and $_ -notmatch '^Property' }) 14 300
+    PisNajviac "$nadpis – chyby" ($r | Where-Object { $_ -match 'Return value 3|^Error \d{4}|Error \d{4}\.|: 1: (1706|1612|1730|1925|1316|1714) |credential|requires? (admin|elev)|not (allowed|permitted)|source (is|file)|success or error status: [1-9]|is returning [1-9]|standard user|SECREPAIR' } | ForEach-Object { $_ -replace '^MSI \(.\) \(..:..\) \[[\d:]+\]: ', '' } | Select-Object -Unique) 14 420
 }
 function OpravaBeznymKontom($z) {
     # Náhodné heslo sa nikdy nevypíše a so strojom zanikne.
     $u = 'skuska-bezne'; $znaky = [char[]](48..57 + 65..90 + 97..122)
     $tajne = -join (1..12 | ForEach-Object { $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }) + 'a1'
-    if (-not $script:bezne) { net user $u $tajne /add | Out-Null; $script:bezne = [pscredential]::new("$env:COMPUTERNAME\$u", (ConvertTo-SecureString $tajne -AsPlainText -Force)); PripravPodvrh 'C:\podvrh2' }
-    Remove-Item C:\podvrh2\temp\*, C:\podvrh2\pf\* -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $script:bezne) { $null = New-LocalUser $u -Password (ConvertTo-SecureString $tajne -AsPlainText -Force); Add-LocalGroupMember -SID S-1-5-32-545 -Member $u -ErrorAction SilentlyContinue; $script:bezne = [pscredential]::new("$env:COMPUTERNAME\$u", (ConvertTo-SecureString $tajne -AsPlainText -Force)); PripravPodvrh 'C:\podvrh2' }
+    Remove-Item C:\podvrh2\temp\*, C:\podvrh2\premenne\* -Recurse -Force -ErrorAction SilentlyContinue
     $prem = PodvrhPremenne 'C:\podvrh2'
     $prik = ($prem.Keys | ForEach-Object { "Set-ItemProperty HKCU:\Environment '$_' '$($prem[$_])'" }) -join "`n"
     Set-Content C:\podvrh2\oprava.ps1 "$prik`n`$p = Start-Process C:\Windows\System32\msiexec.exe '/fa $($z.kluc) /qn /norestart /l*v C:\podvrh2\oprava.log' -PassThru; `$null = `$p.Handle; if (`$p.WaitForExit(240000)) { `"kód `$(`$p.ExitCode)`" } else { 'neskončilo' } "
@@ -186,6 +190,20 @@ const cb = arguments[arguments.length - 1];
     Stop-Process $d -Force -ErrorAction SilentlyContinue; Start-Sleep 3
     Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force
 }
+function Spusti($p) {
+    $f = "$pf\$($p.priecinok)\$($p.spusti)"
+    $net = $p.id -eq 'handbrake' -and (Test-Path "$pf\dotnet")
+    foreach ($bez in @($false) + @(if ($net) { $true })) {
+        if ($bez) { try { Rename-Item "$pf\dotnet" dotnet-mimo } catch { Pis 'NET sa nedal odložiť'; continue } }
+        $x = Start-Process $f -PassThru -WorkingDirectory (Split-Path $f)
+        Start-Sleep 15; $x.Refresh()
+        $okna = @(Get-Process | Where-Object { $_.MainWindowTitle -and $_.Path -like "$pf\$($p.priecinok)\*" } | ForEach-Object { "$($_.ProcessName) <$($_.MainWindowTitle)>" })
+        Pis "SPUSTENIE $($p.spusti)$(if ($bez) { ' BEZ .NET v Program Files' }): $(if ($x.HasExited) { "skončil s kódom $($x.ExitCode)" } else { 'beží' }); okná: $($okna -join ', ')"
+        Get-Process | Where-Object { $_.Path -like "$pf\$($p.priecinok)\*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep 2
+        if ($bez) { Rename-Item "$pf\dotnet-mimo" dotnet }
+    }
+}
 function Opis($p) {
     $c = "$pf\$($p.priecinok)"
     if (-not (Test-Path $c)) { Pis "CIEĽ $c NEVZNIKOL"; return }
@@ -198,8 +216,8 @@ function Opis($p) {
     $treba = $s | Where-Object { $_.Extension -in '.exe', '.dll' -and $_.Length -lt 60MB } | Select-Object -First 250 | Where-Object { [Skuska.Foto]::Obsahuje($_.FullName, 'VCRUNTIME140') -or [Skuska.Foto]::Obsahuje($_.FullName, 'MSVCP140') } | Select-Object -First 4 -ExpandProperty Name
     Pis "Visual C++: potrebujú ho $(if ($treba) { $treba -join ', ' } else { 'žiadne zo skontrolovaných' }); vlastné knižnice: $(($s | Where-Object Name -Match '^(vcruntime140|msvcp140)' | ForEach-Object Name | Sort-Object -Unique) -join ', ')"
     foreach ($j in $s | Where-Object Name -Like '*.runtimeconfig.json' | Select-Object -First 1) { Pis "NET: $((Get-Content $j.FullName -Raw) -replace '\s+', ' ')" }
-    PisNajviac 'slovenčina' ($s | Where-Object { $_.FullName.Substring($c.Length) -match '(?i)(\\|[-_.])(sk|sk[-_]SK)(\\|[-_.])|slovak|slovensk' } | ForEach-Object { $_.FullName.Substring($c.Length + 1) }) 5
-    PisNajviac 'aktualizátor' ($s | Where-Object { $_.Name -match '(?i)updat|gup\.exe' } | ForEach-Object { $_.FullName.Substring($c.Length + 1) }) 8
+    PisNajviac 'slovenčina' ($s | Where-Object { $_.FullName.Substring($c.Length) -match '(?i)(\\|[-_.])(sk|sk[-_]SK)(\\|[-_.])|slovak|slovensk' } | ForEach-Object { $_.FullName.Substring($c.Length + 1) } | Sort-Object { $_.Length }) 8
+    PisNajviac 'aktualizátor' ($s | Where-Object { $_.Name -match '(?i)updat|gup\.exe' -and $_.Extension -ne '.svg' } | ForEach-Object { $_.FullName.Substring($c.Length + 1) }) 8
     PisNajviac 'práva cieľa' ([Skuska.Foto]::Prava($c)) 12
     foreach ($x in Get-Process | Where-Object { $_.Path -like "$c\*" }) { Pis "PO INŠTALÁCII BEŽÍ $($x.Path)" }
 }
@@ -216,7 +234,7 @@ function Kolo($p, [string] $parametre, [int] $kolo) {
     $zapis = "$praca\$($p.id)-$kolo.log"; $podvrh = $kolo -eq 2 -and $p.druh -eq 'msi'
     if ($podvrh) {
         if (-not (Test-Path C:\podvrh)) { PripravPodvrh 'C:\podvrh' }
-        Remove-Item C:\podvrh\temp\*, C:\podvrh\pf\* -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item C:\podvrh\temp\*, C:\podvrh\premenne\* -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($p.nastraz -and $kolo -eq 2) {
         $k = New-Item "$($zoznamy['konto'])\$($p.nastraz)" -Force
@@ -240,11 +258,12 @@ function Kolo($p, [string] $parametre, [int] $kolo) {
     if ($podvrh) { PisPodvrh 'C:\podvrh' }
     if ($p.druh -eq 'inno') { PisNajviac 'záznam Inno' (Get-Content $zapis -ErrorAction SilentlyContinue | Where-Object { $_ -match 'install mode|Dest filename|Setup command line|previous|Task|Dir|Type:|64-bit|User priv|Administrative|elevat' -and $_ -notmatch 'Dest filename.*(lib|share|bin)\\' } | ForEach-Object { $_ -replace '^\S+ \S+\s+', '' }) 25 }
     $b = Fotka
-    if ($kolo -eq 1) { Opis $p }
+    if ($kolo -eq 1 -or $p.p2) { Opis $p }
     PisBezi $ba (Bezi) 'služby, ovládače a úlohy'
     PisRozdiel $p (Zisti $a $b) $(if ($kolo -eq 1) { 35 } else { 18 })
     foreach ($d in Get-ChildItem 'C:\ProgramData' -Directory -Force) { if ($b.sub.ContainsKey("$($d.FullName)\") -and -not $a.sub.ContainsKey("$($d.FullName)\")) { PisNajviac "práva $($d.FullName)" ([Skuska.Foto]::Prava($d.FullName)) 8 } }
     if ($p.id -eq 'firefox' -and $kolo -eq 1) { PravidlaFirefoxu $p }
+    if ($p.spusti) { Spusti $p }
     if ($p.id -like 'temurin*') { Pis "java: $((& "$pf\$($p.priecinok)\bin\java.exe" -version 2>&1) -join ' / ')"; Pis "HKCR .jar: <$(Predvolene '.jar')> príkaz <$(Predvolene 'jarfile\shell\open\command')>" }
     if (-not $z) { Pis 'NEDÁ SA ODINŠTALOVAŤ: v zozname nie je'; return }
     if ($podvrh) { OpravaBeznymKontom $z }
@@ -268,7 +287,7 @@ $poradie = @($chcem | ForEach-Object { $i = $_; $programy | Where-Object id -EQ 
 foreach ($p in $poradie) {
     foreach ($z in @(Zoznam | Where-Object { $_.nazov.StartsWith($p.meno) -or ($p.id -eq 'firefox' -and $_.nazov -like 'Mozilla Maintenance*') })) {
         Pis "NA STROJI UŽ BOLO: $($z.nazov) $($z.verzia), odstraňujem"
-        if ($z.msi) { Start-Process msiexec.exe "/x $($z.kluc) /qn /norestart" -Wait } else { $o = [regex]::Match($z.odinstalovanie, '^"?(.+?\.exe)"?').Groups[1].Value; Start-Process $o '/S' -Wait; Start-Sleep 10 }
+        if ($z.msi) { Start-Process msiexec.exe "/x $($z.kluc) /qn /norestart" -Wait } else { $o = [regex]::Match($z.odinstalovanie, '^"?(.+?\.exe)"?').Groups[1].Value; if (Test-Path $o) { Start-Process $o '/S' -Wait; Start-Sleep 10 } }
     }
     Remove-Item "$pf\$($p.priecinok)" -Recurse -Force -ErrorAction SilentlyContinue
 }

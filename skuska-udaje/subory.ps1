@@ -73,6 +73,7 @@ foreach ($p in $programy) {
         PisNajviac 'služby' (Tabulka 'SELECT `Name`,`DisplayName`,`StartType` FROM `ServiceInstall`' 3 | ForEach-Object { $_ -join ' | ' })
         PisNajviac 'premenné prostredia' (Tabulka 'SELECT `Name`,`Value`,`Component_` FROM `Environment`' 3 | ForEach-Object { $_ -join ' | ' })
         PisNajviac 'hľadanie v registri (koreň: 0 HKCR, 1 HKCU, 2 HKLM)' (Tabulka 'SELECT `AppSearch`.`Property`,`RegLocator`.`Root`,`RegLocator`.`Key`,`RegLocator`.`Name` FROM `AppSearch`,`RegLocator` WHERE `AppSearch`.`Signature_`=`RegLocator`.`Signature_`' 4 | ForEach-Object { $_ -join ' | ' }) 20
+        PisNajviac 'mazanie priečinkov' (@(Tabulka 'SELECT `Property`,`InstallMode`,`Component_` FROM `Wix4RemoveFolderEx`' 3) + @(Tabulka 'SELECT `Property`,`InstallMode`,`Component_` FROM `WixRemoveFolderEx`' 3) | ForEach-Object { $_ -join ' | ' })
         PisNajviac 'zmenené práva' (@(Tabulka 'SELECT `LockObject`,`Table` FROM `LockPermissions`' 2) + @(Tabulka 'SELECT `LockObject`,`Table` FROM `MsiLockPermissionsEx`' 2) | ForEach-Object { $_ -join ' | ' })
         PisNajviac 'zápisy do HKCU' (Tabulka 'SELECT `Root`,`Key`,`Name` FROM `Registry` WHERE `Root`=1' 3 | ForEach-Object { "$($_[1]) [$($_[2])]" }) 15
         PisNajviac 'staršie verzie (Upgrade)' (Tabulka 'SELECT `UpgradeCode`,`VersionMin`,`VersionMax`,`ActionProperty` FROM `Upgrade`' 4 | ForEach-Object { $_ -join ' | ' }) 8
