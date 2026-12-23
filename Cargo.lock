@@ -3700,6 +3700,7 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "zora-core",
+ "zora-win",
 ]
 
 [[package]]

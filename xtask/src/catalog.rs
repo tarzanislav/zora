@@ -7,6 +7,7 @@ use std::path::Path;
 use zora_core::catalog::{EMBEDDED, load};
 
 use crate::Outcome;
+use crate::release::samples;
 use crate::report::Finding;
 
 /// Overí priečinok `catalog/`.
@@ -19,7 +20,17 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
             .iter()
             .map(|(name, text)| (name.as_str(), text.as_str())),
     ) {
-        Ok(catalog) => count = catalog.settings.len(),
+        Ok(catalog) => {
+            count = catalog.settings.len();
+            let has = |id: &String| catalog.settings.iter().any(|setting| setting.id == *id);
+            for (version, settings) in samples(root)? {
+                findings.extend(settings.iter().filter(|id| !has(id)).map(|id| {
+                    Finding::general(format!(
+                        "voľba {id} z verzie {version} v katalógu chýba, jej zmeny by sa nedali vrátiť"
+                    ))
+                }));
+            }
+        }
         Err(problems) => findings.extend(problems.into_iter().map(|problem| {
             // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
             let line = problem.line.or_else(|| {

@@ -3,6 +3,7 @@
 mod catalog;
 mod pe;
 mod privacy;
+mod release;
 mod report;
 
 use std::path::{Path, PathBuf};
@@ -14,9 +15,11 @@ const HELP: &str = "\
 Použitie: cargo xtask <kontrola>
 
   privacy             únik osobných a sieťových údajov, zakázané súbory
-  catalog             správnosť katalógu nastavení
-  verify-exe <cesta>  ochrany zostaveného súboru Zora.exe
+  catalog             správnosť katalógu nastavení a či nechýba voľba zo staršej verzie
+  verify-exe <cesta>  ochrany zostaveného súboru Zora.exe, jeho verzia, commit a verejné kľúče
   all [cesta]         všetko naraz; Zora.exe iba vtedy, keď je uvedená cesta
+  release <značka>    pred zostavením vydania: značka, kľúče, zoznam zmien a vzorky (iba Windows)
+  signed <priečinok>  podpísané vydanie tak, ako ho overí ZORA (iba Windows)
 
 Súkromný zoznam zakázaných slov (jedno na riadok) sa použije, keď je cesta k nemu v premennej
 prostredia ZORA_FORBIDDEN_WORDS. Slová zo zoznamu sa nikdy nevypíšu.";
@@ -34,7 +37,9 @@ fn main() -> ExitCode {
     let ok = match args[..] {
         ["privacy"] => run("privacy", privacy::check(&root)),
         ["catalog"] => run("catalog", catalog::check(&root)),
-        ["verify-exe", path] => run("verify-exe", pe::check(Path::new(path))),
+        ["verify-exe", path] => run_program_checks(&root, Path::new(path)),
+        ["release", tag] => run("release", release::before_build(&root, tag)),
+        ["signed", folder] => run("signed", release::signed(&root, Path::new(folder))),
         ["all"] => {
             let ok = run_repository_checks(&root);
             println!("verify-exe: preskočené, cesta k Zora.exe nebola uvedená");
@@ -43,7 +48,7 @@ fn main() -> ExitCode {
         ["all", path] => {
             // bez skráteného vyhodnotenia: ukázať sa majú chyby všetkých kontrol
             let repository = run_repository_checks(&root);
-            run("verify-exe", pe::check(Path::new(path))) && repository
+            run_program_checks(&root, Path::new(path)) && repository
         }
         ["help" | "--help" | "-h"] => {
             println!("{HELP}");
@@ -64,6 +69,11 @@ fn main() -> ExitCode {
 fn run_repository_checks(root: &Path) -> bool {
     let privacy = run("privacy", privacy::check(root));
     run("catalog", catalog::check(root)) && privacy
+}
+
+fn run_program_checks(root: &Path, path: &Path) -> bool {
+    let protection = run("verify-exe", pe::check(path));
+    run("stamp", release::program(root, path)) && protection
 }
 
 /// Vypíše výsledok. Kontrola, ktorá sa nedala dokončiť, je neúspešná.
