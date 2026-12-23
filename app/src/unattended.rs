@@ -67,10 +67,13 @@ pub fn run(program: &Program, catalog: &Catalog) -> ExitCode {
         program.save_last_run("Beh bez otázok sa začal a ešte neskončil.");
     }
     let done = program.unattended(catalog, |session, host| {
-        // S právami správcu sa do súborov konta nezapisuje, `host` vtedy priečinok nemá.
-        let profile = args.get(1).and_then(|name| name.to_str());
-        let site = site::Site::new(program);
-        diary::begin(host, "beh bez otázok", &site, profile.unwrap_or_default());
+        // S právami správcu sa do súborov konta nezapisuje, `host` vtedy priečinok nemá. Ani WebView2 sa
+        // vtedy nehľadá, jeho miesto vie určiť konto.
+        if host.data.is_some() {
+            let profile = args.get(1).and_then(|name| name.to_str());
+            let site = site::Site::new(program);
+            diary::begin(host, "beh bez otázok", &site, profile.unwrap_or_default());
+        }
         let done = perform(session, host, &args, elevated);
         diary::note(&format!("návratový kód {}", done.0));
         diary::end();

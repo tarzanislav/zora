@@ -245,13 +245,7 @@ jobs:
         shell: pwsh
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: ./app/tests/dennik.ps1 -Zora "$env:RUNNER_TEMP/pad/Zora.exe" -Pad "$env:RUNNER_TEMP/pad/spadne.exe" -Ukazky "$env:RUNNER_TEMP/ukazky"
-      # Skutočná správa na prezretie. Mená v nej nie sú, stráži to predošlý krok.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: Priklad-spravy
-          path: ${{ runner.temp }}/ukazky/
-          retention-days: 7
+        run: ./app/tests/dennik.ps1 -Zora "$env:RUNNER_TEMP/pad/Zora.exe" -Pad "$env:RUNNER_TEMP/pad/spadne.exe"
 
   # Zvlášť a na čistom stroji: na chvíľu zabuduje do zora-cli vlastný zoznam programov a verí vlastnému
   # certifikátu.

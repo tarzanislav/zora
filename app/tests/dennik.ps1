@@ -5,9 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Zora,
     # Ten istý program zostavený s voľbou skusobny-pad.
-    [Parameter(Mandatory)] [string] $Pad,
-    # Kam uložiť skutočnú správu na prezretie.
-    [string] $Ukazky
+    [Parameter(Mandatory)] [string] $Pad
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -173,7 +171,7 @@ try {
     $text = BezMien (Precitaj $sprava[0].FullName) $sprava[0].Name
     Obsahuje $text 'správa pre vývojára', 'Okno zmizlo\. Konto <konto>\.', '^===== Voľby a programy =====', '^pocitac\.casove-pasmo – Treba zmeniť', '^Procesor: ', '^===== Záznam log-<počítač>-', '^===== Denník dennik-<počítač>-', 'koniec v ňom chýba'
     Over (([regex]::Matches($text, '(?m)^===== Denník ')).Count -eq 2) 'v správe nie sú dva denníky'
-    if ($Ukazky) { New-Item -ItemType Directory $Ukazky -Force | Out-Null; Copy-Item $sprava[0].FullName "$Ukazky\priklad-sprava.txt" }
+    $priklad = $text
     Stlac (Tlacidlo '^Ukázať súbor$')
     Start-Sleep 3
     Over (-not (MaText 'Priečinok sa nepodarilo otvoriť')) 'priečinok so správou sa neotvoril'
@@ -293,6 +291,9 @@ try {
     $spravca = Pockaj 'program s právami správcu' { Get-Process Zora -ErrorAction SilentlyContinue | Where-Object Id -NE $visi.Id | Select-Object -First 1 } 60
     $odmietnutie = Hlasenie $spravca
     Over ($odmietnutie -match 'nevytvorí' -and @(Get-ChildItem "$vedla\logy\sprava-*").Count -eq 1) "s právami správcu: $odmietnutie"
+    # Taký záznam o páde, aký do prehliadača udalostí píše Windows.
+    $udalost = [Diagnostics.EventInstance]::new(1000, 100, 'Error')
+    [Diagnostics.EventLog]::WriteEvent('Application Error', $udalost, [object[]] ('Zora.exe', '0.0.1', '6789abcd', 'ntdll.dll', '26200.1', '12345678', 'c0000005', '0000abcd', "$env:USERPROFILE\Zora.exe"))
     $prehliadace = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count
     $hodiny = [Diagnostics.Stopwatch]::StartNew()
     $bez = Start-Process "$vedla\Zora.exe" '--sprava' -Credential $konto -WorkingDirectory $praca -PassThru -LoadUserProfile
@@ -305,10 +306,10 @@ try {
     $text = BezMien (Precitaj $nudzova.FullName) $nudzova.Name
     Obsahuje $text '^===== Denník ', '  overview: ', '^pocitac\.casove-pasmo – '
     $windowsPady = [regex]::Match($text, '(?s)===== Čo si o páde Zora\.exe zapísal Windows =====\r\n(.*?)\r\n\r\n').Groups[1].Value -replace '\s+', ' '
+    Over ($windowsPady -match '\(svetový čas\) Zora\.exe .*c0000005 .*%USERPROFILE%\\Zora\.exe$') "pád z prehliadača udalostí: $windowsPady"
     $proces = $visi
     Zatvor
     Over ((BezOtazok '--sprava x') -eq 4) 'nadbytočný parameter prešiel'
-    if ($Ukazky) { Copy-Item $nudzova.FullName "$Ukazky\sprava-bez-okna.txt"; Set-Content "$Ukazky\priklad-dennik.txt" $bezny -NoNewline }
     $dobre.Add("--sprava: $trvanie ms, bez WebView2; ako správca: $odmietnutie; pády podľa Windows: $windowsPady; nezavretých okienok: $nezavrete")
 
     # ---- v žiadnom súbore nie sú mená ----
@@ -325,5 +326,8 @@ try {
     Get-Process Zora, pad-* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Oznam notice 'Denník a správa pre vývojára' ($dobre -join "`n")
-Oznam notice 'Denník bežného behu' (($bezny -split "`r`n" | Select-Object -First 45) -join "`n")
+# Skutočná správa na prezretie. Mená v nej nie sú, to sa overilo vyššie. Jedna poznámka má na GitHube
+# najviac 64 KB, preto po častiach.
+$riadky = $priklad -split "`r`n"
+for ($i = 0; $i -lt $riadky.Count -and $i -lt 1000; $i += 200) { Oznam notice "Príklad správy $($i / 200 + 1)" (($riadky[$i..($i + 199)] | ForEach-Object { "|$_" }) -join "`n") }
 exit 0

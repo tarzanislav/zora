@@ -106,7 +106,7 @@ cargo xtask all           súkromie a katalóg
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
-| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil a návrh pre počítač |
+| `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil, návrh pre počítač a Nastavenia |
 | `nastroje/` | verejné kľúče a skripty, ktorými vlastník podpíše vydanie, pozri [docs/vydanie.md](docs/vydanie.md) |
 | `xtask/` | vlastné kontroly |
 
