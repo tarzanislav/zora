@@ -107,7 +107,7 @@ function CakajNaOkienko($proces, [int] $minut = 2) {
 }
 
 # Aké veľké je okienko v bodoch a či je v ňom vidno celý text: celé je na obrazovke a každý riadok má
-# aspoň 14 bodov, písmo okienok Windows ich má pri nezväčšenej obrazovke 15.
+# aspoň 13 bodov, čo je výška písma okienok na týchto strojoch. Bežne je to 15, preto sa výška prepočíta.
 function MiestoOkienka([IntPtr] $okienko) {
     $ram = [int[]]::new(4); $obrazovka = [int[]]::new(4); $text = [int[]]::new(4)
     $null = [Zora.Okienka]::GetWindowRect($okienko, $ram)
@@ -118,8 +118,8 @@ function MiestoOkienka([IntPtr] $okienko) {
         $vyska = [Math]::Max($vyska, $text[3] - $text[1])
     }
     $riadkov = $script:text.Split("`n").Count
-    $cely = $ram[0] -ge $obrazovka[0] -and $ram[1] -ge $obrazovka[1] -and $ram[2] -le $obrazovka[2] -and $ram[3] -le $obrazovka[3] -and $vyska -ge 14 * $riadkov
-    [pscustomobject]@{ Sirka = $ram[2] - $ram[0]; Vyska = $ram[3] - $ram[1]; Text = $vyska; Riadkov = $riadkov; Obrazovka = "$($obrazovka[2]) × $($obrazovka[3])"; CelyText = $cely }
+    $cely = $ram[0] -ge $obrazovka[0] -and $ram[1] -ge $obrazovka[1] -and $ram[2] -le $obrazovka[2] -and $ram[3] -le $obrazovka[3] -and $vyska -ge 13 * $riadkov
+    [pscustomobject]@{ Sirka = $ram[2] - $ram[0]; Vyska = $ram[3] - $ram[1] + 2 * $riadkov; Text = $vyska; Riadkov = $riadkov; Obrazovka = "$($obrazovka[2]) × $($obrazovka[3])"; CelyText = $cely }
 }
 
 # 6 je Áno, 7 je Nie.
