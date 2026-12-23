@@ -102,6 +102,8 @@ impl World for Net {
 
     fn rename_new(&self, from: &Path, to: &Path) -> Result<(), String> {
         assert!(!to.exists());
+        // Názov programu dostane iba súbor, ktorý sa už overil.
+        assert_eq!(fs::read(from).unwrap(), PROGRAM);
         fs::rename(from, to).unwrap();
         if self.swapped.get() {
             fs::write(to, "podvrh").unwrap();
