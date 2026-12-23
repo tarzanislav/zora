@@ -191,7 +191,8 @@ try {
     Obsahuje $zabita '  skrytá časť: skončila, kód '
     $kod = [regex]::Match($zabita, 'skrytá časť: skončila, kód (\d+)').Groups[1].Value
     Over ($kod -ne '0') "skrytá časť skončila skôr, než ju skúška ukončila: $zabita"
-    $null = Tlacidlo '^Nepodarilo sa niečo\?'
+    # Keď ju skúška ukončí skôr, než sa pustila do prvej voľby, voľby počítača sa iba vynechajú.
+    if (MaText 'voľba mohla ostať zmenená') { $null = Tlacidlo '^Nepodarilo sa niečo\?' }
     while (-not (MaText '^Niet čo vrátiť')) {
         if (MaText '^(Hotovo|Hotovo iba čiastočne|Nepodarilo sa|Nevrátilo sa nič)$') { Stlac (Tlacidlo '^Späť na výber$'); $null = Pockaj 'výber' { Tlacidlo '^Spustiť vybrané$' } 10; Start-Sleep 2 }
         Stlac (Tlacidlo '^Vrátiť zmeny$')
