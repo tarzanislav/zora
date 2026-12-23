@@ -245,7 +245,16 @@ jobs:
         shell: pwsh
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: ./app/tests/dennik.ps1 -Zora "$env:RUNNER_TEMP/pad/Zora.exe" -Pad "$env:RUNNER_TEMP/pad/spadne.exe"
+        run: ./app/tests/dennik.ps1 -Zora "$env:RUNNER_TEMP/pad/Zora.exe" -Pad "$env:RUNNER_TEMP/pad/spadne.exe" -Priklad "$env:RUNNER_TEMP/priklad.txt"
+      # Mená v správe nie sú, overil to predošlý krok. Jedna poznámka má najviac 4096 bajtov a krok 10
+      # poznámok, dlhšia správa sa tu skončí skôr.
+      - name: Skutočná správa na prezretie
+        run: |
+          tr -d '\r' < "$RUNNER_TEMP/priklad.txt" | sed 's/^/|/' \
+            | split -C 3900 -d - "$RUNNER_TEMP/cast-"
+          for cast in "$RUNNER_TEMP"/cast-*; do
+            echo "::notice title=Príklad správy ${cast##*-}::$(sed 's/%/%25/g' "$cast" | awk '{ printf "%s%%0A", $0 }')"
+          done
 
   # Zvlášť a na čistom stroji: na chvíľu zabuduje do zora-cli vlastný zoznam programov a verí vlastnému
   # certifikátu.

@@ -5,7 +5,9 @@
 param(
     [Parameter(Mandatory)] [string] $Zora,
     # Ten istý program zostavený s voľbou skusobny-pad.
-    [Parameter(Mandatory)] [string] $Pad
+    [Parameter(Mandatory)] [string] $Pad,
+    # Kam uložiť skutočnú správu na prezretie.
+    [string] $Priklad
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -171,7 +173,7 @@ try {
     $text = BezMien (Precitaj $sprava[0].FullName) $sprava[0].Name
     Obsahuje $text 'správa pre vývojára', 'Okno zmizlo\. Konto <konto>\.', '^===== Voľby a programy =====', '^pocitac\.casove-pasmo – Treba zmeniť', '^Procesor: ', '^===== Záznam log-<počítač>-', '^===== Denník dennik-<počítač>-', 'koniec v ňom chýba'
     Over (([regex]::Matches($text, '(?m)^===== Denník ')).Count -eq 2) 'v správe nie sú dva denníky'
-    $priklad = $text
+    if ($Priklad) { Copy-Item $sprava[0].FullName $Priklad }
     Stlac (Tlacidlo '^Ukázať súbor$')
     Start-Sleep 3
     Over (-not (MaText 'Priečinok sa nepodarilo otvoriť')) 'priečinok so správou sa neotvoril'
@@ -326,8 +328,4 @@ try {
     Get-Process Zora, pad-* -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Oznam notice 'Denník a správa pre vývojára' ($dobre -join "`n")
-# Skutočná správa na prezretie. Mená v nej nie sú, to sa overilo vyššie. Jedna poznámka má na GitHube
-# najviac 64 KB, preto po častiach.
-$riadky = $priklad -split "`r`n"
-for ($i = 0; $i -lt $riadky.Count -and $i -lt 1000; $i += 200) { Oznam notice "Príklad správy $($i / 200 + 1)" (($riadky[$i..($i + 199)] | ForEach-Object { "|$_" }) -join "`n") }
 exit 0
