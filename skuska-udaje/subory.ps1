@@ -65,13 +65,14 @@ foreach ($p in $programy) {
         Pis "MSI: $([Skuska.Msi]::Suhrn($msi))"
         $v = @(Tabulka 'SELECT `Property`,`Value` FROM `Property`' 2)
         PisNajviac 'vlastnosti' ($v | Where-Object { $_[0] -match '^[A-Z0-9_]+$' -or $_[0] -in 'ProductCode', 'UpgradeCode', 'ProductVersion', 'ProductName', 'Manufacturer', 'SecureCustomProperties' } | ForEach-Object { "$($_[0]) = $(Kratko $_[1] 160)" }) 70
-        PisNajviac 'súčasti (Feature)' (Tabulka 'SELECT `Feature`,`Feature_Parent`,`Title`,`Level` FROM `Feature`' 4 | ForEach-Object { $_ -join ' | ' }) 45 120
+        PisNajviac 'súčasti (Feature)' (Tabulka 'SELECT `Feature`,`Feature_Parent`,`Title`,`Level` FROM `Feature`' 4 | ForEach-Object { $_ -join ' | ' } | Where-Object { $_ -notmatch '^gm_(p_|r_)' }) 45 120
         $poradie = @{}
         foreach ($r in Tabulka 'SELECT `Action`,`Condition`,`Sequence` FROM `InstallExecuteSequence`' 3) { $poradie[$r[0]] = "$($r[2]) ak <$($r[1])>" }
         PisNajviac 'vlastné akcie v tichej inštalácii (typ: +1024 odložená, +2048 ako SYSTEM)' (Tabulka 'SELECT `Action`,`Type`,`Source`,`Target` FROM `CustomAction`' 4 | Where-Object { $poradie[$_[0]] } | ForEach-Object {
                 $t = [int] $_[1]; "$($_[0]) | $t = $($t -band 63)$(if ($t -band 1024) { ' odložená' })$(if ($t -band 2048) { ' SYSTEM' }) | $($_[2]) | $(Kratko $_[3] 170) | $($poradie[$_[0]])" }) 60 420
         PisNajviac 'služby' (Tabulka 'SELECT `Name`,`DisplayName`,`StartType` FROM `ServiceInstall`' 3 | ForEach-Object { $_ -join ' | ' })
         PisNajviac 'premenné prostredia' (Tabulka 'SELECT `Name`,`Value`,`Component_` FROM `Environment`' 3 | ForEach-Object { $_ -join ' | ' })
+        PisNajviac 'hľadanie v registri (koreň: 0 HKCR, 1 HKCU, 2 HKLM)' (Tabulka 'SELECT `AppSearch`.`Property`,`RegLocator`.`Root`,`RegLocator`.`Key`,`RegLocator`.`Name` FROM `AppSearch`,`RegLocator` WHERE `AppSearch`.`Signature_`=`RegLocator`.`Signature_`' 4 | ForEach-Object { $_ -join ' | ' }) 20
         PisNajviac 'zmenené práva' (@(Tabulka 'SELECT `LockObject`,`Table` FROM `LockPermissions`' 2) + @(Tabulka 'SELECT `LockObject`,`Table` FROM `MsiLockPermissionsEx`' 2) | ForEach-Object { $_ -join ' | ' })
         PisNajviac 'zápisy do HKCU' (Tabulka 'SELECT `Root`,`Key`,`Name` FROM `Registry` WHERE `Root`=1' 3 | ForEach-Object { "$($_[1]) [$($_[2])]" }) 15
         PisNajviac 'staršie verzie (Upgrade)' (Tabulka 'SELECT `UpgradeCode`,`VersionMin`,`VersionMax`,`ActionProperty` FROM `Upgrade`' 4 | ForEach-Object { $_ -join ' | ' }) 8

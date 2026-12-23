@@ -1,5 +1,5 @@
 # Nainštaluje a odinštaluje programy tak ako ZORA a porovná počítač pred a po.
-param([Parameter(Mandatory)] [string] $Programy)
+param([Parameter(Mandatory)] [string] $Vyber)
 . $PSScriptRoot/spolocne.ps1
 Add-Type -Path $PSScriptRoot/pomocnik.cs -IgnoreWarnings
 
@@ -263,9 +263,9 @@ Set-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 wevtutil sl Security /ms:268435456
 $w = Get-CimInstance Win32_OperatingSystem; $u = Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System
 Pis "# STROJ $($w.Caption) $($w.Version).$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR) $([Runtime.InteropServices.RuntimeInformation]::OSArchitecture); EnableLUA $($u.EnableLUA) ConsentPromptBehaviorAdmin $($u.ConsentPromptBehaviorAdmin) User $($u.ConsentPromptBehaviorUser)"
-$chcem = $Programy.Split(' ')
-$vyber = @($chcem | ForEach-Object { $i = $_; $programy | Where-Object id -EQ $i })
-foreach ($p in $vyber) {
+$chcem = $Vyber.Split(' ')
+$poradie = @($chcem | ForEach-Object { $i = $_; $programy | Where-Object id -EQ $i })
+foreach ($p in $poradie) {
     foreach ($z in @(Zoznam | Where-Object { $_.nazov.StartsWith($p.meno) -or ($p.id -eq 'firefox' -and $_.nazov -like 'Mozilla Maintenance*') })) {
         Pis "NA STROJI UŽ BOLO: $($z.nazov) $($z.verzia), odstraňujem"
         if ($z.msi) { Start-Process msiexec.exe "/x $($z.kluc) /qn /norestart" -Wait } else { $o = [regex]::Match($z.odinstalovanie, '^"?(.+?\.exe)"?').Groups[1].Value; Start-Process $o '/S' -Wait; Start-Sleep 10 }
@@ -278,7 +278,7 @@ $d = Zisti $n0 $n1
 foreach ($x in $d.reg) { $null = $sum.Add((Kluc $x.Substring(1))) }
 foreach ($x in $d.sub) { $null = $sum.Add($x.Substring(1)) }
 Pis "šum stroja: $($sum.Count); register $($n1.reg.Count) položiek, súbory $($n1.sub.Count)"
-foreach ($p in $vyber) {
+foreach ($p in $poradie) {
     $zac = Get-Date
     foreach ($k in 1, 2) {
         if ($k -eq 2 -and -not $p.p2 -and $p.druh -ne 'msi') { continue }

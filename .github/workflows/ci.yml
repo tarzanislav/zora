@@ -68,7 +68,7 @@ jobs:
           key: udaje-programy-${{ hashFiles('catalog/udaje-skuska.json') }}
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
       - name: Nainštalovať, porovnať, odinštalovať
-        run: ./skuska-udaje/skuska.ps1 -Programy '${{ matrix.programy }}'
+        run: ./skuska-udaje/skuska.ps1 -Vyber '${{ matrix.programy }}'
       - { name: Výpis 1, if: always(), run: ./skuska-udaje/vypis.ps1 -Cast 0 }
       - { name: Výpis 2, if: always(), run: ./skuska-udaje/vypis.ps1 -Cast 1 }
       - { name: Výpis 3, if: always(), run: ./skuska-udaje/vypis.ps1 -Cast 2 }
