@@ -6,6 +6,7 @@
 mod detect;
 mod files;
 mod narrowing;
+mod versions;
 mod words;
 
 use std::fs;
@@ -87,7 +88,7 @@ fn check_file(root: &Path, path: &str, number: usize, words: &Words, out: &mut V
         }
     }
     let text = match fs::read(&full).map(String::from_utf8) {
-        Ok(Ok(text)) => text,
+        Ok(Ok(text)) => versions::hide(path, text),
         Ok(Err(_)) if files::may_be_binary(path) => return,
         Ok(Err(_)) => {
             let message = "súbor nie je text v UTF-8, obsah sa nedá skontrolovať";

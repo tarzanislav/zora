@@ -159,3 +159,58 @@ fn found_value_is_never_shown() {
     let shown = format!("{:?}", repo.findings(&Words::default()));
     assert!(!shown.contains(&address()));
 }
+
+#[test]
+fn version_like_an_address_passes_only_where_it_belongs() {
+    let version = ["8.", "9.9.1"].concat();
+    let other = ["8.", "9.7.1"].concat();
+    let list = |host: &str, path: &str, name: &str, description: &str| {
+        format!(
+            r#"{{ "format": 1, "number": 1, "programs": [ {{
+"id": "program.vzor", "name": "Vzor", "publisher": "Kto", "license": "MIT",
+"website": "https://www.example.com/", "description": "{description}", "side_effect": "Nič.",
+"section": "Nástroje", "version": "{version}", "verified": "2026-12-23",
+"url": "https://{host}/{path}",
+"size": 5, "disk": 5, "sha256": "{}", "kind": "nullsoft", "parameters": "/S /D={{target}}",
+"uninstall": "/S", "folder": "Vzor",
+"installed": {{ "key": null, "name": "{name}" }},
+"updates_itself": false, "minutes": 5, "signer": null }} ] }}"#,
+            "0".repeat(64)
+        )
+    };
+    let found = |file: &str, text: &str| {
+        let repo = Repo::new("cisla-verzii");
+        repo.write(file, text);
+        let findings = repo.findings(&Words::default());
+        findings.iter().map(|f| f.line).collect::<Vec<_>>()
+    };
+    let programs = "catalog/programy.json";
+    let host = "download.example.com";
+    let path = format!("v{version}/a.{version}.exe?b_{version}_2");
+    let name = format!("Vzor {version}+2");
+    let good = list(host, &path, &name, "Na skúšku.");
+    zora_core::programs::load(programs, &good).unwrap();
+    assert_eq!(found(programs, &good), []);
+    // To isté číslo ako server, v popise, v inom súbore alebo v zozname s chybou je adresa.
+    let (url, installed, about) = (Some(5), Some(8), Some(3));
+    for (file, text, line) in [
+        (programs, list(&version, "a", "Vzor", "Nič."), url),
+        (programs, list(host, "a", "Vzor", &version), about),
+        ("catalog/pocitac.json", good.clone(), installed),
+        (programs, good.replace("\"MIT\"", "\"\""), installed),
+    ] {
+        assert!(found(file, &text).contains(&line), "{text}");
+    }
+    // Iné číslo a súkromná adresa neprejdú ani na správnom mieste.
+    for wrong in [&other, &address()] {
+        let path = format!("a.{wrong}.exe");
+        assert_eq!(found(programs, &list(host, &path, "Vzor", "Nič.")), [url]);
+        let name = format!("Vzor {wrong}");
+        assert_eq!(
+            found(programs, &list(host, "a", &name, "Nič.")),
+            [installed]
+        );
+    }
+    let private = good.replace(&version, &address());
+    assert!(found(programs, &private).contains(&url), "{private}");
+}
