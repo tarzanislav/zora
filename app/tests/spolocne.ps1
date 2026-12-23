@@ -19,7 +19,8 @@ function Prvky($druh) { $script:okno.FindAll($vsade, (Podmienka $uia::ControlTyp
 function Obsah {
     $script:okno.FindAll($vsade, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
         $udaje = $_.Current
-        if ($udaje.Name.Trim()) {
+        # prvok, ktorý medzitým zmizol, nemá ani názov
+        if ("$($udaje.Name)".Trim()) {
             [pscustomobject]@{ Druh = $udaje.ControlType.ProgrammaticName -replace '^ControlType\.'; Nazov = $udaje.Name.Trim(); Prvok = $_ }
         }
     }

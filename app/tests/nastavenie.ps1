@@ -332,7 +332,8 @@ try {
     # Rada vedie do zoznamu v okne, odtiaľ sa dá ísť aj do Nastavení.
     Stlac (Tlacidlo '^Ukázať programy po štarte$')
     $null = Pockaj 'programy po štarte v okne' { Policko '0-skuska-1' } 10
-    Over (-not (JeZaskrtnute '0-skuska-1') -and [bool] (MaText '^Zaškrtnuté sa už samo nespustí')) 'program po štarte je vopred zaškrtnutý alebo chýba vysvetlenie'
+    $null = Pockaj 'vysvetlenie k programom po štarte' { MaText '^Zaškrtnuté sa už samo nespustí' } 10
+    Over (-not (JeZaskrtnute '0-skuska-1')) 'program po štarte je vopred zaškrtnutý'
     Stlac (Tlacidlo '^Po štarte: počítač')
     $null = Pockaj 'Zabezpečenie Windows v zozname' { Policko 'Zabezpečenie Windows' } 10
     Over (-not (Policko 'Zabezpečenie Windows').Current.IsEnabled) 'Zabezpečenie Windows sa dá zaškrtnúť'
