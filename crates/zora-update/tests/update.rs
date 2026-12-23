@@ -312,7 +312,7 @@ fn new_version_is_saved_beside_or_in_downloads() {
     let path = bench.updater().fetch(TODAY, &folders, &|| true).unwrap();
     assert_eq!(path, bench.downloads.0.join("Zora-0.2.0.exe"));
     let nowhere = bench.updater().fetch(TODAY, &folders[..1], &|| true);
-    assert!(nowhere.unwrap_err().contains("nie je kam"));
+    assert!(nowhere.unwrap_err().contains("kam uložiť"));
 }
 
 #[test]
