@@ -115,6 +115,8 @@ try {
     $udaje = "$env:LOCALAPPDATA\Packages\$($hra.family)\LocalState"
     New-Item -ItemType Directory $udaje -Force | Out-Null
     Set-Content "$udaje\zora-skuska.txt" 'rozohraná hra'
+    # Na čistom stroji priečinok s údajmi ešte nebol, porovnáva sa až so stavom po jeho založení.
+    $pred = Baliky
 
     # ---- výber: nič samo, každá aplikácia povie, čo človek stratí ----
     Spusti
@@ -137,7 +139,8 @@ try {
     Potvrdenie '^Spustiť vybrané$' 'Naozaj odobrať aplikácie?'
     $pozor = MaText '^Pozor! Odoberú sa 2 aplikácie aj s údajmi, ktoré majú v tvojom konte: '
     Over ($pozor -and $pozor.Contains("$($hra.name), $($pocasie.name). Údaje sa už vrátiť nedajú.")) "upozornenie: $pozor"
-    Over ((Opis (Baliky)) -eq (Opis $pred)) 'aplikácie sa zmenili ešte pred potvrdením'
+    $teraz = Opis (Baliky)
+    Over ($teraz -eq (Opis $pred)) "aplikácie sa zmenili ešte pred potvrdením:`n$teraz"
     $cas = Pracuj '^Odobrať 2 aplikácie$' 'Hotovo'
     $suhrn = (Texty | Where-Object { $_ -match '^(Počet|Odobraté|Miesto)' }) -join ' '
     Over ($suhrn -match 'Odobraté aplikácie: 2\..*Miesto na disku sa tým neuvoľnilo') "súhrn: $suhrn"
