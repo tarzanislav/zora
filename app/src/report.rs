@@ -268,7 +268,6 @@ fn logs(host: &Host<'_>) -> Vec<(String, String)> {
 pub fn diaries(host: &Host<'_>, current: Option<&(String, String)>) -> Vec<(String, String)> {
     let is_current = |path: &PathBuf| {
         let name = path.file_stem().map(|name| name.to_string_lossy());
-        // Pri dvoch oknách v tej istej sekunde má druhý denník na konci poradie; text je potom v oboch.
         current.is_some_and(|(current, _)| name.is_some_and(|name| name == current.as_str()))
     };
     let files = host.data.iter();

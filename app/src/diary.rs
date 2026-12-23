@@ -682,7 +682,10 @@ pub fn troubles(text: &str) -> impl Iterator<Item = &str> {
 pub fn current() -> Option<(String, String)> {
     let diary = open(&DIARY);
     let open = diary.as_ref()?.file.as_ref()?;
-    Some((open.name.clone(), open.text.clone()))
+    // Druhý denník v tej istej sekunde má v názve súboru aj poradie.
+    let path = open.file.as_ref().and_then(|(_, path)| path.file_stem());
+    let name = path.map(|name| name.to_string_lossy().into_owned());
+    Some((name.unwrap_or_else(|| open.name.clone()), open.text.clone()))
 }
 
 /// Či sa podrobný denník píše.

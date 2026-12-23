@@ -126,7 +126,7 @@ try {
     Obsahuje $text '^ZORA \d+\.\d+\.\d+, commit \w+ – denník, okno\r?$', '^Windows: 11 .*zostava \d+', '^Práva: bežné, prihlásené konto', '^Program beží z: miestny disk', '^WebView2: \d+\.\d+', '  okno: vytvorené', '  stránka: načítaná', '  overview: ', '  inspect: v poriadku, \d+ ms', '  okno: obrazovka choice', '^ +\d+      Treba zmeniť \(\d+\): '
     Over ($text -notmatch 'CHYBA|PÁD') "v bežnom behu je chyba: $text"
     $kopia = (Denniky $vedla)[-1]
-    Over ((Precitaj $kopia.FullName) -eq $text -and $kopia.Name -match "^dennik-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}\.txt$") "kópia vedľa programu je iná: $($kopia.Name)"
+    Over ((Precitaj $kopia.FullName) -eq $text -and $kopia.Name -match "^dennik-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}(-\d+)?\.txt$") "kópia vedľa programu je iná: $($kopia.Name)"
     $start = ($text -split "`r`n" | Where-Object { $_ -match 'pripravený|vytvorené|načítaná|overview|inspect: v' } | Select-Object -First 5 | ForEach-Object { $_.Trim() }) -join '; '
     $dobre.Add("štart podľa denníka: $start; čas do pripraveného programu aj s denníkom: $($casy -join ', ') ms")
 
