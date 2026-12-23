@@ -11,7 +11,7 @@ use zora_core::startup::{Item, Mark, Program, Source, Verdict};
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System};
 
-use super::{WithEdition, found, message, permitted, powershell, put};
+use super::{WithEdition, found, independent_state, message, permitted, powershell, put};
 use crate::ThisComputer;
 use crate::registry::Key;
 use crate::startup::{list, signature};
@@ -254,9 +254,32 @@ fn background_choice_is_written_whole_and_deleted_when_it_was_not_there() {
     let settings = embedded().unwrap().settings;
     let places = settings.iter().filter(|setting| setting.group == "pozadie");
     let places = places.map(|setting| setting.operations[0].place().unwrap());
-    let places: Vec<Place> = places
-        .filter(|place| matches!(ThisComputer.read(place), Ok(Reading::Found(_))))
-        .collect();
+    let (places, missing): (Vec<Place>, Vec<Place>) =
+        places.partition(|place| matches!(ThisComputer.read(place), Ok(Reading::Found(_))));
+    // To isté, čo ZORA, vidí výpis balíkov aj skript, ktorým sa porovnáva stav počítača.
+    let listed = powershell(&[
+        "-Command",
+        "powershell.exe -NoProfile -Command '(Get-AppxPackage).PackageFamilyName'",
+    ]);
+    let state = independent_state();
+    for (all, here) in [(&places, true), (&missing, false)] {
+        for place in all {
+            let Place::BackgroundApp(package) = place else {
+                panic!("{place:?}");
+            };
+            let line = format!("pozadie {package} = ");
+            assert_eq!(
+                listed.lines().any(|app| app.trim() == package),
+                here,
+                "{package}"
+            );
+            assert_eq!(
+                state.iter().any(|now| now.starts_with(&line)),
+                here,
+                "{package}"
+            );
+        }
+    }
     let Some(place) = places.first() else {
         return message(
             "notice",

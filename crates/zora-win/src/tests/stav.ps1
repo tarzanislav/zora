@@ -30,8 +30,9 @@ if ($Nazvy) { exit 0 }
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings.operations }
 $register = $katalog | ForEach-Object { $_.registry; $_.policy } | Where-Object { $_ }
 $sluzby = $katalog | ForEach-Object { $_.service } | Where-Object { $_ }
-# Aplikácie zo Store na tomto konte. Priečinok v profile vzniká až neskôr, preto rozhoduje výpis balíkov.
-$balicky = & powershell.exe -NoProfile -Command '(Get-AppxPackage).PackageFamilyName'
+# Aplikácie zo Store zapísané v tomto konte. Balík sa volá „meno_verzia_druh__vydavateľ“, aplikácia
+# „meno_vydavateľ“. Get-AppxPackage povie to isté, ale trvá pol minúty; zhodu skúša skúška v Ruste.
+$balicky = (Get-Item 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' -ErrorAction SilentlyContinue)?.GetSubKeyNames() -replace '_.*_', '_'
 $pozadie = $katalog | ForEach-Object { $_.'background-app'.package } | Where-Object { $_ -and $_ -in $balicky }
 if ($Ciel) {
     foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
