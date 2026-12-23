@@ -20,5 +20,7 @@ $aplikacie = foreach ($a in (Get-Content "$PSScriptRoot\..\..\catalog\aplikacie.
         udaje = Test-Path -LiteralPath "$env:LOCALAPPDATA\Packages\$($a.family)"
     }
 }
-[pscustomobject]@{ aplikacie = @($aplikacie); rodiny = @($moje.PackageFamilyName | Sort-Object -Unique) } | ConvertTo-Json -Depth 4
+[pscustomobject]@{ aplikacie = @($aplikacie); rodiny = @(($moje | Where-Object { -not $_.IsFramework }).PackageFamilyName | Sort-Object -Unique)
+    # Spolocne kniznice, ktore Windows kontu prida s aplikaciou.
+    kniznice = @(($moje | Where-Object IsFramework).PackageFamilyName | Sort-Object -Unique) } | ConvertTo-Json -Depth 4
 exit 0

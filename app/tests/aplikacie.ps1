@@ -183,11 +183,15 @@ try {
     $vratene = Baliky
     foreach ($a in $hra, $pocasie) { Over ((Jedna $vratene $a).konto -eq (Jedna $pred $a).konto -and (Jedna $vratene $a).ine -eq (Jedna $pred $a).ine) "$($a.name) nie je ako predtým:`n$(Opis $vratene)" }
     Over ((Ostatne $vratene) -eq (Ostatne $pred)) "vrátenie zmenilo iné balíky: $(RozdielOstatnych $pred $vratene)"
+    # S aplikáciou Windows kontu vráti aj spoločné knižnice, ktoré potrebuje. Ubudnúť nesmie žiadna.
+    $ubudlo = $pred.kniznice | Where-Object { $_ -notin $vratene.kniznice }
+    $pribudlo = $vratene.kniznice | Where-Object { $_ -notin $pred.kniznice }
+    Over (-not $ubudlo) "po vrátení chýbajú knižnice: $($ubudlo -join ', ')"
     Over (-not (Test-Path $zaznam)) 'záznam po vrátení ostal'
     NaVyber
     Stlac (Tlacidlo '^Vrátiť aplikácie$')
     $null = Pockaj 'niet čo vrátiť' { MaText 'zatiaľ žiadnu aplikáciu neodobrala' } 10
-    $dobre.Add("vrátenie bez siete: $cas; aplikácie sú znova v konte v tej istej verzii")
+    $dobre.Add("vrátenie bez siete: $cas; aplikácie sú znova v konte v tej istej verzii; knižnice, ktoré Windows pridal s nimi: $($pribudlo -join ', ')")
 
     # ---- bežiacu aplikáciu ZORA nezatvorí ----
     $appId = Ps5 "(Get-AppxPackageManifest (Get-AppxPackage $($hra.family.Split('_')[0]))).Package.Applications.Application.Id | Select-Object -First 1"
