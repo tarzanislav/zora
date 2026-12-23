@@ -28,7 +28,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a programov, pri tr
 | Kto a čo skúsi | Čo tomu bráni |
 |---|---|
 | Podstrčí knižnicu vedľa `Zora.exe` na USB kľúči alebo v zdieľanom priečinku | Knižnice sa hľadajú iba v `System32`: pri štarte to určuje hlavička súboru, potom prvý riadok programu. Hlavička však neplatí pre knižnice, ktoré si pýtajú až systémové knižnice. Pri štarte sa preto načítajú iba tie, ktoré Windows vždy berie zo systému (KnownDLLs), ostatné až pri prvom použití; stráži to `cargo xtask verify-exe`. Pracovný priečinok je tiež systémový. |
-| Položí vedľa programu priečinok `Zora.exe.local` s podvrhnutou zostavou Windows (`comctl32`) | Skrytá časť zo zostáv Windows nič nenačíta. Na skúšaných Windows 11 (zostavy 26100 a 26200) sa takto podvrhnúť nedala, staršie overené nie sú, preto program pri takom priečinku pre istotu odmietne štart. |
+| Položí vedľa programu priečinok `Zora.exe.local` s podvrhnutou zostavou Windows (`comctl32`) | Skrytá časť zo zostáv Windows načíta iba `comctl32`, a to až pre okienko so zoznamom programov. Na skúšaných Windows 11 (zostavy 26100 a 26200) sa takto podvrhnúť nedala, staršie overené nie sú, preto program pri takom priečinku pre istotu odmietne štart. |
 | Vymení `Zora.exe`, kým človek číta otázku UAC | Okno drží súbor od svojho štartu až do konca otvorený, takže sa nedá prepísať, zmazať ani premenovať. |
 | Vydáva sa za skrytú časť | Kanál má náhodný názov (256 bitov), jedinú inštanciu, prístup iba pre konto okna, Administrators a SYSTEM a nepripustí nikoho z iného počítača. Okno prijme iba proces, ktorý samo spustilo; iného odpojí. |
 | Vydáva sa za okno | Skrytá časť hovorí iba s procesom, ktorý ju spustil, a pripája sa tak, že druhá strana nemôže konať v jej mene. Z akého súboru okno beží, sa neoveruje: program pod tým istým kontom môže ovládnuť aj pravé okno, takže by to nič nedokázalo. Bráni sa riadok nižšie. |
@@ -161,7 +161,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | Nastraží knižnicu v `TEMP`, zmení premenné prostredia alebo profil konta | Inštalátor dostane krátke prostredie zložené z ciest, ktoré určí Windows. `TEMP`, `TMP` aj priečinky profilu smerujú do chráneného priečinka. |
 | Zapíše do registra konta starý cieľ inštalácie | Cieľ v `Program Files` sa zadá vždy; zoznam bez neho neprejde kontrolou. |
 | Kliká na okná inštalátora s právami správcu, napríklad aby z nich otvoril prehliadač | Inštalátor beží na oddelenej ploche, ktorú nevidí človek ani programy jeho konta. |
-| Nechá po inštalátore bežať program s právami správcu | Inštalátor je v úlohe Windows, z ktorej sa nedá odísť. Čo po ňom pol minúty beží ďalej, sa ukončí. |
+| Nechá po inštalátore bežať program s právami správcu | Inštalátor je v úlohe Windows, z ktorej jeho potomkovia nevedia odísť. Čo po ňom pol minúty beží ďalej, sa ukončí. Službu ani naplánovanú úlohu to nezastaví; čo program pridáva, vypíše skúška zoznamu. |
 | Spustí naraz dve inštalácie | Druhá ZORA sa odmietne, zámok v `Program Files` bežné konto nevytvorí. |
 | Podvrhne odinštalátor | Záznam aj zoznam nainštalovaných sú v `HKLM`. Spustí sa iba `.exe` v priečinku toho programu v `Program Files` s parametrami, ktoré si ZORA zapísala, alebo balík MSI podľa jeho kódu. |
 | Spustí starú pravú ZORU so starým zoznamom | Program, ktorý niekto naposledy overil pred viac než 180 dňami, sa nenainštaluje; ak sa sám neaktualizuje, stačí 120 dní. Kontroluje to aj skrytá časť. Pri hodinách posunutých pred deň overenia tiež nie. |

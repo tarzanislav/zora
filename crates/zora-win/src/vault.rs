@@ -100,13 +100,14 @@ fn remove(folder: &Path) -> io::Result<()> {
     fs::remove_dir_all(folder)
 }
 
-/// Chránený priečinok s jediným súborom. S hodnotou zanikne aj on.
+/// Chránený priečinok s jediným súborom. S hodnotou zanikne aj on, ak sa nepovie [`Vault::keep`].
 #[derive(Debug)]
 pub struct Vault {
     folder: PathBuf,
     file: Option<PathBuf>,
     /// Najprv na zápis, po overení na čítanie. Druhému programu nedovolí súbor zmeniť nikdy.
     handle: Option<File>,
+    kept: bool,
 }
 
 impl Vault {
@@ -124,7 +125,13 @@ impl Vault {
             folder,
             file: None,
             handle: None,
+            kept: false,
         })
+    }
+
+    /// Priečinok po sebe nechá: spustený program v ňom ešte pracuje. Uprace ho ďalší beh.
+    pub fn keep(&mut self) {
+        self.kept = true;
     }
 
     /// Cesta k priečinku.
@@ -169,6 +176,9 @@ impl Vault {
 impl Drop for Vault {
     fn drop(&mut self) {
         self.handle = None;
+        if self.kept {
+            return;
+        }
         let step = Duration::from_millis(250);
         let mut waited = Duration::ZERO;
         // Čo sa nepodarí teraz, uprace ďalší beh.

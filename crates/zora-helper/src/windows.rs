@@ -219,6 +219,9 @@ impl Vault for vault::Vault {
         let rest = matches!(launch, Launch::Install(_)).then_some(REST);
         let code = launch::run(Path::new(&program), &line, self.folder(), limit, rest);
         let code = code.map_err(|error| format!("spustiť sa ho nepodarilo: {error}"))?;
+        if code.is_none() {
+            self.keep();
+        }
         Ok(code.map_or(Ended::Running, Ended::Code))
     }
 }
