@@ -157,7 +157,10 @@ Pokus 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neosta
     foreach ($riadok in "subor=$chranene\dobry-1.0.exe", 'vedla=dobry-1.0.exe', 'kniznica=false', 'plocha=Zora-', "env TEMP=$chranene", "env TMP=$chranene",
         "env USERPROFILE=$chranene", "env ProgramFiles=$pf", "env SystemRoot=$env:SystemRoot", "riadok=/S /POTOMOK /D=$pf\Skuska dobra") { Obsahuje $sprava $riadok }
     Over (-not $sprava.Contains($praca) -and -not $sprava.Contains($env:USERNAME)) "do prostredia sa dostalo konto: $sprava"
-    Over (-not (Test-Path "$praca\inde\Skuska dobra") -and -not (Test-Path "$praca\temp\*" -Include '*-1.0.exe', 'Zora-*')) 'niečo vzniklo na podvrhnutom mieste'
+    Over (-not (Test-Path "$praca\inde\Skuska dobra") ) 'program je na podvrhnutom mieste'
+    # Okno tam píše so svojimi právami; čo zapíše program s právami správcu, patrí skupine Administrators.
+    $navyse = Get-ChildItem "$praca\temp" -Force | Where-Object { $_.Name -ne 'zora-skuska-pomoc.dll' -and (Get-Acl $_.FullName).Owner -ne "$env:COMPUTERNAME\$env:USERNAME" }
+    Over (-not $navyse) "s právami správcu vzniklo v TEMP konta: $($navyse.Name -join ', ')"
     Over (-not (Procesy "$pf\Skuska dobra\*")) 'potomok inštalátora beží ďalej'
     $zaznam = Zaznam dobry | ConvertFrom-Json
     Over ($zaznam.version -eq '1.0' -and $zaznam.entry.key -eq 'Skuska dobra' -and -not $zaznam.entry.wow64) "záznam: $(Zaznam dobry)"
@@ -175,17 +178,32 @@ Pokus 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
     $okienko = CakajNaOkienko $proces
     $klik = AkoKonto (Prihlaseny) @"
         Add-Type -Namespace Zora -Name Klik -MemberDefinition '[DllImport("user32.dll", SetLastError = true)] public static extern bool PostMessageW(IntPtr okno, uint sprava, IntPtr a, IntPtr b);'
-        whoami /groups
+        whoami /groups | Select-String 'S-1-16-\d+' | ForEach-Object { `$_.Matches.Value }
         'klik ' + [Zora.Klik]::PostMessageW([IntPtr] $okienko, 0x111, [IntPtr] 6, [IntPtr]::Zero) + ' chyba ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        # Klávesa pre Áno a to isté cez rozhranie pre čítačky obrazovky.
+        Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
+        try { [Windows.Forms.SendKeys]::SendWait('y'); 'klavesa odoslana' } catch { 'klavesa odmietnuta' }
+        try {
+            `$uia = [Windows.Automation.AutomationElement]
+            `$ano = `$uia::FromHandle([IntPtr] $okienko).FindFirst('Descendants', [Windows.Automation.PropertyCondition]::new(`$uia::AutomationIdProperty, '6'))
+            `$ano.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); 'citacka klikla'
+        } catch { 'citacka odmietnuta' }
+        Start-Sleep 1
 "@
     Obsahuje $klik 'S-1-16-8192'
-    Over ((NajdiOkienko) -eq $okienko) "okienko po kliknutí bez práv zmizlo: $klik"
-    Over ($klik -match 'klik False chyba 5') "kliknutie: $klik"
+    Over ((NajdiOkienko) -eq $okienko) "okienko po pokusoch bez práv zmizlo: $klik"
+    Over ($klik -match 'klik False chyba 5' -and $klik -notmatch 'citacka klikla') "pokusy: $klik"
+    # Čo si okienko načítalo do programu s právami správcu.
+    $skryta = Get-CimInstance Win32_Process -Filter "Name='zora-cli.exe'" | Where-Object { $_.CommandLine -like '*--skryta-cast*' }
+    $kniznice = (Get-Process -Id $skryta.ProcessId).Modules.FileName
+    $cudzie = $kniznice | Where-Object { $_ -notlike "$env:SystemRoot\System32\*" -and $_ -notlike "$env:SystemRoot\WinSxS\*" -and $_ -ne "$program\zora-cli.exe" }
+    Over ($kniznice.Count -gt 5 -and -not $cudzie) "pri okienku je načítané: $($cudzie -join ', ')"
     Klikni $okienko 7
     $vystup = Dokonci $proces 'beh'
     Obsahuje $vystup 'nikto nepotvrdil'
     Over (-not (JeV 'Skuska dlha') -and -not (Zaznam dlhy)) 'nainštalovalo sa aj bez súhlasu'
     Cisto
+    "$(($klik.Trim() -split '\r?\n') -join ', '); knižníc $($kniznice.Count), z WinSxS: $(($kniznice -like '*\WinSxS\*' | Split-Path -Leaf) -join ', ')"
 }
 
 # ---- útoky cez kanál ----
@@ -254,7 +272,7 @@ Pokus 'odinštalovanie: iba programy od ZORY a iba ich vlastným odinštalátoro
     foreach ($cast in 'Skuska dobra', 'Skuska dlha', 'Skuska presmerovana') { Obsahuje $script:text $cast }
     Over (-not $script:text.Contains('Cudzi')) "okienko: $script:text"
     Obsahuje $vystup 'odinštalátor nie je v priečinku programu'
-    Over ((JeV 'Skuska dobra') -and (Zaznam dobry)) 'program s podvrhnutým odinštalátorom zmizol'
+    Over ((JeV 'Skuska dobra') -and [bool] (Zaznam dobry)) 'program s podvrhnutým odinštalátorom zmizol'
     foreach ($priecinok in 'Skuska dlha', 'Skuska presmerovana') { Over (-not (Test-Path "$zoznam\$priecinok") -and -not (Test-Path "$pf\$priecinok")) "ostal $priecinok" }
     Set-ItemProperty "$zoznam\Skuska dobra" UninstallString $pravy
     $vystup = Beh 'odinstaluj'
@@ -276,7 +294,7 @@ Pokus 'dva behy naraz: druhý sa odmietne; po páde skrytej časti ďalší beh 
     $vystup = Dokonci $proces 'beh'
     Obsahuje $vystup 'pri ďalšom spustení'
     Over ((Chranene).Count -eq 1) 'po páde mal ostať chránený priečinok, skúška nič neskúša'
-    Over ((Zaznam dlhy | ConvertFrom-Json).entry -eq $null -and (Zaznam dlhy)) "záznam: $(Zaznam dlhy)"
+    Over ((Zaznam dlhy | ConvertFrom-Json).entry -eq $null -and [bool] (Zaznam dlhy)) "záznam: $(Zaznam dlhy)"
     # Inštalátor sa pádom ZORY neukončí.
     Vyprsi 'inštalátor skončí' 60 { -not (Procesy "$pf\Zora-*") }
     Over (JeV 'Skuska dlha') 'inštalátor sa nedokončil'
@@ -292,7 +310,7 @@ Pokus 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalš�
     Obsahuje $vystup 'skončil s chybou 5'
     Obsahuje $vystup 'neskončil načas'
     Obsahuje $vystup 'predošlá inštalácia ešte neskončila'
-    Over (Procesy "$pf\Zora-*\zaseknuty-1.0.exe") 'inštalátor sa ukončil násilím'
+    Over ([bool] (Procesy "$pf\Zora-*\zaseknuty-1.0.exe")) 'inštalátor sa ukončil násilím'
     Over (-not (JeV 'Skuska dobra')) 'ďalší program sa začal'
     # Kým beží, jeho dočasné súbory ostanú aj pri ďalšom behu.
     $null = Utok dobry { $null }

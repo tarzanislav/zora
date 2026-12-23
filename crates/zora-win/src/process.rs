@@ -3,6 +3,7 @@
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
@@ -20,7 +21,7 @@ use windows_sys::Win32::System::LibraryLoader::{
 };
 use windows_sys::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTSFreeMemory, WTSQuerySessionInformationW,
-    WTSSendMessageW, WTSUserName,
+    WTSUserName,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
@@ -31,7 +32,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_SERVICE_NOTIFICATION,
-    MB_SETFOREGROUND, MB_YESNO, MessageBoxW, SW_HIDE,
+    MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW, SW_HIDE,
 };
 use windows_sys::core::{PWSTR, w};
 use zora_core::system::SystemError;
@@ -305,33 +306,25 @@ pub fn show_message(text: &str) {
     }
 }
 
-/// Opýta sa v systémovom okienku na obrazovke tejto relácie a počká na odpoveď. Predvolené je Nie
-/// a to platí aj vtedy, keď do `seconds` nikto neodpovie.
+/// Opýta sa v okienku a počká na odpoveď. Predvolené je Nie a to platí aj vtedy, keď do `limit` nikto
+/// neodpovie; okienko potom zmizne až s programom.
 ///
-/// Aj toto okienko kreslí Windows. Program bez práv správcu mu odpoveď poslať nemôže, lebo správy
-/// programom s vyššími právami Windows neprepustí.
-pub fn ask(text: &str, seconds: u32) -> Result<bool, SystemError> {
-    let title = wide("ZORA")?;
+/// Na rozdiel od [`show_message`] patrí okienko tomuto programu. Iba vtedy naň program bez práv
+/// správcu nemôže kliknúť: na okienko, ktoré kreslí systém za iný program, Windows jeho správy pustí.
+pub fn ask(text: &str, limit: Duration) -> Result<bool, SystemError> {
     let text = wide(text)?;
-    let bytes = |text: &[u16]| u32::try_from(size_of_val(text)).unwrap_or(0);
-    let mut answer = 0;
-    // SAFETY: oba texty volanie prežijú a ich dĺžky v bajtoch sú skutočné, `answer` je miesto na
-    // výsledok; ostatné sú konštanty pre tento počítač a túto reláciu.
-    check_bool(unsafe {
-        WTSSendMessageW(
-            WTS_CURRENT_SERVER_HANDLE,
-            WTS_CURRENT_SESSION,
-            title.as_ptr(),
-            bytes(&title),
-            text.as_ptr(),
-            bytes(&text),
-            MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND,
-            seconds,
-            &mut answer,
-            1,
-        )
-    })?;
-    Ok(answer == IDYES)
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let style = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
+        // SAFETY: oba texty sú ukončené nulou a volanie prežijú; okienko nemusí patriť inému oknu.
+        let button = unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w!("ZORA"), style) };
+        let _ = answer.send((button, last_code()));
+    });
+    match answered.recv_timeout(limit) {
+        Ok((0, code)) => Err(error(code)),
+        Ok((button, _)) => Ok(button == IDYES),
+        Err(_) => Ok(false),
+    }
 }
 
 /// Pripravené rozhranie COM. Spúšťanie programov ho podľa Microsoftu môže potrebovať.

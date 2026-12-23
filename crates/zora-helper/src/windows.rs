@@ -33,9 +33,9 @@ const SWITCH: &str = "--skryta-cast";
 /// Najdlhšie čakanie na druhú časť. Program z pomalého USB kľúča kontroluje aj antivírus.
 const CONNECT: Duration = Duration::from_secs(60);
 
-/// Ako dlho čaká okienko so zoznamom programov na odpoveď, v sekundách. Je to menej, než koľko okno
-/// čaká na ďalšiu správu.
-const ANSWER: u32 = 4 * 60;
+/// Ako dlho čaká okienko so zoznamom programov na odpoveď. Je to menej, než koľko okno čaká na ďalšiu
+/// správu.
+const ANSWER: Duration = Duration::from_secs(4 * 60);
 
 /// Koľko času dostane, čo po inštalátore ostalo bežať.
 const REST: Duration = Duration::from_secs(30);

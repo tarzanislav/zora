@@ -7,7 +7,7 @@
 `Zora.exe` je jeden súbor, ktorý sa vie spustiť dvakrát:
 
 - **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta vrátane sieťového disku, sťahuje programy a píše záznam pre človeka.
-- **Skrytá časť** je ten istý súbor spustený cez UAC so skrytým parametrom. Nemá okno, vykoná jednu žiadosť, zmení iba nastavenia počítača a programy a skončí. Pred programami ukáže malé systémové okienko. Na sieť nechodí. Spúšťa sa iba vtedy, keď naozaj je čo meniť.
+- **Skrytá časť** je ten istý súbor spustený cez UAC so skrytým parametrom. Nemá okno, vykoná jednu žiadosť, zmení iba nastavenia počítača a programy a skončí. Pred programami ukáže malé okienko s otázkou. Na sieť nechodí. Spúšťa sa iba vtedy, keď naozaj je čo meniť.
 
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý. Záznam konta si pamätá číslo posledného záznamu počítača a či patrí k tomu istému behu. Poradie behov sa pri vrátení pozná podľa toho, hodiny o ňom nerozhodujú. Záznam počítača bez záznamu konta sa vráti ako samostatný beh.
 
@@ -146,7 +146,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 
 1. Okno zistí, čo v počítači už je. Nainštalovaný program sa nechá tak, aj keď je starší; ZORA to iba povie.
 2. Súbor hľadá v priečinku `Zora-programy` vedľa programu, inak ho stiahne od vydavateľa. Overí dĺžku aj odtlačok a drží ho proti zmene. Až keď je hotové všetko, opýta sa Windows na povolenie.
-3. Skrytá časť znova overí označenia, vek údajov aj to, čo je nainštalované, a **sama sa opýta človeka** v systémovom okienku na názvy, verzie a vydavateľov. Bez „Áno“ si žiadny obsah nevypýta.
+3. Skrytá časť znova overí označenia, vek údajov aj to, čo je nainštalované, a **sama sa opýta človeka** vo vlastnom okienku na názvy, verzie a vydavateľov. Bez „Áno“ si žiadny obsah nevypýta.
 4. Založí v `Program Files` nový priečinok s náhodným názvom, kam majú prístup iba SYSTEM a Administrators. Prevezme doň presne toľko bajtov, koľko určuje jej zoznam.
 5. Súbor zavrie, otvorí ho tak, že ho už nikto nezmení, a z disku spočíta odtlačok. Keď nesedí, nespustí sa.
 6. Zapíše „začaté“, spustí inštalátor a počká. Úspech je návratový kód a zároveň program v zozname nainštalovaných v správnej verzii.
@@ -156,7 +156,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 |---|---|
 | Podvrhne server, presmeruje inam alebo vymení súbor v priečinku `Zora-programy` | Rozhoduje dĺžka a odtlačok v programe. Presmerovať sa dá iba na https, spojenie s nedôveryhodným certifikátom sa odmietne. |
 | Ovládne okno a pošle iný obsah, kratší, dlhší alebo zmenený až uprostred | Skrytá časť počíta odtlačok z vlastnej kópie. Kratší obsah ukončí spojenie, bajt navyše sa do súboru nedostane. |
-| Ovládne okno a vypýta si iné programy, než človek vybral | V okienku skrytej časti vidno, čo sa naozaj ide inštalovať. Program bez práv správcu naň kliknúť nemôže, Windows také správy neprepustí. Predvolené je „Nie“ a po štyroch minútach platí tiež. |
+| Ovládne okno a vypýta si iné programy, než človek vybral | V okienku skrytej časti vidno, čo sa naozaj ide inštalovať. Patrí programu s právami správcu, preto naň program bez nich kliknúť nemôže; na okienko, ktoré kreslí systém sám, by mohol. Predvolené je „Nie“ a po štyroch minútach platí tiež. |
 | Vymení súbor medzi overením a spustením alebo k nemu pridá knižnicu | Do priečinka sa bežné konto nedostane a súbor je od overenia do konca otvorený tak, že sa zmeniť nedá. |
 | Nastraží knižnicu v `TEMP`, zmení premenné prostredia alebo profil konta | Inštalátor dostane krátke prostredie zložené z ciest, ktoré určí Windows. `TEMP`, `TMP` aj priečinky profilu smerujú do chráneného priečinka. |
 | Zapíše do registra konta starý cieľ inštalácie | Cieľ v `Program Files` sa zadá vždy; zoznam bez neho neprejde kontrolou. |
