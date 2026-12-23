@@ -587,6 +587,7 @@ if ($Cli) {
     Skuska 'ikony, zvuky a zvuk pri spustení cez UAC: zmena, druhý beh, podvrhnutý záznam a presné vrátenie' {
         $prikaz = "& $program\zora-cli.exe nastav konto.ikony-na-ploche konto.bez-zvukov pocitac.bez-zvuku-pri-spusteni --naozaj"
         $vsetko = { (& pwsh -NoProfile -File $stav) -join "`n" }
+        Restart-Service RemoteRegistry # po desiatich minútach nečinnosti sa zastaví sama
         $pred = & $vsetko
         $text = AkoKonto (Prihlaseny) $prikaz
         $po = & $vsetko
@@ -616,6 +617,7 @@ if ($Cli) {
     Skuska 'celý katalóg naraz: nastavenie, nezávislé overenie, druhý beh a presné vrátenie' {
         $prikaz = "& $program\zora-cli.exe nastav $(($katalog.id | ForEach-Object { if ($texty[$_]) { "$_=$($texty[$_])" } else { $_ } }) -join ' ') --naozaj"
         $vsetko = { @(& pwsh -NoProfile -File $stav) }
+        Restart-Service RemoteRegistry
         $pred = & $vsetko
         $text = AkoKonto (Prihlaseny) $prikaz
         $po = & $vsetko
@@ -631,12 +633,13 @@ if ($Cli) {
         "$($katalog.Count) volieb, overených riadkov $($ciel.Count), porovnaných $($pred.Count)"
     }
     Skuska 'programy po štarte na piatich miestach cez UAC: vypnutie, druhý beh, presné vrátenie; ochranu nevypne nikto' {
-        $programy = { param($co) @(& pwsh -NoProfile -File "$PSScriptRoot/../../zora-win/src/tests/programy.ps1" @co) }
+        $programy = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../zora-win/src/tests/programy.ps1" @args) }
         & $programy '-Vytvor' | Out-Null
         try {
             $moje = 'konto.run:ZoraSkuska\konto žltá', 'konto.priecinok:ZoraSkuska konto.lnk', 'pocitac.run:ZoraSkuska\..\počítač', 'pocitac.run32:ZoraSkuska 32', 'pocitac.priecinok:ZoraSkuska výber.lnk'
             $prikaz = "& $program\zora-cli.exe nastav $(($moje | ForEach-Object { "'$_'" }) -join ' ') --naozaj; 'kod ' + `$LASTEXITCODE"
             $pred = & $programy
+            Over (@($pred -match '\[ZoraSkuska').Count -eq 5) "skúšobné položky nevznikli: $($pred -join '; ')"
             $text = AkoKonto (Prihlaseny) $prikaz
             $po = & $programy
             $nove = @($po | Where-Object { $_ -notin $pred })
@@ -680,6 +683,7 @@ if ($Cli) {
     }
 
     Skuska 'dve voľby, ktoré sa vylučujú, skrytá časť odmietne a nezmení nič' {
+        Restart-Service RemoteRegistry
         $pred = @(& pwsh -NoProfile -File $stav)
         $dvojica = 'pocitac.obrazovka-spanok', 'pocitac.spanok-v-sieti'
         foreach ($poradie in $dvojica, $dvojica[1, 0]) {

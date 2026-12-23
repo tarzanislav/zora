@@ -95,6 +95,7 @@ try {
     # Tlačidlo Použiť zapíše aj zvuk pri spustení; pôvodný stav je až tento.
     PripravKonto
     $predtym = Obsahy
+    Restart-Service RemoteRegistry # po desiatich minútach nečinnosti sa zastaví sama
     $pred = StavPocitaca
     Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
 
@@ -314,6 +315,7 @@ try {
     $volby = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../catalog/$_.json" -Raw | ConvertFrom-Json).settings }
     $sablona = $sablony.templates | Where-Object computer -EQ 'strong'
     $patria = @($sablony.base.ids) + @($sablona.add.ids)
+    Restart-Service RemoteRegistry
     $predNavrhom = StavPocitaca
     # Dosť programov po štarte na to, aby na ne návrh upozornil; jeden je v Správcovi úloh vypnutý.
     $poStarte = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -394,7 +396,7 @@ try {
     $dobre.Add("návrh vidno za $navrhZa ms: $zaver Šablóna $($sablona.name) použitá, nastavená, overená a vrátená ($($patria.Count) volieb, v sieti spí po 60 min); potom $plati Nastavenia sa otvorili bez práv správcu.")
 
     # ---- programy po štarte a aplikácia na pozadí: výber v okne, tri nezávislé pohľady, vrátenie ----
-    $programy = { param($co) @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/programy.ps1" @co) }
+    $programy = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/programy.ps1" @args) }
     & $programy '-Vytvor' | Out-Null
     try {
         $pozadie = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/stav.ps1") -match '^pozadie ' }

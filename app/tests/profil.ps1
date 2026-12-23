@@ -111,6 +111,7 @@ try {
     Copy-Item $Zora "$vedla\Zora.exe"
     tzutil /s 'Pacific Standard Time'
     PripravKonto
+    Restart-Service RemoteRegistry # po desiatich minútach nečinnosti sa zastaví sama
     $pred = StavPocitaca
     Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
 
@@ -265,7 +266,7 @@ try {
     $dobre.Add('sieťový disk v profile: vynechaný s vysvetlením, cesta ani meno v zázname nie sú')
 
     # ---- programy po štarte: použijú sa iba tie, ktoré tu sú ----
-    $programy = { param($co) @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/programy.ps1" @co) }
+    $programy = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/programy.ps1" @args) }
     & $programy '-Vytvor' | Out-Null
     try {
         $predStartom = & $programy
