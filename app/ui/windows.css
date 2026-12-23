@@ -442,7 +442,7 @@
     #about dl {
       grid-column: 1 / -1;
       display: grid;
-      grid-template-columns: auto 1fr repeat(6, auto);
+      grid-template-columns: auto 1fr repeat(4, auto);
     }
   }
 
@@ -508,6 +508,20 @@
     #settings li {
       min-height: 50px;
       padding-block: 4px;
+    }
+
+    /* Pod programami je ešte riadok navyše, preto sa s nimi posúva aj nadpis skupiny. */
+    .group:has(.under) {
+      margin-inline: -3px;
+      padding-inline: 3px;
+      overflow-y: auto;
+    }
+
+    .group:has(.under) ul {
+      flex: none;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
     }
 
     footer {
