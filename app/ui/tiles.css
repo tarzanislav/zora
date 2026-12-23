@@ -33,7 +33,9 @@
     --hue: calc(236deg - 360deg * 3 / 14 * var(--group) + 22deg * var(--place));
     /* Žltá a žltozelená sú o niečo svetlejšie, inak by vyzerali olivovo. */
     --sun: max(0, cos(var(--hue) - 108deg));
-    --light: calc(87% - 2.5% * var(--place) + 5.5% * var(--sun));
+    /* Skupiny s najbližším odtieňom majú jedna párne a druhá nepárne poradie, preto sa líšia aj svetlosťou. */
+    --deep: calc(1.2% - 1.2% * cos(180deg * var(--group)));
+    --light: calc(87% - var(--deep) - 2% * var(--place) + 6.5% * var(--sun));
     --dusk: calc(var(--light) - 3.5%);
     --chroma: calc(0.09 - 0.056 * var(--calm));
     --tint: light-dark(

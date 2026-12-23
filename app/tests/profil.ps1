@@ -111,7 +111,9 @@ try {
     Copy-Item $Zora "$vedla\Zora.exe"
     tzutil /s 'Pacific Standard Time'
     PripravKonto
-    Restart-Service RemoteRegistry # po desiatich minútach nečinnosti sa zastaví sama
+    # Na čistom stroji je vypnutá; ZORA ju má mať čo zakázať. Po desiatich minútach nečinnosti sa zastaví sama.
+    Set-Service RemoteRegistry -StartupType Automatic
+    Restart-Service RemoteRegistry
     $pred = StavPocitaca
     Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
 

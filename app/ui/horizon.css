@@ -111,6 +111,11 @@
       gap: 4px;
     }
 
+    .whole {
+      white-space: normal;
+      text-align: right;
+    }
+
     .entry.drive {
       padding-left: 0;
     }
