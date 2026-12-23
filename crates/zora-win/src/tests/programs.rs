@@ -1,0 +1,250 @@
+//! Odtlačok, chránený priečinok, spustenie a záznam o programoch na skutočnom Windows. Celú cestu
+//! s inštalátorom skúša `crates/zora-cli/tests/programy.ps1`.
+
+use std::fs::{self, File, OpenOptions};
+use std::path::PathBuf;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use zora_core::catalog::Hive;
+use zora_core::programs::Identity;
+
+use crate::files::free_space;
+use crate::hash::sha256;
+use crate::installed::{entry, find};
+use crate::launch::run;
+use crate::process::system_folder;
+use crate::records::ProgramRecords;
+use crate::registry::Key;
+use crate::security::describe;
+use crate::tests::permitted;
+use crate::vault::{Turn, Vault, program_files, program_files_32};
+
+const LIMIT: Duration = Duration::from_secs(30);
+
+#[test]
+fn hash_matches_the_standard() {
+    for (content, expected) in [
+        (
+            &b""[..],
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            b"abc",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        // Milión písmen „a“ je viac, než sa číta naraz.
+        (
+            &vec![b'a'; 1_000_000],
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+        ),
+    ] {
+        assert_eq!(sha256(content).unwrap(), expected);
+    }
+}
+
+/// Nie je to skúška: vypíše priečinky programov, ako ich vidí proces s podvrhnutými premennými.
+#[test]
+#[ignore = "spúšťa ju iná skúška"]
+fn print_program_folders() {
+    let folders = [program_files(), program_files_32()];
+    for folder in folders {
+        println!("PRIECINOK {}", folder.unwrap().display());
+    }
+}
+
+#[test]
+fn program_folders_do_not_come_from_the_environment() {
+    let right = [program_files().unwrap(), program_files_32().unwrap()];
+    assert!(right.iter().all(|folder| folder.is_dir()) && right[0] != right[1]);
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::programs::print_program_folders"])
+        .args(["--ignored", "--nocapture"])
+        .envs(
+            [
+                "ProgramFiles",
+                "ProgramFiles(x86)",
+                "ProgramW6432",
+                "SystemDrive",
+                "SystemRoot",
+            ]
+            .map(|name| (name, r"C:\Users\Public")),
+        )
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let seen = text
+        .lines()
+        .filter_map(|line| line.split_once("PRIECINOK "));
+    let seen: Vec<PathBuf> = seen.map(|(_, folder)| folder.trim().into()).collect();
+    assert_eq!(seen, right, "{text}");
+}
+
+#[test]
+fn installed_program_is_found_with_its_version() {
+    // Edge je súčasťou Windows a zapisuje sa do zoznamu 32-bitových programov.
+    let edge = Identity {
+        key: None,
+        name: "Microsoft Edge".to_owned(),
+    };
+    let found = find(&edge, true).unwrap().expect("Edge");
+    let place = found.entry.clone().unwrap();
+    assert!(place.wow64 && found.version.is_some());
+    assert_eq!(entry(&place).unwrap(), Some(found));
+    let missing = Identity {
+        key: Some("ZoraNeexistuje".to_owned()),
+        name: "ZORA, ktorá neexistuje".to_owned(),
+    };
+    assert_eq!(find(&missing, true), Ok(None));
+    assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
+}
+
+/// Čo z chránených priečinkov ZORY v `Program Files` je.
+fn vaults() -> Vec<PathBuf> {
+    let all = fs::read_dir(program_files().unwrap()).unwrap().flatten();
+    let ours = all.filter(|file| file.file_name().to_string_lossy().starts_with("Zora"));
+    ours.map(|file| file.path()).collect()
+}
+
+#[test]
+#[ignore = "zakladá priečinky v Program Files"]
+fn vault_is_closed_to_others_and_disappears() {
+    let _permitted = permitted();
+    let turn = Turn::take().unwrap().expect("nikto iný neinštaluje");
+    assert!(Turn::take().unwrap().is_none());
+    let mut vault = Vault::create().unwrap();
+    let folder = vault.folder().to_owned();
+    let access = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+    let seen = describe(&crate::files::open_folder(&folder).unwrap()).unwrap();
+    // Skupinu `describe` nečíta.
+    assert_eq!(seen, access.replace("G:BA", ""));
+    assert!(vault.write(b"x").is_err() && vault.seal().is_err());
+
+    vault.create_file("subor.exe").unwrap();
+    assert!(vault.create_file("subor.exe").is_err());
+    vault.write(b"ab").unwrap();
+    vault.write(b"c").unwrap();
+    let path = vault.file().unwrap().to_owned();
+    // Kým sa zapisuje, súbor neprečíta ani správca.
+    assert!(File::open(&path).is_err());
+    let hash = vault.seal().unwrap();
+    assert!(hash.starts_with("ba7816bf"), "{hash}");
+    // Overený súbor nezmení, nenahradí ani nezmaže ani správca.
+    assert_eq!(fs::read(&path).unwrap(), b"abc");
+    assert!(OpenOptions::new().write(true).open(&path).is_err());
+    assert!(OpenOptions::new().append(true).open(&path).is_err());
+    assert!(fs::rename(&path, folder.join("iny.exe")).is_err());
+    assert!(fs::remove_file(&path).is_err());
+    assert!(fs::rename(&folder, folder.with_extension("x")).is_err());
+    assert!(
+        describe(&File::open(&path).unwrap())
+            .unwrap()
+            .contains("(A;ID;FA;;;BA)")
+    );
+
+    // Zvyšok po páde uprace ďalší beh, cudzí priečinok s podobným názvom nie.
+    drop(turn);
+    std::mem::forget(vault);
+    let foreign = program_files().unwrap().join("Zora-cudzi");
+    fs::create_dir(&foreign).unwrap();
+    let turn = Turn::take().unwrap().unwrap();
+    assert!(
+        folder.is_dir(),
+        "súbor je stále otvorený, priečinok má ostať"
+    );
+    drop(turn);
+    let left = Vault::create().unwrap();
+    let left_folder = left.folder().to_owned();
+    fs::create_dir_all(left_folder.join(r"docasne\hlbsie")).unwrap();
+    fs::write(left_folder.join(r"docasne\hlbsie\x"), "x").unwrap();
+    drop(left);
+    assert!(!left_folder.exists());
+    assert!(foreign.is_dir());
+    fs::remove_dir(foreign).unwrap();
+}
+
+/// Spustí príkaz `cmd` v chránenom priečinku.
+fn command(vault: &Vault, text: &str, limit: Duration, rest: Option<Duration>) -> Option<u32> {
+    let cmd = system_folder().unwrap().join("cmd.exe");
+    let line = format!(r#""{}" /d /c {text}"#, cmd.display());
+    run(&cmd, &line, vault.folder(), limit, rest).unwrap()
+}
+
+#[test]
+#[ignore = "zakladá priečinky v Program Files"]
+fn launched_program_has_own_environment_and_leaves_nothing_running() {
+    let _permitted = permitted();
+    let vault = Vault::create().unwrap();
+    let folder = vault.folder().to_owned();
+    let some = Some(Duration::from_secs(1));
+    assert_eq!(command(&vault, "exit 3010", LIMIT, some), Some(3010));
+    assert_eq!(command(&vault, "set > premenne.txt", LIMIT, some), Some(0));
+    let text = fs::read_to_string(folder.join("premenne.txt")).unwrap();
+    let own = folder.display().to_string();
+    for name in ["TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+        assert!(
+            text.contains(&format!("{name}={own}\r\n")),
+            "{name}: {text}"
+        );
+    }
+    // Z prostredia tejto skúšky sa neprevzalo nič.
+    let user = std::env::var("USERNAME").unwrap();
+    assert!(
+        !text.contains(r"C:\Users\") || text.contains(r"PUBLIC=C:\Users\Public"),
+        "{text}"
+    );
+    assert!(
+        !text.contains(&format!("={user}\r\n")) && !text.contains("CARGO"),
+        "{text}"
+    );
+    assert!(text.lines().count() < 30, "{text}");
+
+    // Potomok, ktorý by bežal ďalej, sa ukončí; koľko dostal, toľko sa čakalo.
+    let long = r#"start "" /b %SystemRoot%\System32\ping.exe -n 60 127.0.0.1 >nul"#;
+    let begin = Instant::now();
+    assert_eq!(command(&vault, long, LIMIT, some), Some(0));
+    assert!(begin.elapsed() < Duration::from_secs(10));
+    // Bez toho sa naň čaká a po limite sa neukončí.
+    let short = r#"start "" /b %SystemRoot%\System32\ping.exe -n 4 127.0.0.1 >nul"#;
+    let begin = Instant::now();
+    assert_eq!(command(&vault, short, LIMIT, None), Some(0));
+    assert!(begin.elapsed() > Duration::from_secs(2));
+    let limit = Duration::from_secs(1);
+    assert_eq!(command(&vault, short, limit, None), None);
+    assert_eq!(
+        command(
+            &vault,
+            "%SystemRoot%\\System32\\ping.exe -n 4 127.0.0.1 >nul",
+            limit,
+            some
+        ),
+        None
+    );
+    std::thread::sleep(Duration::from_secs(4));
+    drop(vault);
+    assert!(!folder.exists());
+    assert!(vaults().iter().all(|path| *path != folder));
+}
+
+#[test]
+#[ignore = "mení register"]
+fn program_records_are_apart_from_settings() {
+    let _permitted = permitted();
+    let records = ProgramRecords {
+        key: r"SOFTWARE\ZoraSkuska\Programy",
+    };
+    assert_eq!(records.all(), Ok(Vec::new()));
+    records.write("program.b", Some("{b}")).unwrap();
+    records.write("program.a", Some("{a}")).unwrap();
+    records.write("program.a", Some("{c}")).unwrap();
+    let pair = |id: &str, text: &str| (id.to_owned(), text.to_owned());
+    let mut all = records.all().unwrap();
+    all.sort();
+    assert_eq!(all, [pair("program.a", "{c}"), pair("program.b", "{b}")]);
+    assert!(records.write(r"a\b", Some("x")).is_err());
+    records.write("program.a", None).unwrap();
+    records.write("program.b", None).unwrap();
+    assert_eq!(records.all(), Ok(Vec::new()));
+    assert_eq!(Key::exists(Hive::LocalMachine, records.key), Ok(false));
+    crate::registry::delete_key(Hive::LocalMachine, r"SOFTWARE\ZoraSkuska").unwrap();
+}

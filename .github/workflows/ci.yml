@@ -44,6 +44,13 @@ jobs:
       - name: Katalóg
         if: ${{ !cancelled() }}
         run: cargo xtask catalog
+      - name: Pravý súbor vydavateľa (dočasné)
+        if: ${{ !cancelled() }}
+        run: |
+          for konec in exe msi; do
+            curl -sSfL --proto '=https' -o "$RUNNER_TEMP/subor" "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.$konec"
+            echo "::notice::7z2606-x64.$konec $(sha256sum "$RUNNER_TEMP/subor" | cut -d' ' -f1) $(stat -c %s "$RUNNER_TEMP/subor") bajtov"
+          done
       - name: Úprava kódu
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check 2>&1 | sed -E -f .github/anotacie.sed
@@ -218,3 +225,9 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe
+      # Posledná: na chvíľu zabuduje do zora-cli vlastný zoznam programov.
+      - name: Inštalácia programov očami útočníka
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./crates/zora-cli/tests/programy.ps1

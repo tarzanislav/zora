@@ -358,7 +358,7 @@ fn only_own_programs_are_uninstalled_by_their_own_uninstaller() {
 
     // Odinštalátor mimo priečinka programu sa nespustí, nech ho do zoznamu zapísal ktokoľvek.
     let before = store.state().installed[0].1.clone();
-    store.state().installed[0].1 = found("Prvy", None, r"C:\Users\x\uninstall.exe");
+    store.state().installed[0].1 = found("Prvy", None, r"C:\Users\Public\uninstall.exe");
     let (replies, _) = uninstall(&[FIRST]);
     assert!(failed(reports(&replies)[0].1, "nespustí"), "{replies:?}");
     assert!(store.state().launched.is_empty() && store.state().added.len() == 2);
@@ -508,7 +508,7 @@ fn window_uses_the_nearby_file_or_downloads_it() {
     // Druhý raz netreba nič: ani sťahovať, ani sa pýtať.
     let questions = bench.store.state().questions.len();
     let (done, _) = bench.run(None);
-    let there = ProgramReport::Present(Some("26.1.0.0".to_owned()));
+    let there = ProgramReport::Present(Some("26.1.0".to_owned()));
     assert!(done.values().all(|report| *report == there), "{done:?}");
     assert_eq!(bench.server.asked.lock().unwrap().len(), 1);
     assert_eq!(bench.store.state().questions.len(), questions);

@@ -12,7 +12,7 @@ const byId = (id) => document.getElementById(id);
 const settings = new Map();
 const groups = [];
 let picked;
-/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -restart. */
+/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -uninstall, -restart. */
 let mode = "choice";
 /** Voľby v náhľade alebo v potvrdení tak, ako sa pošlú programu. */
 let previewed = [];
@@ -72,7 +72,7 @@ const chosen = () => [...settings.values()].filter(isChosen);
  * Skupina má tlačidlo v zozname skupín a vlastný zoznam volieb. Vidno iba zoznam otvorenej skupiny,
  * v Dlaždiciach všetky naraz.
  */
-function addGroup({ name, settings: views }) {
+function addGroup({ name, settings: views, programs }) {
   const amounts = [element("span", "chosen"), element("span", "chosen")];
   const button = element("button", "", element("span", "", name), amounts[0]);
   button.type = "button";
@@ -86,9 +86,15 @@ function addGroup({ name, settings: views }) {
   const section = element("section", "group", heading, list);
   section.setAttribute("aria-labelledby", title.id);
   paint(section, groups.length, 0);
-  const added = { button, amounts, whole, section, settings: [] };
+  const added = { button, amounts, whole, section, programs, settings: [] };
   added.settings = views.map((view, order) => addSetting(view, added, order / views.length));
   list.append(...added.settings.map(({ row }) => row));
+  if (programs) {
+    const remove = element("button", "remove quiet", "Odinštalovať programy, ktoré pridala ZORA");
+    remove.type = "button";
+    remove.addEventListener("click", askUninstall);
+    section.append(remove);
+  }
   button.addEventListener("click", () => {
     pick(added.settings[0]);
     list.scrollTop = 0;
@@ -379,11 +385,13 @@ const buttons = {
   "show-log": ["summary"],
   show: ["choice"],
   close: ["summary"],
-  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-restart", "summary"],
+  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restart", "summary"],
   retry: ["summary"],
   restart: ["summary"],
   run: ["choice", "preview"],
-  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-restart"],
+  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restart"],
+  // Ukáže sa, iba kým sa niečo sťahuje.
+  stop: [],
 };
 
 function setMode(next) {
@@ -493,6 +501,9 @@ async function preview(ids, confirm) {
     const what = count(unclear, "voľby", "volieb", "volieb");
     lines.push(`Stav ${what} sa dá zistiť iba s právami správcu.`);
   }
+  if (changed.some(({ group }) => group.programs)) {
+    lines.push("Programy sa najprv stiahnu a overia. Po povolení sa na ne ešte raz opýta malé okienko ZORY.");
+  }
   if (inComputer + unclear) lines.push("Windows sa pri tom opýta na povolenie.");
   if (!(total + unclear)) lines.push("Netreba zmeniť nič, všetko potrebné už je nastavené.");
   drawSheet(total + unclear ? "Naozaj to nastaviť?" : "Netreba zmeniť nič", lines, NOW, rows);
@@ -506,14 +517,14 @@ async function preview(ids, confirm) {
   asked = performance.now();
 }
 
-/** Ukáže, čo by sa vrátilo, a spýta sa. Keď niet čo, iba to povie. */
-async function askUndo() {
+/** Ukáže, čo by príkaz `command` urobil, a spýta sa. Keď niet čo, iba to povie. */
+async function askPlan(command, title, columns, next) {
   if (busy) return;
   let plan;
   busy = true;
   refresh();
   try {
-    plan = await invoke("last");
+    plan = await invoke(command);
     problem = plan.confirm ? "" : plan.lines.join(" ");
   } catch (error) {
     problem = `Záznam o zmenách sa nepodarilo prečítať. ${error}`;
@@ -521,12 +532,17 @@ async function askUndo() {
   busy = false;
   refresh();
   if (!plan?.confirm) return;
-  drawSheet("Naozaj vrátiť posledné zmeny?", plan.lines, ["Teraz", "Po vrátení"], plan.rows);
+  drawSheet(title, plan.lines, columns, plan.rows);
   previewed = plan.rows.map(({ id }) => ({ id }));
   byId("confirm").textContent = plan.confirm;
-  setMode("confirm-undo");
+  setMode(next);
   asked = performance.now();
 }
+
+const askUndo = () =>
+  askPlan("last", "Naozaj vrátiť posledné zmeny?", ["Teraz", "Po vrátení"], "confirm-undo");
+const askUninstall = () =>
+  askPlan("added", "Naozaj odinštalovať programy?", ["Teraz", "Potom"], "confirm-uninstall");
 
 /** Beh, z ktorého sa niečo vrátiť nedá, by navždy zakrýval skoršie. Zabudnúť naň smie iba človek. */
 function askClose() {
@@ -568,10 +584,11 @@ async function restart() {
 async function work() {
   const undoing = mode !== "confirm";
   const close = mode === "confirm-close";
+  const removing = mode === "confirm-uninstall";
   busy = true;
   problem = "";
   const rows = previewed.map(({ id }) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
-  drawSheet(undoing ? "Vraciam zmeny" : "Nastavujem", [], BEFORE, rows);
+  drawSheet(removing ? "Odinštalujem" : undoing ? "Vraciam zmeny" : "Nastavujem", [], BEFORE, rows);
   const bar = byId("progress");
   bar.value = 0;
   byId("step").textContent = "Pripravuje sa…";
@@ -584,9 +601,11 @@ async function work() {
   // Hlásenie môže dobehnúť aj po konci práce, vtedy už súhrn neprekreslí.
   channel.onmessage = (message) => mode === "work" && progress(message);
   try {
-    summary = undoing
-      ? await invoke("undo", { close, progress: channel })
-      : await invoke("apply", { choices: previewed, drive, password, progress: channel });
+    summary = removing
+      ? await invoke("uninstall", { progress: channel })
+      : undoing
+        ? await invoke("undo", { close, progress: channel })
+        : await invoke("apply", { choices: previewed, drive, password, progress: channel });
   } catch (error) {
     summary = { title: "Práca sa nezačala", lines: [`${error}`], rows: [], log: [], retry: [], close: [] };
   }
@@ -613,18 +632,27 @@ function showSummary() {
 function progress(message) {
   const step = byId("step");
   const find = (id) => document.querySelector(`#sheet tbody[data-id="${CSS.escape(id)}"]`);
+  const show = (id, text) => {
+    const state = find(id)?.querySelector(".state");
+    if (state) state.textContent = text;
+    state?.classList.replace("waiting", "change");
+  };
+  if (message.type !== "stay") byId("stop").hidden = message.type !== "downloading";
   if (message.type === "stay") {
     byId("sheet-alert").textContent =
       "Okno sa teraz nedá zavrieť, práve sa menia nastavenia. Počkaj, kým práca skončí.";
   } else if (message.type === "asking") {
     step.textContent = "Windows sa pýta na povolenie. Potvrď ho v jeho okne.";
+  } else if (message.type === "confirming") {
+    step.textContent = "Skontroluj programy v okienku ZORY a potvrď ich.";
+  } else if (message.type === "downloading") {
+    step.textContent = `${viewOf(message.id).name} – sťahuje sa, ${message.percent} %`;
+    show(message.id, `Sťahuje sa ${message.percent} %`);
   } else if (message.type === "started") {
     const view = viewOf(message.id);
     const wait = view.drive ? " – čaká sa na server, môže to trvať aj minútu" : "";
     step.textContent = view.name + wait;
-    const state = find(message.id)?.querySelector(".state");
-    if (state) state.textContent = "Pracuje sa…";
-    state?.classList.replace("waiting", "change");
+    show(message.id, "Pracuje sa…");
     find(message.id)?.scrollIntoView({ block: "nearest" });
     mark(message.id, "now");
   } else if (message.type === "done") {
@@ -856,6 +884,7 @@ byId("retry").addEventListener("click", () => {
 // Heslo nemá prežiť okno, ani keby stránka ostala v pamäti.
 window.addEventListener("pagehide", () => takePassword());
 byId("undo").addEventListener("click", askUndo);
+byId("stop").addEventListener("click", () => invoke("stop"));
 byId("close").addEventListener("click", askClose);
 byId("restart").addEventListener("click", askRestart);
 

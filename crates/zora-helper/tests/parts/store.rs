@@ -108,7 +108,7 @@ impl Default for Store {
             busy: false,
             launched: Vec::new(),
             ended: Ended::Code(0),
-            version: Some("26.1.0.0".to_owned()),
+            version: Some("26.1.0".to_owned()),
             vaults: 0,
             broken_disk: false,
         })))

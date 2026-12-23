@@ -390,7 +390,7 @@ fn program_is_shown_installed_and_uninstalled() {
     assert!(ok && text.contains("nainštalovaný a overený"), "{text}");
     assert!(text.contains("zmenené a overené"), "{text}");
     let (_, text) = run(&["ukaz", FIRST]);
-    assert!(text.contains("v počítači je verzia 26.1.0.0"), "{text}");
+    assert!(text.contains("v počítači je verzia 26.1.0"), "{text}");
     let (_, text) = run(&["odinstaluj"]);
     assert!(
         text.contains("Prvy 26.1") && text.contains("Nič sa nezmenilo"),

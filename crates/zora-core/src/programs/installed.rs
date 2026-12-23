@@ -96,7 +96,7 @@ impl Identity {
     }
 }
 
-/// Čísla verzie bez núl na konci: `26.1` a `26.1.0.0` je to isté.
+/// Čísla verzie bez núl na konci: `26.1` a `26.1.0` je to isté.
 pub(super) fn numbers(version: &str) -> Option<Vec<u32>> {
     let numbers: Option<Vec<u32>> = version
         .split('.')
