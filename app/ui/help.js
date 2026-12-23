@@ -133,7 +133,7 @@ async function askReport(command, more, done) {
 function startHelp({ diary, unfinished }) {
   byId("diary").checked = diary;
   if (!unfinished) return;
-  const create = element("button", "quiet", "Vytvoriť správu");
+  const create = element("button", "quiet", "Pripraviť správu");
   create.type = "button";
   create.id = "warning-report";
   create.addEventListener("click", openReport);
