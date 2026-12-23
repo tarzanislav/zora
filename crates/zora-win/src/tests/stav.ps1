@@ -30,10 +30,16 @@ if ($Nazvy) { exit 0 }
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings.operations }
 $register = $katalog | ForEach-Object { $_.registry; $_.policy } | Where-Object { $_ }
 $sluzby = $katalog | ForEach-Object { $_.service } | Where-Object { $_ }
-# Aplikácie zo Store zapísané v tomto konte. Balík sa volá „meno_verzia_druh__vydavateľ“, aplikácia
-# „meno_vydavateľ“. Get-AppxPackage povie to isté, ale trvá pol minúty; zhodu skúša skúška v Ruste.
-$balicky = (Get-Item 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' -ErrorAction SilentlyContinue)?.GetSubKeyNames() -replace '_.*_', '_'
-$pozadie = $katalog | ForEach-Object { $_.'background-app'.package } | Where-Object { $_ -and $_ -in $balicky }
+# Aplikácie zo Store na tomto konte. Get-AppxPackage povie to isté, ale trvá pol minúty; zhodu skúša
+# skúška v Ruste. Priečinok v profile ani register konta nestačia, vznikajú až neskôr.
+Add-Type -Namespace Zora -Name Balik -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetPackagesByPackageFamily(string rodina, ref uint pocet, IntPtr mena, ref uint dlzka, IntPtr text);'
+function MaAplikaciu([string] $rodina) {
+    [uint32] $pocet = 0
+    [uint32] $dlzka = 0
+    $null = [Zora.Balik]::GetPackagesByPackageFamily($rodina, [ref] $pocet, [IntPtr]::Zero, [ref] $dlzka, [IntPtr]::Zero)
+    $pocet -gt 0
+}
+$pozadie = $katalog | ForEach-Object { $_.'background-app'.package } | Where-Object { $_ -and (MaAplikaciu $_) }
 if ($Ciel) {
     foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
     foreach ($s in $sluzby) { "katalog sluzba $($s.name) = Disabled Stopped" }
