@@ -97,8 +97,18 @@
       grid-template-columns: 206px minmax(0, 1fr) 268px;
     }
 
+    /* Dlhšie názvy skupín sa tak zmestia na riadok a štrnásť skupín do okna. */
+    #groups {
+      gap: 2px;
+    }
+
     #groups button {
       padding: 4px 8px;
+      font-size: 15px;
+    }
+
+    .heading {
+      gap: 4px;
     }
 
     .entry.drive {

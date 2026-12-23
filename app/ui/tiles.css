@@ -30,12 +30,12 @@
   #parts i,
   #sheet tbody {
     /* Tri štrnástiny kruhu: susedné skupiny sú vždy iné a odtiene sa začnú opakovať až po štrnástich. */
-    --hue: calc(236deg - 360deg * 3 / 14 * var(--group) + 26deg * var(--place));
+    --hue: calc(236deg - 360deg * 3 / 14 * var(--group) + 22deg * var(--place));
     /* Žltá a žltozelená sú o niečo svetlejšie, inak by vyzerali olivovo. */
     --sun: max(0, cos(var(--hue) - 108deg));
-    --light: calc(87.5% - 3% * var(--place) + 5.5% * var(--sun));
+    --light: calc(87% - 2.5% * var(--place) + 5.5% * var(--sun));
     --dusk: calc(var(--light) - 3.5%);
-    --chroma: calc(0.086 - 0.054 * var(--calm));
+    --chroma: calc(0.09 - 0.056 * var(--calm));
     --tint: light-dark(
       oklch(var(--light) var(--chroma) var(--hue)),
       oklch(var(--dusk) var(--chroma) var(--hue))

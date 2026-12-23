@@ -220,6 +220,11 @@ main {
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 6px;
+
+  /* V úzkom okne sa radšej zalomí nápis tlačidla než slovo v nadpise. */
+  h2 {
+    overflow-wrap: break-word;
+  }
 }
 
 .whole {

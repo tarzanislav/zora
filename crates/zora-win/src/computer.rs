@@ -40,7 +40,6 @@ const WAITING: [&str; 2] = [
 /// Zistí iba vydanie Windows. Na rozdiel od [`read`] je to okamžite.
 pub fn windows() -> Computer {
     let revision = registry::read(Hive::LocalMachine, VERSION, "UBR");
-    let (startup, needless) = facts::startup();
     Computer {
         windows: version::read().ok(),
         release: text(VERSION, "DisplayVersion"),
@@ -54,6 +53,7 @@ pub fn windows() -> Computer {
 
 /// Zistí všetko naraz.
 pub fn read() -> Computer {
+    let (startup, needless) = facts::startup();
     Computer {
         maker: text(BIOS, "SystemManufacturer"),
         model: text(BIOS, "SystemProductName"),

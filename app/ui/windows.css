@@ -450,6 +450,7 @@
 
     #groups button {
       padding-inline: 8px;
+      font-size: 14px;
     }
 
     #parts {
@@ -466,6 +467,25 @@
 
     .button {
       padding: 0 14px;
+    }
+  }
+
+  /* Skupín je štrnásť; v okne, aké sa otvorí, sa majú zmestiť bez posúvania aj nad domom. */
+  @media (max-height: 800px) {
+    #groups {
+      gap: 1px;
+    }
+
+    #groups button {
+      padding-block: 2.5px;
+    }
+  }
+
+  @media (max-width: 1080px) and (max-height: 800px) {
+    --house: 104px;
+
+    #groups button {
+      padding-block: 3.7px;
     }
   }
 
