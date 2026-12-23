@@ -338,7 +338,7 @@ try {
     if (-not (Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Šablóna' })) { $null = OtvorNavrh }
     VyberSablonu $sablona 2 $zaver
     Stlac (Tlacidlo '^Použiť návrh$')
-    $null = Pockaj 'výber podľa návrhu' { (Texty) -contains "Výber je podľa šablóny „$($sablona.name)“." } 10
+    $null = Pockaj 'výber podľa návrhu' { (Texty) -contains ('Výber je podľa šablóny „' + $sablona.name + '“.') } 10
     Over ((StavPocitaca) -eq $predNavrhom) 'návrh niečo zmenil ešte pred spustením'
     Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
     $vPotvrdeni = Texty

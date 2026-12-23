@@ -87,7 +87,8 @@ function OtvorNavrh {
 # Vyberie v otvorenom návrhu šablónu; $poradie je od nuly. Odporúčaná má pri názve poznámku, bez
 # odporúčania je na začiatku ponuky ešte výzva.
 function VyberSablonu($sablona, [int] $poradie, [string] $zaver) {
-    if ($zaver.Contains("„$($sablona.name)“")) { $null = Vyber 'Šablóna' "$($sablona.name) – odporúčaná" $poradie }
+    # Slovenské úvodzovky by reťazec v dvojitých ukončili.
+    if ($zaver.Contains('„' + $sablona.name + '“')) { $null = Vyber 'Šablóna' "$($sablona.name) – odporúčaná" $poradie }
     else { $null = Vyber 'Šablóna' $sablona.name ($poradie + $zaver.EndsWith('vyber sám.')) }
     $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
 }
