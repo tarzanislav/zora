@@ -19,6 +19,7 @@ function showChecked(day) {
 
 /** Zistí novú verziu. Bez `asked` najviac raz za deň a potichu. */
 async function checkVersion(asked) {
+  if (byId("updates").disabled) return;
   const tell = (text) => {
     if (asked) byId("updates-text").textContent = text;
   };
@@ -38,7 +39,8 @@ async function checkVersion(asked) {
 /** Po otvorení okna: stav vypínača. Keď sa zisťovať nedá, povie prečo. */
 function startUpdates({ problem, on, checked }) {
   byId("updates").checked = on && !problem;
-  byId("updates").disabled = byId("updates-now").disabled = !!problem;
+  byId("updates").disabled = !!problem;
+  disable(byId("updates-now"), problem);
   byId("updates-text").textContent = problem ?? "";
   showChecked(checked);
 }
@@ -67,8 +69,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   byId("news-fetch").addEventListener("click", async ({ target }) => {
+    if (target.ariaDisabled) return;
     const buttons = [target, byId("news-skip")];
-    for (const button of buttons) button.disabled = true;
+    for (const button of buttons) disable(button, true);
     byId("news-text").textContent = "Nová verzia sa sťahuje a overuje…";
     try {
       showNews(await invoke("fetch_version"), false);
@@ -76,10 +79,11 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch (error) {
       byId("news-text").textContent = `${error}`;
     }
-    for (const button of buttons) button.disabled = false;
+    for (const button of buttons) disable(button, false);
   });
 
   byId("news-skip").addEventListener("click", async ({ target }) => {
+    if (target.ariaDisabled) return;
     byId("news").hidden = true;
     // Po stiahnutí sa riadok iba skryje.
     if (target.textContent === "Skryť") return;
