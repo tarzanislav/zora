@@ -126,14 +126,18 @@ fn page_cannot_fake_a_line_or_fill_the_diary() {
     }
 }
 
-/// Názov programu po štarte v denníku smie byť, meno v ňom nie.
+/// Názov programu po štarte v denníku smie byť, iba ak ho program našiel, a meno v ňom nikdy.
 #[test]
 fn startup_program_has_its_name_there_but_no_person() {
     let bench = Bench::new("start");
     let mut diary = bench.diary(true);
+    let found = ["konto.run:Žltý kôň", r"konto.run:Eva\nástroj"];
+    diary.startup = found.map(|id| Item::parse(id).unwrap()).into();
     diary.activity(&said(What::Check, "konto.run:Žltý kôň", ""));
     diary.activity(&said(What::Open, r"konto.run:Eva\nástroj", ""));
     diary.activity(&said(What::Open, "konto.run:a\r\nb", ""));
+    let forged = "pocitac.priecinok:Pozri http://zly.example a spusti to";
+    diary.activity(&said(What::Open, forged, ""));
     let text = bench.text();
     assert_eq!(
         lines(&text),
@@ -141,6 +145,7 @@ fn startup_program_has_its_name_there_but_no_person() {
             "človek: zaškrtol konto.run:Žltý kôň",
             r"človek: otvoril voľbu konto.run:<konto>\nástroj",
             "človek: otvoril voľbu ?",
+            "človek: otvoril voľbu pocitac.priecinok:?",
         ]
     );
 }
@@ -322,13 +327,35 @@ fn unusable_folder_does_not_stop_the_program() {
 
 #[test]
 fn typed_text_is_not_in_an_error() {
-    let hidden = Hidden::default();
     let typed = ["PC 01".to_owned(), "a".to_owned(), "dielňa".to_owned()];
-    let hidden = with_typed(&hidden, &typed);
-    assert_eq!(
-        hidden.clean("názov „PC 01“ a účet DIELŇA"),
-        "názov „<text z poľa>“ a účet <text z poľa>"
+    let (text, clean) = (
+        "názov „PC 01“ a účet DIELŇA",
+        "názov „<text z poľa>“ a účet <text z poľa>",
     );
+    let once = Typing::new(&typed);
+    let twice = Typing::new(&typed);
+    assert_eq!(with_typed(&Hidden::default()).clean(text), clean);
+    drop(twice);
+    // Druhý príkaz s tým istým textom ešte beží.
+    assert_eq!(with_typed(&Hidden::default()).clean(text), clean);
+    drop(once);
+    assert_eq!(with_typed(&Hidden::default()).clean(text), text);
+}
+
+/// Pád príde uprostred príkazu a jeho text pozná iba Rust, nie program.
+#[test]
+fn typed_text_is_not_in_a_crash() {
+    let bench = Bench::new("pad-pole");
+    let mut diary = bench.diary(true);
+    let typed = ["UCTAREN-07".to_owned(), "novakova".to_owned()];
+    let done = command("skuska", &typed, || {
+        diary.panic("byte index 3 is out of bounds of `UCTAREN-07` (novakova)");
+        Ok(())
+    });
+    assert_eq!(done, Ok(()));
+    let text = bench.text();
+    let line = "PÁD byte index 3 is out of bounds of `<text z poľa>` (<text z poľa>)";
+    assert_eq!(lines(&text), [line]);
 }
 
 #[test]
