@@ -81,8 +81,9 @@ fn app_is_removed_and_returned() {
     let removed = clock.elapsed();
     assert_eq!(here(family), None);
     assert!(list().iter().all(|(own, _)| own != family), "{family}");
-    // Druhý raz niet čo odobrať a Windows to za chybu nepovažuje.
-    packages.remove(&full).unwrap();
+    // Druhý raz niet čo odobrať. Niektorý Windows to hlási ako chybu, iný nie; ZORA sa preto riadi
+    // zoznamom, nie odpoveďou.
+    let again = packages.remove(&full);
     let after = packages.stays(family);
     let clock = Instant::now();
     packages.register(family).unwrap();
@@ -99,6 +100,7 @@ fn app_is_removed_and_returned() {
         &[
             format!("{full}: odobratie {removed:.1?}, vrátenie {returned:.1?}"),
             format!("ostane v počítači: pred {stays:?}, po {after:?}"),
+            format!("druhé odobratie: {again:?}"),
             format!("vrátenie neznámej: {nothing}"),
         ],
     );
