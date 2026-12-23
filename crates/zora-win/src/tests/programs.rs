@@ -2,10 +2,14 @@
 //! s inštalátorom skúša `crates/zora-cli/tests/programy.ps1`.
 
 use std::fs::{self, File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+};
 use windows_sys::Win32::UI::Shell::{
     FOLDERID_ProgramData, FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesCommonX86,
     FOLDERID_Public,
@@ -229,7 +233,11 @@ fn vault_is_closed_to_others_and_disappears() {
         attributes.set_readonly(true);
         fs::set_permissions(&path, attributes).unwrap();
     }
-    assert!(fs::read_dir(&link).is_err());
+    // Kontrola skúšky: samotný odkaz neprečíta ani správca.
+    let mut itself = OpenOptions::new();
+    let itself = itself.access_mode(FILE_LIST_DIRECTORY);
+    let itself = itself.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    assert!(itself.open(&link).is_err());
     drop(left);
     assert!(!left_folder.exists());
     fs::remove_file(foreign.join("cudzie.txt")).expect("zmazalo sa aj to, čo je za odkazom");
