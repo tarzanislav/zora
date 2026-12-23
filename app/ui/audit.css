@@ -37,6 +37,20 @@
   }
 }
 
+/* V úzkom okne stačí prvé slovo, inak by neostalo miesto na súhrn výberu. Svetlá v oknách majú pätu
+   užšiu o bočný pás. */
+@media (max-width: 1000px) {
+  .wide {
+    display: none;
+  }
+}
+
+@media (max-width: 1300px) {
+  [data-look="windows"] .wide {
+    display: none;
+  }
+}
+
 #audit-list {
   min-height: 0;
   overflow-y: auto;

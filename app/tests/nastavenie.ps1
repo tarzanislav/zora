@@ -309,6 +309,86 @@ try {
     Over ((Hra (StavPocitaca)) -eq $hraPred) 'zvuky po skúške nie sú pôvodné'
     $dobre.Add("po Bez zvukov vráti okno Windows predvolenú schému, hrá $hraju udalostí; ZORA ju potom neprepíše")
 
+    # ---- návrh pre tento počítač: výber, nastavenie, nezávislé overenie a vrátenie ----
+    $sablony = Get-Content "$PSScriptRoot/../../catalog/sablony.json" -Raw | ConvertFrom-Json
+    $volby = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../catalog/$_.json" -Raw | ConvertFrom-Json).settings }
+    $sablona = $sablony.templates | Where-Object computer -EQ 'strong'
+    $patria = @($sablony.base.ids) + @($sablona.add.ids)
+    $predNavrhom = StavPocitaca
+    # Dosť programov po štarte na to, aby na ne návrh upozornil; jeden je v Správcovi úloh vypnutý.
+    $poStarte = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $vypnute = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+    $vypnuteBolo = Test-Path $vypnute
+    if (-not $vypnuteBolo) { New-Item $vypnute -Force | Out-Null }
+    1..12 | ForEach-Object { Set-ItemProperty $poStarte "0-skuska-$_" 'vymyslene.exe' }
+    Set-ItemProperty $vypnute '0-skuska-2' ([byte[]] (3, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1)) -Type Binary
+    Spusti
+    $zaver, $navrhZa = OtvorNavrh
+    $programy = Pockaj 'rada k programom po štarte' { MaText '^, lebo sa ich samo spúšťa veľa' } 10
+    Over ($programy -match '0-skuska-1,' -and -not $programy.Contains('0-skuska-2,')) "programy po štarte: $programy"
+    Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue
+    Stlac (Tlacidlo '^Otvoriť programy po štarte$')
+    $null = Pockaj 'Nastavenia Windows' {
+        $uia::RootElement.FindAll($dieta, (Podmienka $uia::ClassNameProperty 'ApplicationFrameWindow')) | Where-Object { $_.Current.Name -eq 'Settings' }
+    } 40
+    Start-Sleep 2
+    Over (-not (MaText '^Nastavenia sa neotvorili')) 'okno hlási, že Nastavenia neotvorilo'
+    Stop-Process -Name SystemSettings -Force -ErrorAction SilentlyContinue
+    # Návrh sa po strate zamerania mohol zavrieť.
+    if (-not (Prvky $druhy::ComboBox | Where-Object { $_.Current.Name -eq 'Šablóna' })) { $null = OtvorNavrh }
+    $menovka = $sablona.name + $(if ($zaver.Contains($sablona.name)) { ' – odporúčaná' })
+    $null = Vyber 'Šablóna' $menovka 2
+    $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
+    Stlac (Tlacidlo '^Použiť návrh$')
+    $null = Pockaj 'výber podľa návrhu' { (Texty) -contains "Výber je podľa šablóny „$($sablona.name)“." } 10
+    Over ((StavPocitaca) -eq $predNavrhom) 'návrh niečo zmenil ešte pred spustením'
+    Potvrdenie '^Spustiť vybrané$' 'Naozaj to nastaviť?'
+    $vPotvrdeni = Texty
+    $chyba = $volby | Where-Object { $_.id -in $patria -and $_.name -notin $vPotvrdeni } | ForEach-Object id
+    $navyse = $volby | Where-Object { $_.id -notin $patria -and $_.id -notin $sablona.by_computer -and $_.name -in $vPotvrdeni } | ForEach-Object id
+    Over (-not $chyba -and -not $navyse) "v potvrdení chýba: $($chyba -join ', '); navyše: $($navyse -join ', ')"
+    Stlac (Tlacidlo '^Nastaviť \d+')
+    Nadpis 'Hotovo'
+    $poNavrhu = StavPocitaca
+    $riadky = $poNavrhu -split "`r?`n"
+    # Vo všetkých plánoch: obrazovka 15 minút, spánok hodina, po prebudení bez obsluhy dve minúty.
+    foreach ($napajanie in ('3c0bc021', 900), ('29f6c1db', 3600), ('7bc4a2f9', 120)) {
+        $plany = @($riadky -match "^siet $($napajanie[0]) ")
+        Over ($plany -and -not ($plany -notmatch "= $($napajanie[1])$")) "po návrhu je napájanie $($plany -join '; ')"
+    }
+    Over ('pripony skryte = DWord 0' -in $riadky) 'po návrhu nevidno prípony'
+    # Hodnoty a služby volieb zo šablóny platia, ostatné sa nepohli.
+    $operacie = { param($ktore) $volby | Where-Object { ($_.id -in $patria) -eq $ktore } | ForEach-Object operations }
+    foreach ($o in & $operacie $true) {
+        foreach ($r in @($o.registry; $o.policy) -ne $null) { $riadok = "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)"; Over ($riadok -in $riadky) "zo šablóny neplatí $riadok" }
+        if ($o.service) { Over ("katalog sluzba $($o.service.name) = Disabled Stopped" -in $riadky -or "katalog sluzba $($o.service.name) = nie je" -in $riadky) "zo šablóny neplatí služba $($o.service.name)" }
+    }
+    $predRiadky = $predNavrhom -split "`r?`n"
+    foreach ($o in & $operacie $false) {
+        foreach ($r in @($o.registry; $o.policy) -ne $null) { $riadok = $predRiadky -like "katalog $($r.hive)\$($r.key)\$($r.value) = *"; Over (-not ($riadok | Where-Object { $_ -notin $riadky })) "mimo šablóny sa zmenilo $riadok" }
+    }
+    foreach ($riadok in 'pasmo', 'skupina', 'disk', 'efekty', 'lepkave') { Over (($predRiadky -match "^$riadok = ")[0] -in $riadky) "mimo šablóny sa zmenilo $riadok" }
+    $textNavrhu = Log 'Hotovo'
+    Over ($textNavrhu -match '(?m)^Programy po štarte: \d+' -and -not $textNavrhu.Contains('0-skuska')) "v zázname sú názvy programov po štarte: $textNavrhu"
+    Stlac (Tlacidlo '^Späť na výber$')
+    $null = Pockaj 'návrat na výber' { Tlacidlo '^Vrátiť zmeny$' } 10
+    Start-Sleep 2
+    # Po nastavení už návrh nemá čo navrhnúť.
+    $null = OtvorNavrh
+    $null = Vyber 'Šablóna' $menovka 2
+    $null = Pockaj 'opis šablóny' { (Texty) -contains $sablona.description } 10
+    $plati = MaText '^Zo šablóny už platí: \d+\.$'
+    Over ($plati -and -not (MaText '^Navrhujem nastaviť$')) "po nastavení návrh ešte navrhuje: $plati"
+    (Tlacidlo '^Návrh').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse()
+    Potvrdenie '^Vrátiť zmeny$' 'Naozaj vrátiť posledné zmeny?'
+    Stlac (Tlacidlo '^Vrátiť zmeny$')
+    Nadpis 'Hotovo'
+    Over ((StavPocitaca) -eq $predNavrhom) "po vrátení návrhu stav nie je pôvodný: $(Rozdiel $predNavrhom (StavPocitaca))"
+    Zatvor
+    1..12 | ForEach-Object { Remove-ItemProperty $poStarte "0-skuska-$_" }
+    if ($vypnuteBolo) { Remove-ItemProperty $vypnute '0-skuska-2' } else { Remove-Item $vypnute }
+    $dobre.Add("návrh vidno za $navrhZa ms: $zaver Šablóna $($sablona.name) použitá, nastavená, overená a vrátená ($($patria.Count) volieb, v sieti spí po 60 min); potom $plati Nastavenia sa otvorili bez práv správcu.")
+
     # ---- čo po ZORE ostane ----
     $nove = Obsahy | Where-Object { $_ -notin $predtym } | ForEach-Object { $_ -replace [regex]::Escape($env:USERPROFILE), '~' }
     $webview = Get-ChildItem "$profil\WebView2" -Recurse -Force -File | Measure-Object Length -Sum
@@ -317,7 +397,7 @@ try {
     Over ($priProgrameJe -eq 'logy, Zora.exe') "vedľa programu je: $priProgrameJe"
     Over (-not (Test-Path "$env:LOCALAPPDATA\io.github.tarzanislav.zora")) 'WebView2 má súbory aj inde'
     $kluc = Test-Path HKLM:\SOFTWARE\Zora
-    $dobre.Add("po siedmich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
+    $dobre.Add("po ôsmich spusteniach ostalo: v profile Zora ($moje), z toho WebView2 $($webview.Count) súborov, $([Math]::Round($webview.Sum / 1MB, 1)) MB; vedľa programu $priProgrameJe; prázdny kľúč HKLM\SOFTWARE\Zora: $kluc; nové položky v profile, TEMP a ProgramData: $($nove -join ', ')")
 } catch {
     $vidno = try { (Texty | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' | ' } catch { 'nič' }
     $vidno = $vidno -replace [regex]::Escape($env:LOCALAPPDATA), '%LOCALAPPDATA%'

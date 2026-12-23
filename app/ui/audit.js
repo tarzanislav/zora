@@ -49,9 +49,9 @@ function drawProposal() {
   byId("audit-about").textContent = chosen?.description ?? "";
   const done = chosen?.done ? [element("p", "", `Zo šablóny už platí: ${chosen.done}.`)] : [];
   byId("audit-advice").replaceChildren(
+    ...adviceList("Urob sám", audit.advice),
     ...adviceList("Navrhujem nastaviť", chosen?.set ?? []),
     ...done,
-    ...adviceList("Urob sám", audit.advice),
     ...adviceList("Nenavrhujem", chosen?.leave ?? []),
   );
   byId("audit-list").scrollTop = 0;

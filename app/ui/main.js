@@ -72,7 +72,7 @@ function choose(setting, on) {
   const dropped = on ? setting.rivals.filter(isChosen) : [];
   setting.chosen = on;
   if (on) for (const rival of setting.rivals) rival.chosen = false;
-  remark = dropped.map(({ view }) => `Voľba „${view.name}“ sa odškrtla, obe naraz platiť nemôžu.`).join(" ");
+  remark = dropped.map(({ view }) => `„${view.name}“ sa odškrtla, obe naraz neplatia.`).join(" ");
 }
 
 const choiceOf = ({ view, field }) => ({ id: view.id, text: field?.value || null });
@@ -745,7 +745,7 @@ function refresh() {
   const repair = wrong.length && !judging ? `Oprav alebo vymaž pole: ${wrong.join(", ")}.` : "";
   byId("note").textContent = busy
     ? "Zisťuje sa stav počítača…"
-    : problem || repair || [remark, known.join(", ")].filter(Boolean).join(" ");
+    : problem || repair || remark || known.join(", ");
   disable(byId("again"), busy);
   for (const id of ["show", "run"]) disable(byId(id), busy || wrong.length || !selected.length);
 }
