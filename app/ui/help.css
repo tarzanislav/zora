@@ -89,13 +89,47 @@
   white-space: pre-wrap;
 }
 
+/* Svetlá v oknách majú úzky pás, koliesko je v ňom vedľa názvu. */
+[data-look="windows"] {
+  .tools {
+    position: static;
+  }
+
+  #help {
+    position: absolute;
+    top: 20px;
+    right: 12px;
+
+    .wide {
+      display: none;
+    }
+  }
+
+  @media (max-height: 640px) {
+    #help {
+      top: 11px;
+    }
+  }
+}
+
+/* V úzkom okne majú Dlaždice názov aj všetky tlačidlá v jednom rade. */
+@media (max-width: 900px) {
+  [data-look="tiles"] .tools {
+    gap: 4px;
+
+    > * {
+      padding-inline: 8px;
+    }
+  }
+}
+
 /* Kým sa pracuje, na nastavenia nie je čas. */
 [data-mode="work"] #help {
   display: none;
 }
 
 #sheet-help {
-  margin-top: 4px;
+  margin-bottom: 4px;
 
   button {
     padding: 0;

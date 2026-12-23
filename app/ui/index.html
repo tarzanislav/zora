@@ -40,7 +40,7 @@
         </select>
         <button type="button" id="theme">Nočný režim</button>
         <button type="button" id="profile" popovertarget="profiles">Profil</button>
-        <button type="button" id="help" popovertarget="options">Nastavenia</button>
+        <button type="button" id="help" popovertarget="options" aria-label="Nastavenia">⚙&#xFE0E;<span class="wide"> Nastavenia</span></button>
       </div>
     </header>
     <div id="parts" aria-hidden="true"></div>
@@ -140,8 +140,8 @@
         <progress id="progress" aria-labelledby="sheet-name" hidden></progress>
         <p id="step"></p>
         <p id="sheet-alert" class="note" role="alert"></p>
-        <p id="sheet-help" hidden><button type="button" id="sheet-report" class="quiet">Nepodarilo sa niečo? Vytvoriť správu pre vývojára</button></p>
         <div class="table" role="region" aria-labelledby="sheet-name" tabindex="0">
+          <p id="sheet-help" hidden><button type="button" id="sheet-report" class="quiet">Nepodarilo sa niečo? Vytvoriť správu pre vývojára</button></p>
           <div id="sheet-lines"></div>
           <table>
             <thead>

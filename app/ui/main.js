@@ -934,7 +934,8 @@ function goBack() {
 
 byId("back").addEventListener("click", goBack);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") goBack();
+  // Otvorenú ponuku Escape iba zavrie.
+  if (event.key === "Escape" && !document.querySelector(":popover-open")) goBack();
   // Podržaný Enter nesmie prejsť cez viac tlačidiel za sebou a stránka sa nesmie načítať znova.
   const held = event.repeat && event.key === "Enter";
   const reload = event.key === "F5" || (event.ctrlKey && event.key.toLowerCase() === "r");

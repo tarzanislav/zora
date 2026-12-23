@@ -15,8 +15,10 @@ function noteActivity(what, id = "", text = "") {
   let left = 20;
   function noteProblem(text) {
     if (left-- <= 0) return;
-    for (const { value } of document.querySelectorAll("input, textarea")) {
-      if (value.length > 1 && value !== "on") text = text.replaceAll(value, "…");
+    for (const { value } of document.querySelectorAll("input:not([type=checkbox]), textarea")) {
+      for (const part of [value, ...value.split(/[\\@]/)]) {
+        if (part.length > 1) text = text.replaceAll(part, "…");
+      }
     }
     noteActivity("problem", "", text.slice(0, 2000));
   }
@@ -34,7 +36,7 @@ function notePress(button) {
   let text = "";
   if (button.closest("#groups")) text = button.firstChild.textContent;
   else if (group) text = `${button.textContent} – ${group.textContent}`;
-  else if (button.id && button.id !== "profile") text = button.textContent;
+  else if (button.id && button.id !== "profile") text = button.ariaLabel ?? button.textContent;
   noteActivity("press", button.id || button.classList[0] || "button", text);
 }
 
