@@ -12,6 +12,8 @@
     "allow-stop",
     "allow-added",
     "allow-uninstall",
+    "allow-removed",
+    "allow-restore",
     "allow-show-log",
     "allow-profiles",
     "allow-load-profile",

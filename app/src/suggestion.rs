@@ -8,6 +8,8 @@ use zora_core::plan::plan;
 use zora_core::system::System;
 use zora_core::templates::embedded;
 
+use crate::apps::{Cleanup, advice};
+
 /// Všetko, čo okno o počítači ukáže.
 #[derive(Debug, Serialize)]
 pub struct Suggestion {
@@ -22,10 +24,13 @@ pub fn suggest(
     computer: &Computer,
     catalog: &[Setting],
     system: &dyn System,
+    cleanup: &Cleanup<'_>,
 ) -> Result<Suggestion, String> {
     let templates = embedded(catalog).map_err(|_| "Zabudované šablóny sú chybné.")?;
+    let mut audit = audit(computer, &plan(system, catalog), &templates);
+    audit.advice.extend(advice(cleanup));
     Ok(Suggestion {
-        audit: audit(computer, &plan(system, catalog), &templates),
+        audit,
         rows: computer.rows(),
     })
 }

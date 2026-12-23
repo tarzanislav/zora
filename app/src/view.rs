@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use serde::Serialize;
+use zora_core::apps::App;
 use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::Choice;
 use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
@@ -18,6 +19,7 @@ use zora_helper::access::FolderAccess;
 use zora_helper::protocol::{SetReport, SetResult, UndoReport, UndoResult};
 use zora_helper::supply::Shop;
 
+use crate::apps::{self, Cleanup};
 use crate::programs;
 
 /// Všetko, čo okno potrebuje hneď po otvorení, ešte bez stavu počítača.
@@ -39,6 +41,8 @@ pub struct GroupView {
     pub settings: Vec<SettingView>,
     /// Či sú to programy; skupina má potom aj tlačidlo na odinštalovanie.
     pub programs: bool,
+    /// Text o úrovni upratovania, ak sú to aplikácie; skupina má potom aj tlačidlo na ich vrátenie.
+    pub cleanup: Option<&'static str>,
 }
 
 /// Voľba a jej popis.
@@ -165,11 +169,12 @@ impl From<Difference> for ChangeView {
     }
 }
 
-/// Pripraví zoznam volieb a programov. `access` hovorí, kto môže meniť súbory v priečinku programu,
+/// Pripraví zoznam volieb, programov a aplikácií. `access` hovorí, kto môže meniť súbory v priečinku programu,
 /// `account_problem`, prečo ZORA voľby konta nezmení.
 pub fn overview(
     catalog: &Catalog,
     programs: &[Program],
+    apps: &[App],
     access: &FolderAccess,
     account_problem: Option<&'static str>,
 ) -> Overview {
@@ -182,7 +187,10 @@ pub fn overview(
             .map(setting_view)
             .collect(),
         programs: false,
+        cleanup: None,
     });
+    let others = programs::group(programs).into_iter();
+    let others = others.chain(apps::group(apps));
     Overview {
         version: env!("CARGO_PKG_VERSION"),
         warnings: account_problem
@@ -191,7 +199,7 @@ pub fn overview(
             .chain(warning(access))
             .collect(),
         account_problem,
-        groups: groups.chain(programs::group(programs)).collect(),
+        groups: groups.chain(others).collect(),
         rivals: rivals(&catalog.settings),
     }
 }
@@ -257,16 +265,18 @@ fn warning(access: &FolderAccess) -> Option<String> {
 /// Zistí skutočný stav volieb v poradí, v akom si ich okno vypýtalo, a posúdi texty v nich.
 ///
 /// Voľby musia byť z katalógu, každá iba raz a text smie mať iba tá, ktorá si ho pýta. `form` sú
-/// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič. Programy sú až za voľbami.
+/// údaje pre sieťový disk, bez hesla. Inak sa nečíta nič. Programy a aplikácie sú až za voľbami.
 pub fn inspect(
     catalog: &Catalog,
     system: &dyn System,
     shop: &Shop<'_>,
+    cleanup: &Cleanup<'_>,
     choices: Vec<Choice>,
     form: Option<&Form>,
 ) -> Result<Vec<Finding>, String> {
     let wrong = "Okno si vypýtalo neplatný zoznam volieb.";
     let (programs, choices) = separate(shop.programs, choices).map_err(|_| wrong)?;
+    let (apps, choices) = zora_core::apps::separate(cleanup.apps, choices).map_err(|_| wrong)?;
     let settings = known(catalog, &choices).ok_or(wrong)?;
     let words = Words {
         catalog: &catalog.settings,
@@ -309,7 +319,8 @@ pub fn inspect(
     });
     let programs = programs.into_iter();
     let programs = programs.map(|program| programs::preview(program, shop));
-    Ok(findings.chain(programs).collect())
+    let apps = apps.into_iter().map(|app| apps::preview(app, cleanup));
+    Ok(findings.chain(programs).chain(apps).collect())
 }
 
 /// Voľné písmená, ak voľba nejaké potrebuje.
@@ -549,6 +560,7 @@ mod tests {
     use zora_core::system::{Reading, SystemError, Windows};
 
     use super::*;
+    use crate::tests::apps::NO_APPS;
     use crate::tests::store::{Server, Store};
 
     const ZONE: &str = "pocitac.casove-pasmo";
@@ -628,6 +640,7 @@ mod tests {
             &embedded().unwrap(),
             &Example(edition),
             &shop,
+            &NO_APPS,
             choices,
             None,
         )
@@ -636,7 +649,7 @@ mod tests {
     #[test]
     fn every_setting_is_shown_once_in_its_group() {
         let catalog = embedded().unwrap();
-        let view = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
+        let view = overview(&catalog, &[], &[], &FolderAccess::ThisAccount, None);
         let shown = view.groups.iter().map(|group| group.settings.len());
         assert_eq!(shown.sum::<usize>(), catalog.settings.len());
         assert_eq!(view.groups[0].name, "Počítač");
@@ -649,7 +662,7 @@ mod tests {
     fn default_choice_comes_from_the_catalog() {
         let mut catalog = embedded().unwrap();
         catalog.settings[0].recommended = false;
-        let view = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
+        let view = overview(&catalog, &[], &[], &FolderAccess::ThisAccount, None);
         let settings = view.groups.iter().flat_map(|group| &group.settings);
         let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
         let all = catalog.settings.iter().filter(|s| !s.recommended);
@@ -690,9 +703,15 @@ mod tests {
     #[test]
     fn account_that_will_not_be_changed_is_pointed_out() {
         let catalog = embedded().unwrap();
-        let ordinary = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
+        let ordinary = overview(&catalog, &[], &[], &FolderAccess::ThisAccount, None);
         assert!(ordinary.warnings.is_empty() && ordinary.account_problem.is_none());
-        let view = overview(&catalog, &[], &FolderAccess::Others, Some("Iné konto."));
+        let view = overview(
+            &catalog,
+            &[],
+            &[],
+            &FolderAccess::Others,
+            Some("Iné konto."),
+        );
         assert_eq!(view.warnings[0], "Voľby konta sa nezmenia: Iné konto.");
         assert_eq!(
             (view.warnings.len(), view.account_problem),
@@ -808,7 +827,14 @@ mod tests {
             let system = Example(Edition::Pro);
             let (store, server) = (Store::default(), Server::default());
             let shop = store.shop(&[], &server);
-            let found = inspect(&embedded().unwrap(), &system, &shop, choices, Some(&form));
+            let found = inspect(
+                &embedded().unwrap(),
+                &system,
+                &shop,
+                &NO_APPS,
+                choices,
+                Some(&form),
+            );
             found.unwrap().remove(0)
         };
         let (path, missing) = (r"\\server\adresar", Password::Missing);

@@ -10,6 +10,8 @@ const COMMANDS: &[&str] = &[
     "stop",
     "added",
     "uninstall",
+    "removed",
+    "restore",
     "show_log",
     "profiles",
     "load_profile",

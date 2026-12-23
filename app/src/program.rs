@@ -1,5 +1,6 @@
 //! Spojenie okna s počítačom. Mimo Windows sa okno dá preložiť, ale nič nevie zistiť ani zmeniť.
 
+use zora_core::apps::App;
 use zora_core::audit::Page;
 use zora_core::catalog::{Catalog, Setting};
 use zora_core::computer::Computer;
@@ -11,12 +12,14 @@ use zora_helper::access::FolderAccess;
 
 use crate::run::Host;
 
-/// Tento program, ako ho spustil človek, a jeho zoznam programov na inštaláciu.
+/// Tento program, ako ho spustil človek, a jeho zoznamy programov na inštaláciu a aplikácií na
+/// odobratie.
 #[derive(Debug)]
 pub struct Program {
     #[cfg(windows)]
     pub window: zora_helper::windows::Window,
     pub list: Programs,
+    pub apps: Vec<App>,
 }
 
 #[cfg(windows)]
@@ -87,6 +90,11 @@ impl Program {
                 inventory: &zora_helper::windows::Installed::WINDOW,
                 source: &zora_helper::windows::Internet,
                 today: zora_core::programs::Day::today(),
+            },
+            cleanup: crate::apps::Cleanup {
+                apps: &self.apps,
+                packages: &zora_win::packages::AccountPackages,
+                problem: self.account_problem(),
             },
             hidden: crate::log::Hidden::new(personal(&computer)),
             data,

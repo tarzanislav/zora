@@ -438,29 +438,30 @@ fn profile_name_is_never_a_path() {
 }
 
 #[test]
-fn program_is_saved_by_its_id_alone() {
-    let list = include_str!("programs.rs").split("r#\"").nth(1).unwrap();
-    let list = list.split("\"#").next().unwrap();
-    let list = format!(r#"{{ "format": 1, "number": 1, "programs": [{list}] }}"#);
-    let programs = zora_core::programs::load("vzor.json", &list)
-        .unwrap()
-        .programs;
-    let profile = |entry: &str| {
-        let text = format!(r#"{{ "format": 1, "volby": [{{ "id": "program.vzor"{entry} }}] }}"#);
-        Profile::read(text.as_bytes(), &catalog(), &programs)
-    };
-    let loaded = profile("").unwrap();
-    assert!(loaded.unknown.is_empty() && loaded.profile.choices.len() == 1);
-    let text = loaded.profile.to_json(&catalog(), &programs).unwrap();
-    assert!(text.contains("program.vzor") && !text.contains("example.com"));
-    for wrong in [
-        r#", "text": "/D=C:\\inde""#,
-        r#", "cesta": "x""#,
-        r#", "adresa": "x""#,
-    ] {
-        assert!(profile(wrong).unwrap_err().contains("nepatrí"), "{wrong}");
+fn programs_and_apps_are_saved_by_their_id_alone() {
+    let others = [("program.vzor", "Vzor"), ("aplikacia.vzor", "Hra")];
+    for (id, name) in others {
+        let profile = |entry: &str| {
+            let text = format!(r#"{{ "format": 1, "volby": [{{ "id": "{id}"{entry} }}] }}"#);
+            Profile::read(text.as_bytes(), &catalog(), &others)
+        };
+        let loaded = profile("").unwrap();
+        assert!(loaded.unknown.is_empty() && loaded.profile.choices.len() == 1);
+        let text = loaded.profile.to_json(&catalog(), &others).unwrap();
+        assert!(text.contains(id) && !text.contains(name));
+        for wrong in [
+            r#", "text": "/D=C:\\inde""#,
+            r#", "cesta": "x""#,
+            r#", "adresa": "x""#,
+        ] {
+            let problem = profile(wrong).unwrap_err();
+            assert!(
+                problem.contains("nepatrí") && problem.contains(name),
+                "{wrong}"
+            );
+        }
+        // Čo táto verzia nepozná, sa vynechá a povie sa to.
+        let other = Profile::read(text.as_bytes(), &catalog(), &[]).unwrap();
+        assert!(other.left_out().is_some() && other.profile.choices.is_empty());
     }
-    // Program, ktorý táto verzia nepozná, sa vynechá a povie sa to.
-    let other = Profile::read(text.as_bytes(), &catalog(), &[]).unwrap();
-    assert!(other.left_out().is_some() && other.profile.choices.is_empty());
 }
