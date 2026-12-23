@@ -125,10 +125,19 @@ pub fn read(
         return Ok(None);
     };
     match open(&folder.join(format!("{name}{EXTENSION}"))) {
-        Ok(file) => Profile::read(file, catalog, host.shop.programs).map(Some),
+        Ok(file) => Profile::read(file, catalog, &others(host)).map(Some),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
         Err(error) => Err(format!("Súbor sa nedá otvoriť: {error}")),
     }
+}
+
+/// Čo smie byť v profile okrem volieb katalógu: programy a aplikácie na odobratie.
+fn others<'a>(host: &Host<'a>) -> Vec<(&'a str, &'a str)> {
+    let programs = host.shop.programs.iter();
+    let programs = programs.map(|program| (program.id.as_str(), program.name.as_str()));
+    let apps = host.cleanup.apps.iter();
+    let apps = apps.map(|app| (app.id.as_str(), app.name.as_str()));
+    programs.chain(apps).collect()
 }
 
 /// Otvorí iba obyčajný súbor. Odkaz by mohol viesť k súboru, ku ktorému sa má dostať iba program.
@@ -167,6 +176,16 @@ pub fn load(
             "Nastaví aj názov počítača. Dva počítače v sieti ho nesmú mať rovnaký.".to_owned(),
         );
     }
+    let apps = choices
+        .iter()
+        .filter(|choice| choice.id.starts_with(zora_core::apps::PREFIX));
+    let apps = apps.count();
+    if apps > 0 {
+        notes.push(format!(
+            "Označil aj aplikácie, ktoré ZORA z tvojho konta odoberie ({apps}). Pred spustením si ich \
+             skontroluj."
+        ));
+    }
     if drive.as_ref().is_some_and(|drive| !drive.user.is_empty()) {
         notes.push("K sieťovému disku dopíš heslo, v profile nikdy nie je.".to_owned());
     }
@@ -199,7 +218,7 @@ pub fn save(host: &Host<'_>, draft: Draft, catalog: &[Setting]) -> Result<Saved,
         diary: (!diary::is_on()).then_some(false),
     };
     let profile = profile.with_drive(draft.drive)?;
-    let text = profile.to_json(catalog, host.shop.programs)?;
+    let text = profile.to_json(catalog, &others(host))?;
     match write(host, draft.shelf, &draft.name, &text, draft.replace) {
         Ok(true) => Ok(Saved::Done { notes }),
         Ok(false) => Ok(Saved::Exists),

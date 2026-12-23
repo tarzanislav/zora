@@ -5,6 +5,7 @@ use zora_core::programs::Day;
 use zora_helper::access::FolderAccess;
 use zora_helper::programs::Ended;
 
+use super::apps::NO_APPS;
 use super::store::{FIRST, SECOND, content};
 use super::*;
 use crate::programs::removal;
@@ -15,7 +16,7 @@ impl Bench {
     fn look(&self, id: &str) -> Finding {
         let (catalog, shop) = (embedded().unwrap(), self.host().shop);
         let choices = vec![support::choice(id, None)];
-        let found = inspect(&catalog, &self.computer, &shop, choices, None);
+        let found = inspect(&catalog, &self.computer, &shop, &NO_APPS, choices, None);
         found.unwrap().remove(0)
     }
 
@@ -42,14 +43,23 @@ impl Bench {
             self.progress.borrow_mut().push(message);
         };
         let session = self.session();
-        set(session, &settings, &programs, &self.host(), &stopped, &send).unwrap()
+        set(
+            session,
+            &settings,
+            &programs,
+            &[],
+            &self.host(),
+            &stopped,
+            &send,
+        )
+        .unwrap()
     }
 }
 
 #[test]
 fn programs_have_their_own_group_and_nothing_is_chosen() {
     let catalog = embedded().unwrap();
-    let view = overview(&catalog, &list(), &FolderAccess::ThisAccount, None);
+    let view = overview(&catalog, &list(), &[], &FolderAccess::ThisAccount, None);
     let group = view.groups.last().unwrap();
     assert!(group.programs && group.name == "Programy" && group.settings.len() == 2);
     assert!(group.settings.iter().all(|view| !view.recommended));
@@ -61,7 +71,7 @@ fn programs_have_their_own_group_and_nothing_is_chosen() {
     ] {
         assert!(facts.contains(&(fact.0, fact.1.to_owned())), "{facts:?}");
     }
-    let without = overview(&catalog, &[], &FolderAccess::ThisAccount, None);
+    let without = overview(&catalog, &[], &[], &FolderAccess::ThisAccount, None);
     assert!(without.groups.iter().all(|group| !group.programs));
 }
 
@@ -176,6 +186,7 @@ fn every_failure_is_told_and_restart_offered() {
         bench.refused(),
         &[],
         &programs,
+        &[],
         &bench.host(),
         &STOP,
         &|_| {},

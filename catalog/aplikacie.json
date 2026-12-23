@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "apps": [
+    {
+      "id": "aplikacia.solitaire",
+      "family": "Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe",
+      "level": "lite",
+      "name": "Solitaire",
+      "description": "Zbierka kartových a iných jednoduchých hier od Microsoftu.",
+      "loses": "Stratíš hry a to, čo majú uložené v tomto konte: rozohrané partie, výsledky a nastavenia."
+    },
+    {
+      "id": "aplikacia.pocasie",
+      "family": "Microsoft.BingWeather_8wekyb3d8bbwe",
+      "level": "lite",
+      "name": "Počasie",
+      "description": "Predpoveď počasia zo služby MSN. To isté ukáže prehliadač.",
+      "loses": "Stratíš aplikáciu, uložené miesta a jej nastavenia."
+    },
+    {
+      "id": "aplikacia.spravy",
+      "family": "Microsoft.BingNews_8wekyb3d8bbwe",
+      "level": "lite",
+      "name": "Správy",
+      "description": "Prehľad správ zo služby MSN. To isté ukáže prehliadač.",
+      "loses": "Stratíš aplikáciu, vybrané témy a jej nastavenia."
+    },
+    {
+      "id": "aplikacia.clipchamp",
+      "family": "Clipchamp.Clipchamp_yxz26nhyzhsrt",
+      "level": "lite",
+      "name": "Clipchamp",
+      "description": "Jednoduchý strih videa od Microsoftu.",
+      "loses": "Stratíš aplikáciu a projekty, ktoré sú iba v nej. Rozrobené video najprv dokonči a ulož; hotové súbory vo svojich priečinkoch ZORA nemaže."
+    },
+    {
+      "id": "aplikacia.centrum-pripomienok",
+      "family": "Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe",
+      "level": "lite",
+      "name": "Centrum pripomienok",
+      "description": "Posiela Microsoftu hlásenia o chybách a návrhy na zlepšenie Windows.",
+      "loses": "Stratíš aplikáciu a rozpísané hlásenia. Skratka Windows + F, ktorá ju otvára, prestane fungovať."
+    }
+  ]
+}

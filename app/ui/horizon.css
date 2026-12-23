@@ -123,6 +123,10 @@
       padding-block: 12px;
     }
 
+    #groups button {
+      padding-block: 2px; /* nech sa zmestia všetky skupiny */
+    }
+
     footer {
       padding-bottom: 12px;
     }

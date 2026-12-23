@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use tauri::ipc::Channel;
+use zora_core::apps::App;
 use zora_core::catalog::{ExplorerOption, Hive, RegistryData, ServiceStart, Setting};
 use zora_core::choice::{Choice, choose};
 use zora_core::describe::Words;
@@ -19,11 +20,14 @@ use zora_helper::protocol::{Reply, SetReport, SetResult, UndoReport, UndoResult,
 use zora_helper::{Records, Session};
 
 use crate::Work;
+use crate::apps::Cleanup;
 use crate::log::Hidden;
 use crate::run::{Host, Progress, Summary, UndoPlan, set, undo, undo_plan};
 use crate::suggestion::suggest;
 use crate::view::{Kind, inspect, set_finding};
 
+#[path = "../../crates/zora-core/tests/parts/account.rs"]
+mod account;
 #[path = "../../crates/zora-helper/tests/parts/store.rs"]
 #[allow(dead_code)]
 pub mod store;
@@ -31,10 +35,13 @@ pub mod store;
 #[allow(dead_code)]
 mod support;
 
+pub mod apps;
 mod profiles;
 mod programs;
 mod report;
 
+use account::Account;
+use apps::NO_APPS;
 use store::{Server, Store, list};
 pub use support::TestFolder;
 use support::{
@@ -49,17 +56,19 @@ const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 4] = [
+const SCRIPTS: [&str; 5] = [
     include_str!("../ui/help.js"),
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
     include_str!("../ui/audit.js"),
+    include_str!("../ui/cleanup.js"),
 ];
-const STYLES: [&str; 4] = [
+const STYLES: [&str; 5] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
     include_str!("../ui/audit.css"),
     include_str!("../ui/help.css"),
+    include_str!("../ui/cleanup.css"),
 ];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
@@ -94,6 +103,8 @@ fn window_has_only_known_commands() {
         "stop",
         "added",
         "uninstall",
+        "removed",
+        "restore",
         "show_log",
         "profiles",
         "load_profile",
@@ -124,14 +135,16 @@ fn window_has_only_known_commands() {
     assert_eq!(allowed, expected);
     assert!(!CAPABILITY.contains("core:") && !CAPABILITY.contains("default"));
     assert_eq!(MAIN.matches("#[tauri::command").count(), commands.len());
-    // Reštart, vrátenie, odinštalovanie a ukázanie záznamu od stránky neprijmú žiadny údaj, iba kam hlásiť priebeh a či beh
-    // uzavrieť. Pri profile stačí názov a jedno z dvoch miest, pri ukladaní overovaný `Draft`.
+    // Reštart, vrátenie zmien aj aplikácií, odinštalovanie a ukázanie záznamu od stránky neprijmú
+    // žiadny údaj, iba kam hlásiť priebeh a či beh uzavrieť. Pri profile stačí názov a jedno z dvoch miest, pri ukladaní overovaný `Draft`.
     for (command, inputs) in [
         ("last", 0),
         ("undo", 2),
         ("stop", 0),
         ("added", 0),
         ("uninstall", 1),
+        ("removed", 0),
+        ("restore", 1),
         ("show_log", 0),
         ("overview", 0),
         ("profiles", 0),
@@ -200,7 +213,7 @@ fn page_has_no_inline_code_or_remote_content() {
     assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
     assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
     assert_eq!(PAGE.matches("<script").count(), SCRIPTS.len());
-    for file in ["help.js", "main.js", "profile.js", "audit.js"] {
+    for file in ["help.js", "main.js", "profile.js", "audit.js", "cleanup.js"] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }
     // údaje sa do stránky vkladajú iba ako text
@@ -251,7 +264,7 @@ fn about() -> zora_core::computer::Computer {
 #[test]
 fn suggestion_for_the_page_has_everything_and_changes_nothing() {
     let bench = Bench::new("navrh");
-    let made = suggest(&about(), &bench.catalog, &bench.computer).unwrap();
+    let made = suggest(&about(), &bench.catalog, &bench.computer, &NO_APPS).unwrap();
     let json = serde_json::to_value(&made).unwrap();
     assert!(
         json["summary"]
@@ -283,6 +296,9 @@ struct Bench {
     programs: Vec<Program>,
     store: Store,
     server: Server,
+    /// Balíky konta. Bez zoznamu z neho ZORA nič neponúka.
+    account: Account,
+    apps: Vec<App>,
 }
 
 impl Bench {
@@ -297,6 +313,8 @@ impl Bench {
             programs: list(),
             store: Store::default(),
             server: Server::default(),
+            account: Account::new(),
+            apps: zora_core::apps::embedded().unwrap(),
         }
     }
 
@@ -331,6 +349,11 @@ impl Bench {
         Host {
             words: self.words(),
             shop: self.store.shop(&self.programs, &self.server),
+            cleanup: Cleanup {
+                apps: &self.apps,
+                packages: &self.account,
+                problem: None,
+            },
             data: Some(self.data.0.clone()),
             beside: Some(self.beside.0.clone()),
             computer: "Eva-PC".to_owned(),
@@ -363,7 +386,7 @@ impl Bench {
         let settings: Vec<Setting> = settings.collect::<Result<_, _>>().unwrap();
         let settings: Vec<&Setting> = settings.iter().collect();
         let send = |message| self.progress.borrow_mut().push(message);
-        set(session, &settings, &[], &self.host(), &STOP, &send)
+        set(session, &settings, &[], &[], &self.host(), &STOP, &send)
     }
 
     fn undo(&self, session: Session<'_>) -> Summary {
@@ -986,6 +1009,7 @@ fn two_windows_never_work_at_once() {
             bench.session(),
             &[&first.settings[0]],
             &[],
+            &[],
             &bench.host(),
             &STOP,
             &|_| {},
@@ -1126,7 +1150,7 @@ impl Bench {
         });
         let settings: Vec<&Setting> = settings.iter().collect();
         let send = |message| self.progress.borrow_mut().push(message);
-        set(session, &settings, &[], &self.host(), &STOP, &send).unwrap()
+        set(session, &settings, &[], &[], &self.host(), &STOP, &send).unwrap()
     }
 
     /// Všetko, čo po behu ostalo alebo odišlo do okna: správy, súhrn, náhľad vrátenia, záznamy.
@@ -1136,7 +1160,15 @@ impl Bench {
         let typed = form(Password::Typed);
         let shop = self.host().shop;
         let choices = choices.to_vec();
-        let found = inspect(&catalog, &self.computer, &shop, choices, Some(&typed)).unwrap();
+        let found = inspect(
+            &catalog,
+            &self.computer,
+            &shop,
+            &NO_APPS,
+            choices,
+            Some(&typed),
+        )
+        .unwrap();
         let (progress, plan) = (self.progress.borrow(), self.plan());
         let mut traces = format!("{progress:?} {summary:?} {plan:?} {found:?} {typed:?}");
         for json in [

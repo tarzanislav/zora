@@ -20,6 +20,7 @@ pub fn group(programs: &[Program]) -> Option<GroupView> {
         name: "Programy".to_owned(),
         settings: programs.iter().map(view).collect(),
         programs: true,
+        cleanup: None,
     })
 }
 

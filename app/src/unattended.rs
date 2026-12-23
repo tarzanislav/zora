@@ -116,6 +116,7 @@ pub fn perform(
             session,
             &chosen,
             &[],
+            &[],
             &host,
             &AtomicBool::new(false),
             &|message| diary::progress(&message),
@@ -227,6 +228,15 @@ fn leave_out(name: &str, loaded: &mut Loaded, catalog: &[Setting]) -> Vec<String
     if choices.len() < before {
         problems.push(
             "Programy sa bez otázok neinštalujú, ich zoznam musí niekto potvrdiť. Nainštaluj ich \
+             v okne."
+                .to_owned(),
+        );
+    }
+    let before = choices.len();
+    choices.retain(|choice| !choice.id.starts_with(zora_core::apps::PREFIX));
+    if choices.len() < before {
+        problems.push(
+            "Aplikácie sa bez otázok neodoberajú, zmazanie ich údajov musí niekto potvrdiť. Odober ich \
              v okne."
                 .to_owned(),
         );

@@ -11,6 +11,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use zora_core::apps::App;
 use zora_core::catalog::{Restart, Scope, Setting};
 use zora_core::computer::Computer;
 use zora_core::describe::{Private, Words, count, takes_effect};
@@ -20,11 +21,10 @@ use zora_core::programs::Program;
 use zora_core::state::{Place, State};
 use zora_core::system::Reading;
 use zora_helper::Session;
-use zora_helper::protocol::{
-    ProgramReport, ProgramResult, Reply, SetReport, SetResult, UndoResult,
-};
+use zora_helper::protocol::{ProgramResult, Reply, SetReport, SetResult, UndoResult};
 use zora_helper::supply::{Downloads, Shop, Step};
 
+use crate::apps::{self, Cleanup};
 use crate::log::{Hidden, Log, Saved, file_name, unchanged_name};
 use crate::programs;
 use crate::view::{Finding, Kind, preview, set_finding, undo_findings};
@@ -36,6 +36,8 @@ pub struct Host<'a> {
     pub words: Words<'a>,
     /// Programy: zoznam, čo je nainštalované a odkiaľ sa berú súbory.
     pub shop: Shop<'a>,
+    /// Aplikácie, ktoré vie ZORA kontu odobrať a vrátiť.
+    pub cleanup: Cleanup<'a>,
     /// Priečinok ZORY v profile konta. `None` pri behu bez otázok s právami správcu: ten nezapisuje
     /// ani sem, ani vedľa programu.
     pub data: Option<PathBuf>,
@@ -113,6 +115,8 @@ enum Task {
     Set,
     Undo,
     Uninstall,
+    /// Vrátenie aplikácií.
+    Restore,
 }
 
 /// Rozpracovaný beh.
@@ -136,18 +140,19 @@ struct Run<'a> {
     began: Option<Instant>,
 }
 
-/// Nastaví voľby a nainštaluje programy. Chybu vráti iba vtedy, keď sa beh vôbec nezačal. `stop`
-/// zastaví sťahovanie programov, na ostatnú prácu vplyv nemá.
+/// Nastaví voľby, nainštaluje programy a odoberie aplikácie. Chybu vráti iba vtedy, keď sa beh vôbec
+/// nezačal. `stop` zastaví sťahovanie programov, na ostatnú prácu vplyv nemá.
 pub fn set(
     session: Session<'_>,
     settings: &[&Setting],
     programs: &[&Program],
+    apps: &[&App],
     host: &Host<'_>,
     stop: &AtomicBool,
     send: &dyn Fn(Progress),
 ) -> Result<Summary, String> {
     let _lock = lock(host)?;
-    let total = settings.len() + programs.len();
+    let total = settings.len() + programs.len() + apps.len();
     let what = format!("nastavenie vybraných volieb ({total})");
     let hidden = hidden(host, typed(settings));
     let run = RefCell::new(Run::start(host, hidden, send, &what, total, Task::Set));
@@ -162,6 +167,14 @@ pub fn set(
         session.set(settings, &mut supply, &mut |reply| {
             run.borrow_mut().note(reply);
         });
+        // Bez priečinka konta nie je kam zapísať, čo treba vrátiť, preto sa neodoberie nič.
+        if let Some(data) = &host.data {
+            for app in apps {
+                run.borrow_mut().note(&Reply::Started(app.id.clone()));
+                let row = apps::remove(app, &host.cleanup, data);
+                run.borrow_mut().add(row);
+            }
+        }
     }));
     drop(session);
     let mut run = run.into_inner();
@@ -180,9 +193,9 @@ pub fn set(
                 }));
             }
         }
-        for program in programs {
-            run.fail(&program.id);
-        }
+        let ids = programs.iter().map(|program| &program.id);
+        ids.chain(apps.iter().map(|app| &app.id))
+            .for_each(|id| run.fail(id));
     }
     Ok(run.finish(problems))
 }
@@ -246,6 +259,34 @@ pub fn uninstall(
     if let Err(payload) = result {
         problems.push(interrupted(&*payload));
         ids.iter().for_each(|id| run.fail(id));
+    }
+    Ok(run.finish(problems))
+}
+
+/// Vráti kontu aplikácie, ktoré mu ZORA odobrala, a nič iné.
+pub fn restore(host: &Host<'_>, send: &dyn Fn(Progress)) -> Result<Summary, String> {
+    let _lock = lock(host)?;
+    let data = host.data.as_deref().ok_or("Priečinok konta chýba.")?;
+    let removed = apps::removed(&host.cleanup, data)?;
+    if removed.is_empty() {
+        return Err("Niet čo vrátiť.".to_owned());
+    }
+    let what = "vrátenie odobratých aplikácií";
+    let hidden = hidden(host, std::iter::empty());
+    let run = Run::start(host, hidden, send, what, removed.len(), Task::Restore);
+    let run = RefCell::new(run);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        for (id, item) in &removed {
+            run.borrow_mut().note(&Reply::Started(id.clone()));
+            let row = apps::restore(id, item, &host.cleanup, data);
+            run.borrow_mut().add(row);
+        }
+    }));
+    let mut run = run.into_inner();
+    let mut problems = Vec::new();
+    if let Err(payload) = result {
+        problems.push(interrupted(&*payload));
+        removed.iter().for_each(|(id, _)| run.fail(id));
     }
     Ok(run.finish(problems))
 }
@@ -589,22 +630,14 @@ impl<'a> Run<'a> {
                 self.began = Some(Instant::now());
                 return (self.send)(Progress::Started { id: id.clone() });
             }
-            Reply::Set(result) => {
-                let row = set_finding(result, self.words);
-                self.write_row(&row);
-                self.rows.push(row.clone());
-                row
-            }
+            Reply::Set(result) => return self.add(set_finding(result, self.words)),
             Reply::Confirming => {
                 let what = "Zoznam programov treba potvrdiť v okienku ZORY";
                 self.log.line(what);
                 return (self.send)(Progress::Confirming);
             }
             Reply::Program(result) => {
-                let row = programs::finding(result, self.host.shop.programs);
-                self.write_row(&row);
-                self.rows.push(row.clone());
-                row
+                return self.add(programs::finding(result, self.host.shop.programs));
             }
             Reply::Undone(result) => {
                 self.undone.push(result.clone());
@@ -620,6 +653,17 @@ impl<'a> Run<'a> {
             }
             _ => return,
         };
+        self.report(row);
+    }
+
+    /// Hotový riadok zapíše a ukáže.
+    fn add(&mut self, row: Finding) {
+        self.write_row(&row);
+        self.rows.push(row.clone());
+        self.report(row);
+    }
+
+    fn report(&mut self, row: Finding) {
         self.done += 1;
         (self.send)(Progress::Done {
             row: Box::new(row),
@@ -628,12 +672,11 @@ impl<'a> Run<'a> {
         });
     }
 
-    /// Doplní výsledok programu, pri ktorom sa práca prerušila.
+    /// Doplní výsledok programu alebo aplikácie, pri ktorých sa práca prerušila.
     fn fail(&mut self, id: &str) {
         if self.rows.iter().all(|row| row.id != id) {
-            let program = id.to_owned();
-            let report = ProgramReport::Failed("práca sa neočakávane prerušila".to_owned());
-            self.note(&Reply::Program(ProgramResult { program, report }));
+            let reason = Some("práca sa neočakávane prerušila".to_owned());
+            self.add(Finding::new(id, Kind::Failed, "Nepodarilo sa", reason));
         }
     }
 
@@ -681,6 +724,8 @@ impl<'a> Run<'a> {
         let program = programs.find(|program| program.id == id);
         let name = setting.map(|setting| setting.name.clone());
         let name = name.or_else(|| program.map(Program::title));
+        let mut apps = self.host.cleanup.apps.iter();
+        let name = name.or_else(|| Some(apps.find(|app| app.id == id)?.name.clone()));
         name.unwrap_or_else(|| "neznáma voľba".to_owned())
     }
 
@@ -760,7 +805,7 @@ const ASKS: &str = "Windows sa pri tom opýta na povolenie.";
 
 /// Zoradí výsledky tak, aby to, čo si žiada pozornosť, bolo prvé, a povie ich spolu slovami.
 fn summarize(mut rows: Vec<Finding>, task: Task, unattended: bool, words: Words<'_>) -> Summary {
-    let undo = task == Task::Undo;
+    let undo = matches!(task, Task::Undo | Task::Restore);
     let amount = |kind| rows.iter().filter(|row| row.kind == kind).count();
     let changed = amount(Kind::Changed);
     let missed = amount(Kind::Failed) + amount(Kind::Skipped) + amount(Kind::Unknown);
@@ -773,15 +818,12 @@ fn summarize(mut rows: Vec<Finding>, task: Task, unattended: bool, words: Words<
         (false, _) => FAILED,
         _ => PARTLY,
     };
-    let already = if undo {
-        "pôvodný stav už platil"
-    } else {
-        "už bolo nastavené"
-    };
-    let done = match task {
-        Task::Set => "zmenené",
-        Task::Undo => "vrátené",
-        Task::Uninstall => "odinštalované",
+    // Čo sa počíta, čo sa s tým stalo a čo znamená, že netrebalo nič.
+    let (what, done, already) = match task {
+        Task::Set => ("volieb", "zmenené", "už bolo nastavené"),
+        Task::Undo => ("volieb", "vrátené", "pôvodný stav už platil"),
+        Task::Uninstall => ("programov", "odinštalované", "už bolo nastavené"),
+        Task::Restore => ("aplikácií", "vrátené", "už v konte"),
     };
     let parts = [
         (done, changed),
@@ -798,12 +840,11 @@ fn summarize(mut rows: Vec<Finding>, task: Task, unattended: bool, words: Words<
     let parts: Vec<_> = parts.map(|(text, n)| format!("{text}: {n}")).collect();
     let mut lines = Vec::new();
     if !parts.is_empty() {
-        let what = if task == Task::Uninstall {
-            "programov"
-        } else {
-            "volieb"
-        };
         lines.push(format!("Počet {what} – {}.", parts.join(", ")));
+    }
+
+    if task == Task::Set {
+        lines.extend(apps::removed_lines(&rows));
     }
 
     let mut later: BTreeMap<&str, Vec<&str>> = BTreeMap::new();

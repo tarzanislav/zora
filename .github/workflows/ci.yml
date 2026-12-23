@@ -216,6 +216,12 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe
+      # Posledná: jednu z aplikácií na konci odstráni zo stroja úplne.
+      - name: Upratovanie Windows
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/aplikacie.ps1 -Zora target/release/Zora.exe
 
   # Zvlášť, aby sa skúšky okna zmestili do svojho limitu.
   dennik:

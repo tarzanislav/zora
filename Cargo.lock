@@ -3840,6 +3840,7 @@ version = "0.0.1"
 name = "zora-win"
 version = "0.0.1"
 dependencies = [
+ "windows",
  "windows-sys 0.61.2",
  "zora-core",
 ]

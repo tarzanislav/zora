@@ -37,6 +37,7 @@ use crate::registry::Key;
 mod computer;
 mod connection;
 mod drive;
+mod packages;
 mod programs;
 mod signature;
 

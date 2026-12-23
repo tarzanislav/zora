@@ -11,6 +11,7 @@
 | `serde` | `zora-core`, `zora-helper`, `app` | prevod údajov na typy; neznáme pole je chyba | MIT alebo Apache-2.0 | Bežný základ v Ruste, `tauri` ju používa tiež, takže nič nepribudne. |
 | `serde_json` | `zora-core`, `zora-helper`, `app` iba v skúškach | čítanie katalógu, záznamu vrátenia, podpísaného zoznamu verzií a správ medzi oknom a skrytou časťou vo formáte JSON | MIT alebo Apache-2.0 | Vlastné čítanie JSON by bolo ďalšie miesto na chyby; aj túto používa `tauri`. |
 | `windows-sys` | `zora-win`, iba vo Windows | opis funkcií a konštánt Windows od Microsoftu | MIT alebo Apache-2.0 | Ručne prepísané podpisy funkcií a štruktúry sú častý zdroj nebezpečných chýb. Knižnica nemá vlastnú logiku a v rovnakej verzii ju používa aj `tauri`. |
+| `windows` | `zora-win`, iba vo Windows a iba modul `packages.rs` | odobratie a vrátenie predinštalovaných aplikácií (`PackageManager`) | MIT alebo Apache-2.0 | Windows na to má iba rozhranie Windows Runtime, ktoré `windows-sys` nemá. Vlastný opis jeho tabuliek volaní by bol zdrojom nebezpečných chýb a druhou možnosťou je spúšťať PowerShell. Od Microsoftu, v rovnakej verzii ju používa aj `tauri`, takže nič nepribudne; zapnutá je jediná časť, `Management_Deployment`. |
 
 Ostatné knižnice v `Cargo.lock` si priniesli tieto.
 

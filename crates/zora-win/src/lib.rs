@@ -1,7 +1,7 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
 //! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, sieťové
-//! disky a údaje k nim, prehľad počítača, reštart, stiahnutie, inštalácia a zoznam programov, práva,
-//! spojenie s druhou časťou programu a overenie podpisu.
+//! disky a údaje k nim, prehľad počítača, reštart, stiahnutie, inštalácia a zoznam programov, balíky
+//! aplikácií konta, práva, spojenie s druhou časťou programu a overenie podpisu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA samu seba a s právami správcu
 //! overený inštalátor alebo odinštalátor ([`launch`]). Prieskumníka vie požiadať, aby ukázal súbor, ten
@@ -29,6 +29,7 @@ pub mod installed;
 pub mod launch;
 pub mod names;
 mod network;
+pub mod packages;
 pub mod pipe;
 mod power;
 mod privilege;

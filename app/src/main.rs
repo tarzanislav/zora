@@ -8,6 +8,7 @@
 // Mimo Windows niet čo meniť, časti na to určené tam preveria iba skúšky.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+mod apps;
 mod diary;
 mod log;
 mod profiles;
@@ -152,6 +153,7 @@ fn inspect(
                 &catalog,
                 host.words.system,
                 &host.shop,
+                &host.cleanup,
                 choices,
                 drive.as_ref(),
             )
@@ -162,7 +164,8 @@ fn inspect(
     })
 }
 
-/// Nastaví vybrané voľby a nainštaluje vybrané programy. Stránka sa predtým opýta človeka. Heslo prijíma jedine tento príkaz.
+/// Nastaví vybrané voľby, nainštaluje vybrané programy a odoberie vybrané aplikácie. Stránka sa predtým
+/// opýta človeka. Heslo prijíma jedine tento príkaz.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // každý údaj od stránky má byť vymenovaný
 fn apply(
@@ -185,10 +188,13 @@ fn apply(
         };
         let done = program.with(&catalog, owner(&window), |mut session, host| {
             let (programs, choices) = separate(host.shop.programs, choices)?;
+            let (apps, choices) = zora_core::apps::separate(host.cleanup.apps, choices)?;
             let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
             program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
             let settings: Vec<&Setting> = settings.iter().collect();
-            run::set(session, &settings, &programs, host, &work.stop, &send)
+            run::set(
+                session, &settings, &programs, &apps, host, &work.stop, &send,
+            )
         });
         work.finish(done?)
     })
@@ -227,6 +233,35 @@ fn uninstall(
             run::uninstall(session, host, &send)
         });
         work.finish(done?)
+    })
+}
+
+/// Ktoré aplikácie by sa kontu vrátili. Iba číta.
+#[tauri::command(async)]
+fn removed(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<UndoPlan, String> {
+    diary::command("removed", &[], || {
+        program.with(&catalog, 0, |_, host| {
+            let data = host.data.as_deref().ok_or("Priečinok konta chýba.")?;
+            apps::plan(&host.cleanup, data)
+        })?
+    })
+}
+
+/// Vráti kontu aplikácie, ktoré mu ZORA odobrala. Ktoré to sú, určuje záznam konta, nie stránka.
+#[tauri::command(async)]
+fn restore(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+    progress: Channel<Progress>,
+) -> Result<Summary, String> {
+    diary::command("restore", &[], || {
+        let _busy = work.begin(&progress)?;
+        let send = |message| {
+            diary::progress(&message);
+            let _ = progress.send(message);
+        };
+        work.finish(program.with(&catalog, 0, |_, host| run::restore(host, &send))?)
     })
 }
 
@@ -326,7 +361,8 @@ fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Sug
         #[cfg(all(windows, feature = "skusobny-pad"))]
         zora_helper::windows::crash_on_purpose("prikaz");
         let made: Suggestion = program.with(&catalog, 0, |_, host| {
-            suggestion::suggest(&(host.about)(), &catalog.settings, host.words.system)
+            let system = host.words.system;
+            suggestion::suggest(&(host.about)(), &catalog.settings, system, &host.cleanup)
         })??;
         let unknown = made.unknown();
         if !unknown.is_empty() {
@@ -489,7 +525,8 @@ fn main() -> ExitCode {
     };
     #[cfg(windows)]
     window.watch_helper(diary::helper);
-    let (Ok(catalog), Ok(list)) = (embedded(), embedded_programs()) else {
+    let lists = (embedded(), embedded_programs(), zora_core::apps::embedded());
+    let (Ok(catalog), Ok(list), Ok(apps)) = lists else {
         show_error("Zabudovaný katalóg je chybný. Stiahni si ZORU znova.");
         return ExitCode::FAILURE;
     };
@@ -497,6 +534,7 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         window,
         list,
+        apps,
     };
     if report::wanted() {
         return report::emergency(&program, &catalog);
@@ -506,7 +544,13 @@ fn main() -> ExitCode {
     }
     let access = program.folder_access();
     let programs = &program.list.programs;
-    let mut choice = view::overview(&catalog, programs, &access, program.account_problem());
+    let mut choice = view::overview(
+        &catalog,
+        programs,
+        &program.apps,
+        &access,
+        program.account_problem(),
+    );
     let site = Site::new(&program);
     let begun = program.with(&catalog, 0, |_, host| {
         diary::begin(host, "okno", &site, "Zora")
@@ -527,6 +571,8 @@ fn main() -> ExitCode {
             stop,
             added,
             uninstall,
+            removed,
+            restore,
             show_log,
             profiles,
             load_profile,

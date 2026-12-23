@@ -6,6 +6,7 @@
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod apply;
+pub mod apps;
 pub mod audit;
 pub mod catalog;
 pub mod choice;

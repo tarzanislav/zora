@@ -51,6 +51,7 @@ fn state(bench: &Bench) -> Result<Vec<Finding>, String> {
         &catalog,
         host.words.system,
         &host.shop,
+        &host.cleanup,
         choices.collect(),
         None,
     )
@@ -79,6 +80,7 @@ fn report_tells_everything_in_one_text() {
         "konto.pripony-suborov – Treba zmeniť\r\n",
         "konto: 0\r\n",
         "počítač: 1\r\n",
+        "odobraté aplikácie: žiadne\r\n",
         ": pocitac.pomoc-na-dialku\r\n",
         r"pád v C:\Kontá\<konto>\x.rs",
         r"    C:\Kontá\<konto>\Zora.exe",
