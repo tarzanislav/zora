@@ -12,6 +12,7 @@ mod log;
 mod profiles;
 mod program;
 mod run;
+mod suggestion;
 mod unattended;
 mod view;
 
@@ -21,6 +22,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::ipc::Channel;
 use tauri::{Manager, State, WebviewWindow, WindowEvent};
+use zora_core::audit::Page;
 use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
@@ -29,7 +31,8 @@ use zora_core::secret::Secret;
 use profiles::{Draft, Listed, Opened, Saved, Shelf};
 use program::Program;
 use run::{Host, Progress, Summary, UndoPlan};
-use view::{About, Finding, Overview};
+use suggestion::Suggestion;
+use view::{Finding, Overview};
 
 /// Čo okno práve robí.
 #[derive(Default)]
@@ -214,10 +217,18 @@ fn save_profile(
     })?
 }
 
-/// Prehľad počítača. Iba číta.
+/// Návrh pre tento počítač a jeho prehľad. Iba číta, výber zmení až stránka.
 #[tauri::command(async)]
-fn computer() -> About {
-    About::from(&program::computer())
+fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Suggestion, String> {
+    program.with(&catalog, 0, |_, host| {
+        suggestion::suggest(&(host.about)(), &catalog.settings, host.words.system)
+    })?
+}
+
+/// Otvorí jedno z troch miest v Nastaveniach Windows. Adresu pozná iba program.
+#[tauri::command(async)]
+fn open_settings(page: Page) -> Result<(), String> {
+    program::open_settings(page)
 }
 
 /// Reštartuje počítač po behu, ktorý to potrebuje. Stránka sa predtým opýta človeka.
@@ -329,7 +340,8 @@ fn main() -> ExitCode {
             profiles,
             load_profile,
             save_profile,
-            computer,
+            audit,
+            open_settings,
             restart
         ])
         .on_window_event(|window, event| {

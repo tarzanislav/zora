@@ -886,65 +886,48 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     message("notice", "Stav po vrátení je presne pôvodný", &[summary]);
 }
 
-/// Voľba, ktorá sa s inou vylučuje, prepíše aj to, čo predtým nastavila tá druhá. Obe behy sa potom
+/// Spánok v sieti prepíše aj to, čo predtým nastavila voľba, s ktorou sa vylučuje. Oba behy sa potom
 /// vrátia presne, od posledného.
 #[test]
 #[ignore = "mení napájanie"]
-fn rival_replaces_the_other_and_both_are_reverted() {
+fn sleep_replaces_its_rival_and_both_are_reverted() {
     let _one = permitted();
     let mut catalog = embedded().unwrap().settings;
     catalog.retain(|setting| setting.group == "napajanie");
     let edition = ThisComputer.windows().unwrap().edition;
     let mut system = WithEdition(edition.or(Some(Edition::Enterprise)));
-    let rivals = catalog
-        .iter()
-        .filter(|setting| !setting.excludes.is_empty());
-    let rivals: Vec<_> = rivals.collect();
-    assert_eq!(rivals.len(), 1);
     let before = independent_state();
-    let mut lines = Vec::new();
-    for rival in rivals {
-        let mut records = Vec::new();
-        for setting in [&rival.excludes[0], &rival.id].map(|id| {
-            let mut all = catalog.iter();
-            all.find(|setting| setting.id == *id).unwrap()
-        }) {
-            let mut record = Record::default();
-            let (save, quiet) = (&mut |_: &Record| Ok(()), &mut |_: Progress<'_, _>| {});
-            let scope = Scope::Computer;
-            let result = apply(&mut system, scope, &[setting], &mut record, save, quiet).remove(0);
-            assert_eq!(result.outcome, Outcome::Changed, "{}", setting.id);
-            records.push(record);
-        }
-        let set = independent_state();
-        for (name, wanted) in [
-            ("siet 3c0bc021", 900),
-            ("siet 29f6c1db", 3600),
-            ("siet 7bc4a2f9", 120),
-        ] {
-            let values: Vec<_> = set.iter().filter(|line| line.starts_with(name)).collect();
-            assert!(!values.is_empty(), "{name}");
-            assert!(
-                values
-                    .iter()
-                    .all(|value| value.ends_with(&format!("= {wanted}"))),
-                "{values:?}"
-            );
-        }
-        lines.push(format!(
-            "{} po {}: {} zmien",
-            rival.id,
-            rival.excludes[0],
-            records[1].entries[0].changes.len()
-        ));
-        for record in records.iter().rev() {
-            for result in revert(&mut system, Scope::Computer, &catalog, record, &mut |_| {}) {
-                assert_eq!(result.outcome, RevertOutcome::Restored);
-            }
-        }
+    let mut records = Vec::new();
+    for id in ["pocitac.obrazovka-spanok", "pocitac.spanok-v-sieti"] {
+        let setting = catalog.iter().find(|setting| setting.id == id).unwrap();
+        let mut record = Record::default();
+        let results = apply(
+            &mut system,
+            Scope::Computer,
+            &[setting],
+            &mut record,
+            &mut |_| Ok(()),
+            &mut |_| {},
+        );
+        assert!(
+            results.iter().all(|r| r.outcome == Outcome::Changed),
+            "{id}"
+        );
+        records.push(record);
+    }
+    let set = independent_state();
+    for (name, wanted) in [("3c0bc021", 900), ("29f6c1db", 3600), ("7bc4a2f9", 120)] {
+        let name = format!("siet {name}");
+        let values: Vec<_> = set.iter().filter(|line| line.starts_with(&name)).collect();
+        let wanted = format!("= {wanted}");
+        assert!(!values.is_empty(), "{name}");
+        assert!(values.iter().all(|v| v.ends_with(&wanted)), "{values:?}");
+    }
+    for record in records.iter().rev() {
+        let results = revert(&mut system, Scope::Computer, &catalog, record, &mut |_| {});
+        assert!(results.iter().all(|r| r.outcome == RevertOutcome::Restored));
     }
     assert_eq!(independent_state(), before);
-    message("notice", "Protichodné voľby napájania", &lines);
 }
 
 /// Zvuk sa zapíše iba do kľúča, ktorý už existuje, a s pôvodným typom.

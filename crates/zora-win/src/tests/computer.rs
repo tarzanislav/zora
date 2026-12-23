@@ -11,6 +11,7 @@ use zora_core::templates;
 use super::{message, permitted, powershell};
 use crate::ThisComputer;
 use crate::computer::read;
+use crate::facts;
 use crate::registry::{Key, delete_empty};
 
 const GB: u64 = 1 << 30;
@@ -172,7 +173,7 @@ fn audit_of_this_computer_is_quick_and_has_reasons() {
 #[ignore = "zapisuje medzi programy po štarte"]
 fn startup_programs_follow_the_choice_of_the_user() {
     let _one = permitted();
-    let (run, notes) = (super::super::facts::RUN, super::super::facts::APPROVED);
+    let (run, notes) = (facts::RUN, facts::APPROVED);
     let notes = format!(r"{notes}\Run");
     let [on, off, new] = ["ZoraSkuska A", "ZoraSkuska B", "ZoraSkuska C"];
     let open = |key: &str| Key::create(Hive::CurrentUser, key).unwrap();

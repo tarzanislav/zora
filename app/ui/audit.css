@@ -1,0 +1,68 @@
+/* Návrh pre tento počítač. Farby má od vzhľadu, je vždy v strede okna. Výber šablóny a tlačidlo
+   ostávajú navrchu, posúva sa iba zoznam pod nimi. */
+#audit {
+  width: min(720px, 100vw - 24px);
+  max-height: calc(100vh - 32px);
+  padding: 18px 20px;
+  border: 1.5px solid var(--muted);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--ink);
+  font-size: 15px;
+
+  &:popover-open,
+  #audit-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  h3 {
+    margin: 14px 0 4px;
+  }
+
+  li {
+    margin: 0 0 6px 18px;
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+}
+
+#audit-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#audit-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--picked);
+
+  p {
+    flex: 1 1 100%;
+  }
+}
+
+#audit-rows {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin-top: 8px;
+
+  dd {
+    text-align: left;
+  }
+}

@@ -19,6 +19,7 @@ use zora_helper::{Records, Session};
 use crate::Work;
 use crate::log::Hidden;
 use crate::run::{Host, Progress, Summary, UndoPlan, set, undo, undo_plan};
+use crate::suggestion::suggest;
 use crate::view::{Kind, inspect, set_finding};
 
 #[path = "../../crates/zora-helper/tests/parts/support.rs"]
@@ -37,13 +38,15 @@ const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 2] = [
+const SCRIPTS: [&str; 3] = [
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
+    include_str!("../ui/audit.js"),
 ];
-const STYLES: [&str; 2] = [
+const STYLES: [&str; 3] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
+    include_str!("../ui/audit.css"),
 ];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
@@ -79,7 +82,8 @@ fn window_has_only_known_commands() {
         "profiles",
         "load_profile",
         "save_profile",
-        "computer",
+        "audit",
+        "open_settings",
         "restart",
     ];
     let list = BUILD.split_once("COMMANDS: &[&str] = &[").unwrap().1;
@@ -109,7 +113,8 @@ fn window_has_only_known_commands() {
         ("profiles", 0),
         ("load_profile", 2),
         ("save_profile", 1),
-        ("computer", 0),
+        ("audit", 0),
+        ("open_settings", 1),
         ("restart", 0),
     ] {
         let start = MAIN.find(&format!("fn {command}(")).unwrap();
@@ -123,6 +128,7 @@ fn window_has_only_known_commands() {
             "shelf: Shelf",
             "name: String",
             "draft: Draft",
+            "page: Page",
         ];
         let known = known.iter().filter(|input| header.contains(*input));
         assert_eq!(known.count(), inputs);
@@ -134,7 +140,7 @@ fn page_has_no_inline_code_or_remote_content() {
     assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
     assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
     assert_eq!(PAGE.matches("<script").count(), SCRIPTS.len());
-    for file in ["main.js", "profile.js"] {
+    for file in ["main.js", "profile.js", "audit.js"] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }
     // údaje sa do stránky vkladajú iba ako text
@@ -176,8 +182,33 @@ fn about() -> zora_core::computer::Computer {
             name: Some("Karta Eva".to_owned()),
             problem: 28,
         }]),
+        startup: Some(vec!["Nástroj Eva".to_owned()]),
         ..Computer::default()
     }
+}
+
+/// Návrh v podobe, akú dostane stránka. Počítač sa pritom iba číta.
+#[test]
+fn suggestion_for_the_page_has_everything_and_changes_nothing() {
+    let bench = Bench::new("navrh");
+    let made = suggest(&about(), &bench.catalog, &bench.computer).unwrap();
+    let json = serde_json::to_value(&made).unwrap();
+    assert!(
+        json["summary"]
+            .as_str()
+            .unwrap()
+            .contains("„Slabý počítač“")
+    );
+    let proposals = json["proposals"].as_array().unwrap();
+    assert_eq!(
+        (proposals.len(), &proposals[0]["recommended"]),
+        (3, &true.into())
+    );
+    let picks = proposals[0]["picks"].as_array().unwrap();
+    assert!(picks.contains(&serde_json::json!([HELP, true])));
+    assert_eq!(json["advice"][0]["page"], "optional-updates");
+    assert!(json["rows"].as_array().unwrap().len() > 8);
+    assert_eq!(bench.computer.write_count(), 0);
 }
 
 /// Vymyslený počítač Eva-PC s kontom Eva, na ktorom beží okno aj skrytá časť.
@@ -382,7 +413,8 @@ fn whole_run_reports_progress_summary_and_log() {
         "nastavenie vybraných volieb (4)\r\nZačiatok: 22. 12. 2026 9:05:07\r\nWindows: 11 Pro, zostava 26200\r\n",
         "\r\nVýrobca a model: Výrobca, <počítač>\r\nDruh: nezistené\r\n",
         "\r\nZariadenia s chybou: 1 – Karta <konto> (bez ovládača)\r\n",
-        "\r\nSlabší počítač: 4 GB pamäte, pevný disk; pomôže mu voľba „Bez priehľadnosti“.\r\n\r\n1/4 ",
+        "\r\nProgramy po štarte: 1\r\n",
+        "\r\nSlabší počítač: 4 GB pamäte, pevný disk.\r\n\r\n1/4 ",
         "1/4 Časové pásmo stredoeurópske [pocitac.casove-pasmo]\r\n    Netýka sa: ",
         "Povolenie na zmenu počítača: áno (po 0,",
         "3/4 Vypnúť Pomoc na diaľku [pocitac.pomoc-na-dialku]\r\n    Zmenené (0,",
@@ -393,6 +425,8 @@ fn whole_run_reports_progress_summary_and_log() {
     ] {
         assert!(text.contains(part), "chýba „{part}“:\n{text}");
     }
+    // Názvy programov po štarte vidí iba človek v okne.
+    assert!(!text.contains("Nástroj"));
 }
 
 #[test]

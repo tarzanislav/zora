@@ -9,8 +9,10 @@
     <link rel="stylesheet" href="windows.css">
     <link rel="stylesheet" href="tiles.css">
     <link rel="stylesheet" href="profile.css">
+    <link rel="stylesheet" href="audit.css">
     <script src="main.js" defer></script>
     <script src="profile.js" defer></script>
+    <script src="audit.js" defer></script>
   </head>
   <body>
     <header class="sky">
@@ -71,10 +73,28 @@
       <p id="profile-text" role="status"></p>
     </section>
 
-    <section id="computer" popover aria-labelledby="computer-name">
-      <h2 id="computer-name">O počítači</h2>
-      <p id="computer-text" role="status"></p>
-      <dl id="computer-rows"></dl>
+    <section id="audit" popover aria-labelledby="audit-name">
+      <h2 id="audit-name">Návrh pre tento počítač</h2>
+      <p id="audit-text" role="status"></p>
+      <div id="audit-body" hidden>
+        <div class="line">
+          <select id="audit-template" aria-label="Šablóna"></select>
+          <button type="button" id="audit-use" class="button main">Použiť návrh</button>
+        </div>
+        <div id="audit-ask" hidden>
+          <p>Výber sa zmenil a nie je uložený. Návrh zmení, čo je zaškrtnuté; napísané texty ostanú.</p>
+          <button type="button" id="audit-yes" class="button">Použiť aj tak</button>
+          <button type="button" id="audit-no" class="button">Zrušiť</button>
+        </div>
+        <div id="audit-list" role="region" aria-labelledby="audit-name" tabindex="0">
+          <p id="audit-about"></p>
+          <div id="audit-advice"></div>
+          <details>
+            <summary>O počítači</summary>
+            <dl id="audit-rows"></dl>
+          </details>
+        </div>
+      </div>
     </section>
 
     <main>
@@ -109,7 +129,7 @@
       <div class="summary">
         <p role="status"><strong id="count"></strong> <span id="note"></span></p>
       </div>
-      <button type="button" id="about-computer" class="quiet" popovertarget="computer">O počítači</button>
+      <button type="button" id="about-computer" class="quiet" popovertarget="audit">Návrh pre tento počítač</button>
       <button type="button" id="again" class="quiet">Zistiť znova</button>
       <button type="button" id="undo" class="quiet">Vrátiť zmeny</button>
       <button type="button" id="show-log" class="quiet">Otvoriť priečinok so záznamom</button>
