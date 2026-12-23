@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Security::SE_BACKUP_NAME;
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
 };
@@ -21,6 +22,7 @@ use crate::files::free_space;
 use crate::hash::sha256;
 use crate::installed::{entry, find};
 use crate::launch::{replace_environment, run};
+use crate::privilege::Privilege;
 use crate::process::system_folder;
 use crate::records::{ComputerRecords, ProgramRecords};
 use crate::registry::Key;
@@ -233,7 +235,9 @@ fn vault_is_closed_to_others_and_disappears() {
         attributes.set_readonly(true);
         fs::set_permissions(&path, attributes).unwrap();
     }
-    // Kontrola skúšky: samotný odkaz neprečíta ani správca.
+    // Kontrola skúšky: samotný odkaz neprečíta ani správca. Skúšky na GitHube spúšťa bash, a ten zapína
+    // právo na zálohovanie, ktoré sa na zákaz nepozerá; skrytá časť ho zapnuté nemá.
+    let _backup = Privilege::set(SE_BACKUP_NAME, 0).unwrap();
     let mut itself = OpenOptions::new();
     let itself = itself.access_mode(FILE_LIST_DIRECTORY);
     let itself = itself.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
