@@ -136,6 +136,33 @@
       ]
     },
     {
+      "id": "pocitac.spanok-v-sieti",
+      "group": "napajanie",
+      "recommended": false,
+      "name": "Spánok aj v sieti",
+      "description": "Obrazovka sa vypne po 15 minútach nečinnosti a počítač v sieti po hodine zaspí, takže nemíňa elektrinu, keď pri ňom nikto nie je. Hodina presiahne obed aj dlhší hovor. Na batérii zaspí po 30 minútach. Platí pre všetky plány napájania. Vyber si buď túto voľbu, alebo „Obrazovka a spánok“.",
+      "side_effect": "Zaspatý počítač nie je dostupný na diaľku ani cez zdieľané priečinky a tlačiarne. Dlhú prácu preruší, ak si ju program vo Windows nenahlási. Zobudí ho klávesnica, myš alebo tlačidlo napájania.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/windows-hardware/customize/power-settings/display-settings-display-idle-timeout",
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-idle-timeout",
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/sleep-settings-sleep-unattended-idle-timeout",
+        "https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwriteacvalueindex"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "excludes": ["pocitac.obrazovka-spanok"],
+      "operations": [
+        { "power": { "subgroup": "7516b95f-f776-4464-8c53-06167f40cc99", "setting": "3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e", "ac": 900, "dc": 900 } },
+        { "power": { "subgroup": "238c9fa8-0aad-41ed-83f4-97be242c8f20", "setting": "29f6c1db-86da-48c5-9fdb-f2b67b1f44da", "ac": 3600, "dc": 1800 } },
+        { "power": { "subgroup": "238c9fa8-0aad-41ed-83f4-97be242c8f20", "setting": "7bc4a2f9-d8fc-4469-b07b-33eb785aaca0", "ac": 120, "dc": null } }
+      ]
+    },
+    {
       "id": "pocitac.veko-tlacidlo",
       "group": "napajanie",
       "recommended": true,

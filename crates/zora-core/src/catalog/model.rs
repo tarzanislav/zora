@@ -1,5 +1,5 @@
-//! Tvar údajov v katalógu. Polia sú povinné (okrem `ac` a `dc` pri napájaní) a neznáme pole je
-//! chyba, aby sa preklep v katalógu nikdy nestratil potichu.
+//! Tvar údajov v katalógu. Polia sú povinné (okrem `ac` a `dc` pri napájaní a `excludes`) a neznáme
+//! pole je chyba, aby sa preklep v katalógu nikdy nestratil potichu.
 
 use std::fmt;
 
@@ -72,6 +72,9 @@ pub struct Setting {
     pub reversible: bool,
     /// Či nastavenie oslabuje bezpečnosť počítača.
     pub weakens_security: bool,
+    /// Označenia volieb, ktoré s touto nemôžu platiť naraz. Stačí ich uviesť pri jednej z nich.
+    #[serde(default)]
+    pub excludes: Vec<String>,
     /// Čo sa má zmeniť. Spravidla jedna operácia, politiky ich mávajú viac.
     pub operations: Vec<Operation>,
 }
