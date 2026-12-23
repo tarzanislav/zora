@@ -13,12 +13,14 @@
     <link rel="stylesheet" href="startup.css">
     <link rel="stylesheet" href="cleanup.css">
     <link rel="stylesheet" href="help.css">
+    <link rel="stylesheet" href="updates.css">
     <script src="help.js" defer></script>
     <script src="main.js" defer></script>
     <script src="profile.js" defer></script>
     <script src="audit.js" defer></script>
     <script src="startup.js" defer></script>
     <script src="cleanup.js" defer></script>
+    <script src="updates.js" defer></script>
   </head>
   <body>
     <header class="sky">
@@ -49,9 +51,17 @@
     </header>
     <div id="parts" aria-hidden="true"></div>
 
-    <div id="warning" class="warning" hidden>
-      <div id="warning-text"></div>
-      <button type="button" id="warning-close" class="quiet">Skryť upozornenie</button>
+    <div id="notices">
+      <div id="warning" class="warning" hidden>
+        <div id="warning-text"></div>
+        <button type="button" id="warning-close" class="quiet">Skryť upozornenie</button>
+      </div>
+      <div id="news" hidden>
+        <p id="news-text" role="status"></p>
+        <button type="button" id="news-about" class="quiet">Čo je nové</button>
+        <button type="button" id="news-fetch" class="button">Stiahnuť a overiť</button>
+        <button type="button" id="news-skip" class="quiet">Teraz nie</button>
+      </div>
     </div>
 
     <section id="profiles" popover aria-labelledby="profiles-name">
@@ -119,6 +129,16 @@
         <p>Zmazať denníky tohto počítača? Záznamy zmien a správy ostanú.</p>
         <button type="button" id="diary-yes" class="button">Zmazať</button>
         <button type="button" id="diary-no" class="button">Zrušiť</button>
+      </div>
+      <h2>Nová verzia</h2>
+      <label class="switch">
+        <input type="checkbox" id="updates" aria-describedby="updates-about" checked>
+        Zisťovať novú verziu
+      </label>
+      <p id="updates-about">Najviac raz za deň sa ZORA pozrie na stránku projektu na GitHube. O počítači nepošle nič a sama sa nevymení. <span id="updates-checked"></span></p>
+      <div class="line">
+        <button type="button" id="updates-now" class="button">Zistiť teraz</button>
+        <p id="updates-text" role="status"></p>
       </div>
       <h2>Správa pre vývojára</h2>
       <p>Jeden súbor o tom, čo sa stalo a v akom stave je počítač. ZORA ho nikam neposiela, pošleš ho sám. Nie je v ňom heslo k sieťovému disku, meno konta, názov počítača ani texty z polí.</p>

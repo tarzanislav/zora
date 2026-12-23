@@ -210,7 +210,7 @@ fn profile_carries_names_and_another_computer_uses_what_it_has() {
         unique: false,
         replace: false,
     };
-    let saved = save(&bench.host(), draft, &bench.catalog).unwrap();
+    let saved = save(&bench.host(), draft, true, &bench.catalog).unwrap();
     assert_eq!(saved, Saved::Done { notes: Vec::new() });
     let opened = load(&bench.host(), Shelf::Program, "Zora", &bench.catalog).unwrap();
     let opened = format!("{opened:?}");

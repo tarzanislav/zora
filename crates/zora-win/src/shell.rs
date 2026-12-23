@@ -1,4 +1,4 @@
-//! Ukázanie súboru v Prieskumníkovi a miesta v Nastaveniach.
+//! Ukázanie súboru v Prieskumníkovi, miesta v Nastaveniach a stránky s vydaniami.
 
 use std::path::Path;
 use std::ptr;
@@ -12,9 +12,10 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_sys::core::w;
 use zora_core::audit::Page;
+use zora_core::release::SITE;
 use zora_core::system::SystemError;
 
-use crate::error::check_bool;
+use crate::error::{check_bool, wide};
 use crate::process::{Com, Rights, rights};
 use crate::security::wide_path;
 
@@ -49,30 +50,40 @@ pub fn show_file(path: &Path) -> Result<(), SystemError> {
     }
 }
 
-/// Otvorí miesto v Nastaveniach Windows. Iné adresy než tieto tri ZORA nepozná.
+/// Otvorí miesto v Nastaveniach Windows.
+pub fn open_settings(page: Page) -> Result<(), SystemError> {
+    open(match page {
+        Page::OptionalUpdates => "ms-settings:windowsupdate-optionalupdates",
+        Page::Storage => "ms-settings:storagesense",
+        Page::StartupApps => "ms-settings:startupapps",
+    })
+}
+
+/// Otvorí v prehliadači stránku posledného vydania ZORY.
+pub fn open_release() -> Result<(), SystemError> {
+    open(&format!("{SITE}/latest"))
+}
+
+/// Otvorí adresu. Iné než tie vyššie ZORA neotvára.
 ///
 /// S právami správcu to odmietne: ktorý program adresu otvorí, si konto vie zmeniť samo a dostal by
 /// ich aj ten.
-pub fn open_settings(page: Page) -> Result<(), SystemError> {
+fn open(address: &str) -> Result<(), SystemError> {
     if !matches!(rights()?, Rights::Ordinary | Rights::OtherAccount) {
         return Err(SystemError::Other(
-            "ZORA beží s právami správcu, preto Nastavenia sama neotvára".to_owned(),
+            "ZORA beží s právami správcu, preto Nastavenia ani prehliadač sama neotvára".to_owned(),
         ));
     }
-    let address = match page {
-        Page::OptionalUpdates => w!("ms-settings:windowsupdate-optionalupdates"),
-        Page::Storage => w!("ms-settings:storagesense"),
-        Page::StartupApps => w!("ms-settings:startupapps"),
-    };
+    let address = wide(address)?;
     let _com = Com::start();
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
         lpVerb: w!("open"),
-        lpFile: address,
+        lpFile: address.as_ptr(),
         nShow: SW_SHOWNORMAL,
         ..Default::default()
     };
-    // SAFETY: `info` má vyplnenú vlastnú dĺžku a jej texty sú stále a ukončené nulou.
+    // SAFETY: `info` má vyplnenú vlastnú dĺžku, jej texty sú ukončené nulou a volanie prežijú.
     check_bool(unsafe { ShellExecuteExW(&mut info) })
 }

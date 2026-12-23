@@ -1,0 +1,30 @@
+/* Oznámenie novej verzie: tenký riadok nad voľbami. Farby má od vzhľadu. */
+#news {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px var(--edge);
+  border-bottom: 1px solid var(--line);
+  font-size: 15px;
+
+  .button {
+    height: 34px;
+    padding: 0 14px;
+  }
+}
+
+#news-text {
+  flex: 1 1 240px;
+  user-select: text;
+}
+
+/* Kým sa ukazuje, potvrdzuje alebo pracuje, má človek na mysli iné. */
+body:not([data-mode="choice"]) #news {
+  display: none;
+}
+
+#updates-text:empty {
+  display: none;
+}

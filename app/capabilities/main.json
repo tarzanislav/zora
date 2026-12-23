@@ -27,6 +27,11 @@
     "allow-keep-diary",
     "allow-clear-diaries",
     "allow-preview-report",
-    "allow-save-report"
+    "allow-save-report",
+    "allow-check-version",
+    "allow-fetch-version",
+    "allow-skip-version",
+    "allow-keep-checking",
+    "allow-show-release"
   ]
 }

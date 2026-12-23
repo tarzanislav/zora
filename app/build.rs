@@ -26,6 +26,11 @@ const COMMANDS: &[&str] = &[
     "clear_diaries",
     "preview_report",
     "save_report",
+    "check_version",
+    "fetch_version",
+    "skip_version",
+    "keep_checking",
+    "show_release",
 ];
 
 fn main() {

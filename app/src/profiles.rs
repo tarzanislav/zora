@@ -52,6 +52,8 @@ pub struct Opened {
     drive: Option<Address>,
     /// Či má byť zapnutý podrobný denník, ak to profil určuje.
     pub diary: Option<bool>,
+    /// Či smie ZORA zisťovať novú verziu, ak to profil určuje.
+    pub updates: Option<bool>,
     /// Na čo upozorniť.
     notes: Vec<String>,
 }
@@ -168,9 +170,13 @@ pub fn load(
         mut choices,
         drive,
         diary,
+        updates,
     } = loaded.profile;
     if diary == Some(false) {
         notes.push("Podrobný denník je podľa profilu vypnutý.".to_owned());
+    }
+    if updates == Some(false) {
+        notes.push("Novú verziu ZORA podľa profilu nezisťuje.".to_owned());
     }
     let all = choices.len();
     // Programy a aplikácie na odobratie, ktoré táto verzia nepozná, vynechalo už čítanie.
@@ -207,12 +213,18 @@ pub fn load(
         choices,
         drive,
         diary,
+        updates,
         notes,
     })
 }
 
-/// Uloží výber. Existujúci súbor prepíše, iba keď to človek potvrdil.
-pub fn save(host: &Host<'_>, draft: Draft, catalog: &[Setting]) -> Result<Saved, String> {
+/// Uloží výber; `updates` hovorí, či ZORA smie zisťovať novú verziu. Existujúci súbor prepíše, iba keď to človek potvrdil.
+pub fn save(
+    host: &Host<'_>,
+    draft: Draft,
+    updates: bool,
+    catalog: &[Setting],
+) -> Result<Saved, String> {
     check_name(&draft.name)?;
     let mut notes = Vec::new();
     let mut choices = draft.choices;
@@ -228,6 +240,7 @@ pub fn save(host: &Host<'_>, draft: Draft, catalog: &[Setting]) -> Result<Saved,
         drive: None,
         // Zapnutý je bežný stav, o ňom profil mlčí.
         diary: (!diary::is_on()).then_some(false),
+        updates: (!updates).then_some(false),
     };
     let profile = profile.with_drive(draft.drive)?;
     let text = profile.to_json(catalog, &others(host))?;

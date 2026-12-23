@@ -21,6 +21,7 @@ mod startup;
 mod steps;
 mod suggestion;
 mod unattended;
+mod updates;
 mod view;
 
 use std::path::PathBuf;
@@ -46,6 +47,7 @@ use run::{Host, Progress, Summary, UndoPlan};
 use site::Site;
 use startup::StartupView;
 use suggestion::Suggestion;
+use updates::Forbidden;
 use view::{Finding, Overview};
 
 /// Čo okno práve robí.
@@ -106,6 +108,11 @@ impl Work {
         open(&self.log).clone_from(&summary.file);
         *open(&self.restart) = summary.restart.is_some();
         Ok(summary)
+    }
+
+    /// Či nič nebeží a posledný beh nečaká na reštart. Iba vtedy sa smie zisťovať nová verzia.
+    fn is_idle(&self) -> bool {
+        open(&self.progress).is_none() && !*open(&self.restart)
     }
 
     /// Reštartuje cez `act`, ak si to posledný beh žiada a nič nebeží. Kým sa o tom rozhoduje, nová
@@ -327,6 +334,7 @@ fn profiles(
 fn load_profile(
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
+    forbidden: State<'_, Forbidden>,
     shelf: Shelf,
     name: String,
 ) -> Result<Opened, String> {
@@ -336,6 +344,7 @@ fn load_profile(
             if let Some(on) = opened.diary {
                 diary::switch(on);
             }
+            forbidden.follow(opened.updates);
             Ok(opened)
         })?
     })
@@ -346,12 +355,17 @@ fn load_profile(
 fn save_profile(
     program: State<'_, Program>,
     catalog: State<'_, Catalog>,
+    forbidden: State<'_, Forbidden>,
     draft: Draft,
 ) -> Result<Saved, String> {
     let typed = [draft.name.clone()];
     diary::command("save_profile", &typed, || {
         program.with(&catalog, 0, |_, host| {
-            profiles::save(host, draft, host.words.catalog)
+            let updates = host
+                .data
+                .as_deref()
+                .is_none_or(|data| forbidden.is_on(data));
+            profiles::save(host, draft, updates, host.words.catalog)
         })?
     })
 }
@@ -571,16 +585,21 @@ fn main() -> ExitCode {
         program.account_problem(),
     );
     let site = Site::new(&program);
+    let elevated = program.is_elevated();
     let begun = program.with(&catalog, 0, |_, host| {
-        diary::begin(host, "okno", &site, "Zora")
+        let updates = updates::state(host.data.as_deref(), elevated);
+        (diary::begin(host, "okno", &site, "Zora"), updates)
     });
-    choice.unfinished = begun.ok().flatten();
+    if let Ok((unfinished, updates)) = begun {
+        (choice.unfinished, choice.updates) = (unfinished, updates);
+    }
     choice.diary = diary::is_on();
     let result = tauri::Builder::default()
         .manage(choice)
         .manage(catalog)
         .manage(program)
         .manage(Work::default())
+        .manage(Forbidden::default())
         .invoke_handler(tauri::generate_handler![
             overview,
             inspect,
@@ -605,7 +624,12 @@ fn main() -> ExitCode {
             keep_diary,
             clear_diaries,
             preview_report,
-            save_report
+            save_report,
+            updates::check_version,
+            updates::fetch_version,
+            updates::skip_version,
+            updates::keep_checking,
+            updates::show_release
         ])
         .on_window_event(|window, event| {
             #[cfg(all(windows, feature = "skusobny-pad"))]
