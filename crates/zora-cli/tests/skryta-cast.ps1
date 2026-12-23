@@ -286,7 +286,7 @@ function Rozhovor([string] $subor, [string] $ziadost) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj $dlzka)) | ConvertFrom-Json).message
             $sprava
             if ($sprava -eq 'ready') {
-                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":3,`"message`":$ziadost}")
+                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":4,`"message`":$ziadost}")
                 $data = [BitConverter]::GetBytes($text.Length) + $text
                 Over $kanal.WriteAsync([byte[]] $data, 0, $data.Length).Wait(30000) 'skrytá časť žiadosť neprečítala'
             }

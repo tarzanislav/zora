@@ -11,8 +11,10 @@ use zora_core::choice::Choice;
 use zora_core::names::Name;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
-use zora_helper::Folder;
 pub use zora_helper::Wire;
+use zora_helper::{Folder, Helper};
+
+use super::store::{Store, list};
 
 /// Voľby počítača, ktoré menia iba register.
 pub const EDGE: &str = "pocitac.edge-na-pozadi";
@@ -157,10 +159,27 @@ impl Drop for TestFolder {
 
 /// Spustí skrytú časť v inom vlákne a vráti druhý koniec spojenia.
 pub fn start_helper(computer: &Computer, folder: &Path) -> (Wire, JoinHandle<io::Result<()>>) {
+    start_with(computer, folder, &Store::default())
+}
+
+/// To isté s programami.
+pub fn start_with(
+    computer: &Computer,
+    folder: &Path,
+    store: &Store,
+) -> (Wire, JoinHandle<io::Result<()>>) {
     let (window, mut link) = Wire::pair().unwrap();
     let (mut computer, folder) = (computer.clone(), folder.to_owned());
+    let mut store = store.clone();
     let thread = thread::spawn(move || {
-        zora_helper::serve(&mut link, &mut computer, &catalog(), &Folder::new(folder))
+        let helper = Helper {
+            system: &mut computer,
+            catalog: &catalog(),
+            records: &Folder::new(folder),
+            programs: &list(),
+            workshop: &mut store,
+        };
+        zora_helper::serve(&mut link, helper)
     });
     (window, thread)
 }

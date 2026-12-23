@@ -175,7 +175,7 @@ fn lost_window_stops_the_work_before_the_next_setting() {
     drop(reader);
     let mut request = Vec::new();
     let text = format!(
-        r#"{{"version":3,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
+        r#"{{"version":4,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
     );
     request.extend_from_slice(&(text.len() as u32).to_le_bytes());
     request.extend_from_slice(text.as_bytes());
@@ -267,7 +267,7 @@ fn forged_messages_never_reach_beyond_the_catalog() {
         .filter_map(|operation| operation.place())
         .collect();
     let original = format!(
-        r#"{{"version":3,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
+        r#"{{"version":4,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
     );
     let mut random = Random(0x0BAD_5EED);
     let mut accepted = 0;

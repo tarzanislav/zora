@@ -78,7 +78,7 @@ impl Program {
     /// Ako starý je údaj o programe v tento deň.
     pub fn age(&self, today: Day) -> Age {
         // Deň tolerancie: overovať sa mohlo v inom časovom pásme.
-        if today.0 + 1 < self.verified.0 {
+        if today.0 < self.verified.0.saturating_sub(1) {
             return Age::WrongClock;
         }
         let (warn, stop) = if self.updates_itself {

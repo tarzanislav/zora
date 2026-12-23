@@ -1,10 +1,12 @@
-//! Kontrola katalógu: súbory sú správne a presne tie, ktoré sa zabudujú do programu.
+//! Kontrola katalógu volieb a zoznamu programov: súbory sú správne a presne tie, ktoré sa zabudujú do
+//! programu.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use zora_core::catalog::{EMBEDDED, load};
+use zora_core::catalog::{EMBEDDED, Problem, load};
+use zora_core::programs::{self, EMBEDDED as PROGRAMS};
 
 use crate::Outcome;
 use crate::report::Finding;
@@ -12,35 +14,47 @@ use crate::report::Finding;
 /// Overí priečinok `catalog/`.
 pub fn check(root: &Path) -> Result<Outcome, String> {
     let files = read_folder(&root.join("catalog"))?;
-    let mut findings = compare_with_embedded(&files, EMBEDDED);
-    let mut count = 0;
-    match load(
-        files
-            .iter()
-            .map(|(name, text)| (name.as_str(), text.as_str())),
-    ) {
+    let mut findings = compare_with_embedded(&files, &[EMBEDDED, &[PROGRAMS]].concat());
+    // Zoznam programov má iný tvar než voľby.
+    let is_programs = |name: &String| name == PROGRAMS.0;
+    let settings = files.iter().filter(|(name, _)| !is_programs(name));
+    let settings = settings.map(|(name, text)| (name.as_str(), text.as_str()));
+    let (mut count, mut programs) = (0, 0);
+    let mut problems = Vec::new();
+    match load(settings) {
         Ok(catalog) => count = catalog.settings.len(),
-        Err(problems) => findings.extend(problems.into_iter().map(|problem| {
-            // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
-            let line = problem.line.or_else(|| {
-                let id = format!("\"{}\"", problem.setting.as_ref()?);
-                let text = files.get(&problem.file)?;
-                text.lines().position(|l| l.contains(&id)).map(|i| i + 1)
-            });
-            let message = match &problem.setting {
-                Some(setting) => format!("[{setting}] {}", problem.message),
-                None => problem.message,
-            };
-            Finding {
-                line,
-                ..Finding::in_file(&problem.file, message)
-            }
-        })),
+        Err(found) => problems.extend(found),
     }
+    let list = files.get(PROGRAMS.0).map_or("", String::as_str);
+    match programs::load(PROGRAMS.0, list) {
+        Ok(list) => programs = list.programs.len(),
+        Err(found) => problems.extend(found),
+    }
+    findings.extend(problems.into_iter().map(|problem| finding(problem, &files)));
     Ok(Outcome {
         findings,
-        summary: format!("súborov {}, správnych nastavení {count}", files.len()),
+        summary: format!(
+            "súborov {}, správnych nastavení {count}, programov {programs}",
+            files.len()
+        ),
     })
+}
+
+fn finding(problem: Problem, files: &BTreeMap<String, String>) -> Finding {
+    // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
+    let line = problem.line.or_else(|| {
+        let id = format!("\"{}\"", problem.setting.as_ref()?);
+        let text = files.get(&problem.file)?;
+        text.lines().position(|l| l.contains(&id)).map(|i| i + 1)
+    });
+    let message = match &problem.setting {
+        Some(setting) => format!("[{setting}] {}", problem.message),
+        None => problem.message,
+    };
+    Finding {
+        line,
+        ..Finding::in_file(&problem.file, message)
+    }
 }
 
 fn read_folder(folder: &Path) -> Result<BTreeMap<String, String>, String> {

@@ -14,7 +14,13 @@ use zora_core::names::Name;
 use zora_core::secret::Secret;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
-use zora_helper::{Folder, Link, Session, serve};
+use zora_helper::{Folder, Helper, Link, Session, serve};
+
+#[path = "../../zora-helper/tests/parts/store.rs"]
+#[allow(dead_code)]
+mod store;
+
+use store::{FIRST, Server, Store, list};
 
 const EDGE: &str = "pocitac.edge-na-pozadi";
 
@@ -117,15 +123,17 @@ fn start_helper(system: &Registry, folder: &Path) -> Box<dyn Link> {
     let (reader, other_writer) = io::pipe().unwrap();
     let (other_reader, writer) = io::pipe().unwrap();
     let (mut system, folder) = (system.clone(), folder.to_owned());
+    let mut store = STORE.with(Clone::clone);
     thread::spawn(move || {
         let mut link = Wire(other_reader, other_writer);
-        let records = Folder::new(folder);
-        serve(
-            &mut link,
-            &mut system,
-            &embedded().unwrap().settings,
-            &records,
-        )
+        let helper = Helper {
+            system: &mut system,
+            catalog: &embedded().unwrap().settings,
+            records: &Folder::new(folder),
+            programs: &list(),
+            workshop: &mut store,
+        };
+        serve(&mut link, helper)
     });
     Box::new(Wire(reader, writer))
 }
@@ -135,6 +143,8 @@ fn run(system: &Registry, folder: &Path, args: &[&str]) -> Result<(bool, String)
 }
 
 thread_local! {
+    /// Programy na tomto počítači.
+    static STORE: Store = Store::default();
     /// Čo dostal počítač na pripojenie disku: údaje a dĺžku hesla.
     static CONNECTED: std::cell::RefCell<Option<(Registry, Drive, usize)>> = Default::default();
 }
@@ -172,7 +182,13 @@ fn run_with(
             })
         },
     };
-    let ok = zora_cli::run(&args, &mut session, &mut network, &mut out)?;
+    let (store, programs, server) = (STORE.with(Clone::clone), list(), Server::default());
+    let goods = zora_cli::Goods {
+        shop: store.shop(&programs, &server),
+        beside: None,
+        data: folder.join("data"),
+    };
+    let ok = zora_cli::run(&args, &mut session, &mut network, &goods, &mut out)?;
     Ok((ok, String::from_utf8(out).unwrap()))
 }
 
@@ -360,5 +376,31 @@ fn mistakes_change_nothing() {
         assert!(run(&system, &folder, args).is_err(), "{args:?}");
     }
     assert_eq!(system.writes(), 0);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn program_is_shown_installed_and_uninstalled() {
+    let folder = folder("programy");
+    let system = Registry::default();
+    let run = |args: &[&str]| run(&system, &folder, args).unwrap();
+    let (ok, text) = run(&["nastav", FIRST]);
+    assert!(ok && text.contains("nainštaluje sa, 0,2 MB"), "{text}");
+    let (ok, text) = run(&["nastav", EDGE, FIRST, "--naozaj"]);
+    assert!(ok && text.contains("nainštalovaný a overený"), "{text}");
+    assert!(text.contains("zmenené a overené"), "{text}");
+    let (_, text) = run(&["ukaz", FIRST]);
+    assert!(text.contains("v počítači je verzia 26.1.0.0"), "{text}");
+    let (_, text) = run(&["odinstaluj"]);
+    assert!(
+        text.contains("Prvy 26.1") && text.contains("Nič sa nezmenilo"),
+        "{text}"
+    );
+    // Vrátenie nastavení sa programov netýka.
+    run(&["vrat", "--naozaj"]);
+    STORE.with(|store| assert_eq!(store.state().installed.len(), 1));
+    let (ok, text) = run(&["odinstaluj", "--naozaj"]);
+    assert!(ok && text.contains("odinštalovaný"), "{text}");
+    STORE.with(|store| assert!(store.state().installed.is_empty()));
     fs::remove_dir_all(folder).unwrap();
 }

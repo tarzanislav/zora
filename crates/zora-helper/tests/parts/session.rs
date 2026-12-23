@@ -60,7 +60,7 @@ impl Bench {
     fn set(&self, session: &mut Session<'_>, ids: &[&str]) -> Vec<SetResult> {
         let find = |id: &&str| self.catalog.iter().find(|s| s.id == *id).unwrap();
         let settings: Vec<&Setting> = ids.iter().map(find).collect();
-        let results = session.set(&settings, &mut |_| {});
+        let results = session.set(&settings, &mut |_| Vec::new(), &mut |_| {});
         let order: Vec<&str> = results.iter().map(|r| r.setting.as_str()).collect();
         assert_eq!(order, ids);
         results
@@ -389,7 +389,7 @@ fn password_does_not_wait_for_the_windows_question() {
             Ok(Box::new(start_helper(&bench.computer, &bench.shared.0).0))
         });
         let settings = [find(EXTENSIONS), find(EDGE), &drive];
-        let results = session.set(&settings, &mut |_| {});
+        let results = session.set(&settings, &mut |_| Vec::new(), &mut |_| {});
         let order: Vec<&str> = results.iter().map(|r| r.setting.as_str()).collect();
         assert_eq!(order, [EXTENSIONS, EDGE, DRIVE]);
         let done: Vec<bool> = results.iter().map(changed).collect();
