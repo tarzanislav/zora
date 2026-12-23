@@ -8,6 +8,7 @@ on:
     paths:
       - catalog/programy.json
       - crates/zora-cli/tests/zoznam.ps1
+      - app/tests/programy.ps1
       - .github/workflows/programy.yml
   schedule:
     - cron: '23 4 * * 1'
@@ -50,3 +51,13 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./crates/zora-cli/tests/zoznam.ps1 -Cli target/debug/zora-cli.exe
+      # To isté v okne hotového programu; stačí na jednom z nich.
+      - name: Zostavenie okna
+        if: matrix.stroj == 'windows-11-arm'
+        run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
+      - name: Program cez okno
+        if: matrix.stroj == 'windows-11-arm'
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/programy.ps1 -Zora target/release/Zora.exe

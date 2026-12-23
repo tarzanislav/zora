@@ -28,6 +28,57 @@ Over ($LASTEXITCODE -eq 0) 'skúšobný inštalátor sa nezostavil'
 $velkost = (Get-Item "$praca\instalator.exe").Length
 $odtlacok = (Get-FileHash "$praca\instalator.exe").Hash.ToLower()
 
+# Balík MSI bez súborov: založí cieľový priečinok a do registra zapíše, kde je. Skladá ho sám Windows.
+$balik = "$praca\balik.msi"
+$kodBalika = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A41}'
+function VyrobBalik {
+    $msi = New-Object -ComObject WindowsInstaller.Installer
+    function Volaj($co, [string] $ako, [string] $meno, [object[]] $udaje) { $co.GetType().InvokeMember($meno, $ako, $null, $co, $udaje) }
+    $databaza = Volaj $msi InvokeMethod OpenDatabase @($balik, 3)
+    $prikazy = @(
+        'CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) NOT NULL LOCALIZABLE PRIMARY KEY `Property`)'
+        'CREATE TABLE `Directory` (`Directory` CHAR(72) NOT NULL, `Directory_Parent` CHAR(72), `DefaultDir` CHAR(255) NOT NULL LOCALIZABLE PRIMARY KEY `Directory`)'
+        'CREATE TABLE `Component` (`Component` CHAR(72) NOT NULL, `ComponentId` CHAR(38), `Directory_` CHAR(72) NOT NULL, `Attributes` SHORT NOT NULL, `Condition` CHAR(255), `KeyPath` CHAR(72) PRIMARY KEY `Component`)'
+        'CREATE TABLE `Feature` (`Feature` CHAR(38) NOT NULL, `Feature_Parent` CHAR(38), `Title` CHAR(64) LOCALIZABLE, `Description` CHAR(255) LOCALIZABLE, `Display` SHORT, `Level` SHORT NOT NULL, `Directory_` CHAR(72), `Attributes` SHORT NOT NULL PRIMARY KEY `Feature`)'
+        'CREATE TABLE `FeatureComponents` (`Feature_` CHAR(38) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Feature_`, `Component_`)'
+        'CREATE TABLE `File` (`File` CHAR(72) NOT NULL, `Component_` CHAR(72) NOT NULL, `FileName` CHAR(255) NOT NULL LOCALIZABLE, `FileSize` LONG NOT NULL, `Version` CHAR(72), `Language` CHAR(20), `Attributes` SHORT, `Sequence` SHORT NOT NULL PRIMARY KEY `File`)'
+        'CREATE TABLE `Media` (`DiskId` SHORT NOT NULL, `LastSequence` SHORT NOT NULL, `DiskPrompt` CHAR(64) LOCALIZABLE, `Cabinet` CHAR(255), `VolumeLabel` CHAR(32), `Source` CHAR(72) PRIMARY KEY `DiskId`)'
+        'CREATE TABLE `Registry` (`Registry` CHAR(72) NOT NULL, `Root` SHORT NOT NULL, `Key` CHAR(255) NOT NULL LOCALIZABLE, `Name` CHAR(255) LOCALIZABLE, `Value` CHAR(0) LOCALIZABLE, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Registry`)'
+        'CREATE TABLE `CreateFolder` (`Directory_` CHAR(72) NOT NULL, `Component_` CHAR(72) NOT NULL PRIMARY KEY `Directory_`, `Component_`)'
+        'CREATE TABLE `InstallExecuteSequence` (`Action` CHAR(72) NOT NULL, `Condition` CHAR(255), `Sequence` SHORT PRIMARY KEY `Action`)'
+        "INSERT INTO ``Directory`` (``Directory``, ``DefaultDir``) VALUES ('TARGETDIR', 'SourceDir')"
+        "INSERT INTO ``Directory`` (``Directory``, ``Directory_Parent``, ``DefaultDir``) VALUES ('ProgramFiles64Folder', 'TARGETDIR', '.')"
+        "INSERT INTO ``Directory`` (``Directory``, ``Directory_Parent``, ``DefaultDir``) VALUES ('INSTALLDIR', 'ProgramFiles64Folder', 'Inde')"
+        "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``, ``KeyPath``) VALUES ('Jeden', '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A42}', 'INSTALLDIR', 260, 'Kde')"
+        "INSERT INTO ``Feature`` (``Feature``, ``Display``, ``Level``, ``Attributes``) VALUES ('Vsetko', 1, 1, 0)"
+        "INSERT INTO ``FeatureComponents`` (``Feature_``, ``Component_``) VALUES ('Vsetko', 'Jeden')"
+        "INSERT INTO ``Media`` (``DiskId``, ``LastSequence``) VALUES (1, 0)"
+        "INSERT INTO ``Registry`` (``Registry``, ``Root``, ``Key``, ``Name``, ``Value``, ``Component_``) VALUES ('Kde', 2, 'SOFTWARE\ZoraSkuskaMsi', 'Kde', '[INSTALLDIR]', 'Jeden')"
+        "INSERT INTO ``CreateFolder`` (``Directory_``, ``Component_``) VALUES ('INSTALLDIR', 'Jeden')"
+    )
+    $vlastnosti = [ordered]@{ ProductCode = $kodBalika; UpgradeCode = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A43}'; ProductName = 'Skuska balika'; ProductVersion = '1.0.0'; ProductLanguage = '1033'; Manufacturer = 'ZORA' }
+    $prikazy += $vlastnosti.Keys | ForEach-Object { "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('$_', '$($vlastnosti[$_])')" }
+    $kroky = [ordered]@{
+        CostInitialize = 800; FileCost = 900; CostFinalize = 1000; InstallValidate = 1400; InstallInitialize = 1500; ProcessComponents = 1600; UnpublishFeatures = 1800
+        RemoveRegistryValues = 2600; RemoveFolders = 3600; CreateFolders = 3700; WriteRegistryValues = 5000; RegisterUser = 6000; RegisterProduct = 6100
+        PublishFeatures = 6300; PublishProduct = 6400; InstallFinalize = 6600
+    }
+    $prikazy += $kroky.Keys | ForEach-Object { "INSERT INTO ``InstallExecuteSequence`` (``Action``, ``Sequence``) VALUES ('$_', $($kroky[$_]))" }
+    foreach ($prikaz in $prikazy) {
+        $pohlad = Volaj $databaza InvokeMethod OpenView @($prikaz)
+        $null = Volaj $pohlad InvokeMethod Execute $null
+        $null = Volaj $pohlad InvokeMethod Close $null
+    }
+    $suhrn = Volaj $databaza GetProperty SummaryInformation @(10)
+    # druh počítača a jazyk, označenie balíka, najnižšia verzia Windows Installer, bez súborov vedľa balíka
+    foreach ($udaj in @(2, 'Skuska balika'), @(7, 'x64;1033'), @(9, '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A44}'), @(14, 500), @(15, 2)) { $null = Volaj $suhrn SetProperty Property $udaj }
+    $null = Volaj $suhrn InvokeMethod Persist $null
+    $null = Volaj $databaza InvokeMethod Commit $null
+    foreach ($co in $suhrn, $databaza, $msi) { $null = [Runtime.InteropServices.Marshal]::FinalReleaseComObject($co) }
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+}
+VyrobBalik
+
 # Označenie, priečinok, čo má inštalátor navyše urobiť a limit v minútach.
 $programy = @(
     @('dobry', 'Skuska dobra', '/POTOMOK ', 5), @('dlhy', 'Skuska dlha', '/CAKAJ=12 ', 5),
@@ -43,6 +94,13 @@ $programy = @(
         installed = [ordered]@{ key = $_[1]; name = $_[1] }; updates_itself = $false; minutes = $_[3]; signer = $null
     }
 }
+$msi = [ordered]@{}
+foreach ($pole in $programy[0].Keys) { $msi[$pole] = $programy[0][$pole] }
+$msi.id = 'program.balik'; $msi.name = $msi.folder = 'Skuska balika'; $msi.publisher = 'Vydavateľ balika'
+$msi.kind = 'msi'; $msi.parameters = 'INSTALLDIR="{target}"'; $msi.uninstall = $null; $msi.url = 'https://localhost/balik'
+$msi.installed = [ordered]@{ key = $null; name = 'Skuska balika' }
+$msi.size = (Get-Item $balik).Length; $msi.sha256 = (Get-FileHash $balik).Hash.ToLower()
+$programy += $msi
 $subor = "$koren\catalog\programy.json"
 $povodny = [IO.File]::ReadAllText($subor)
 try {
@@ -318,6 +376,38 @@ Pokus 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalš�
     Vyprsi 'inštalátor skončí' 90 { -not (Procesy "$pf\Zora-*") }
     $null = Beh 'odinstaluj'
     Over (-not (Test-Path "$pf\Skuska zaseknuta")) 'ostal program'
+}
+
+Pokus 'balík MSI: nainštaluje ho Windows Installer do určeného priečinka a odinštaluje podľa kódu' {
+    Copy-Item $balik "$vedla\balik-1.0.msi"
+    $vystup = Beh 'nastav program.balik'
+    Obsahuje $vystup 'nainštalovaný a overený'
+    $kde = (Get-ItemProperty HKLM:\SOFTWARE\ZoraSkuskaMsi).Kde
+    Over ($kde -eq "$pf\Skuska balika\" -and (Test-Path $kde)) "cieľ balíka: $kde"
+    Over ((Zaznam balik | ConvertFrom-Json).entry.key -eq $kodBalika) "záznam: $(Zaznam balik)"
+    Cisto
+    $vystup = Beh 'odinstaluj'
+    Obsahuje $vystup 'odinštalovaný'
+    Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Test-Path $kde) -and -not (Zaznam balik)) "ostalo: $vystup"
+    Cisto
+}
+Pokus 'povolenie od iného konta správcu: okienko, oddelená plocha aj odinštalovanie' {
+    net localgroup Administrators zora-skuska3 /add | Out-Null
+    Prichystaj dobry
+    # Start-Process necháva novému kontu cudzí profil v premenných, prihlásenie by ich nastavilo samo.
+    $svoje = '$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User; ' +
+        '$env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath; ' +
+        '$env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"; whoami'
+    foreach ($krok in @('nastav program.dobry', 'nainštalovaný a overený'), @('odinstaluj', 'odinštalovaný')) {
+        $proces = SpustiAkoKonto $bezny "$svoje; & $program\zora-cli.exe $($krok[0]) --naozaj" 'beh'
+        Klikni (CakajNaOkienko $proces) 6
+        $vystup = Dokonci $proces 'beh'
+        Obsahuje $vystup 'zora-skuska3'
+        Obsahuje $vystup $krok[1]
+        if ($krok[0] -ne 'odinstaluj') { Obsahuje (Get-Content "$pf\Skuska dobra\sprava.txt" -Raw) 'plocha=Zora-' }
+    }
+    Over (-not (Test-Path "$pf\Skuska dobra") -and -not (Test-Path $zaznamy)) 'program ostal'
+    Cisto
 }
 
 # ---- sťahovanie ----
