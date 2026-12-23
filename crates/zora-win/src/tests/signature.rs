@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use zora_core::release::{Architecture, LIST, Release, SIGNATURES, Version, newer};
+use zora_core::release::{Architecture, LIST, Release, SIGNATURES, SITE, Version, newer};
 use zora_core::signed::{Crypto, Digest, Keys, PublicKey, Refusal, Signature};
 use zora_core::stamp::Stamp;
 
@@ -61,8 +61,38 @@ fn key_outside_the_curve_is_an_error_and_an_empty_signature_is_not_valid() {
 /// Windows PowerShell, ktorý má každý počítač, a novší PowerShell.
 const SHELLS: [&str; 2] = ["powershell", "pwsh"];
 
-fn scripts() -> PathBuf {
+/// Skripty v repozitári.
+fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../nastroje")
+}
+
+/// Priečinok vlastníka, s ktorým skripty pracujú.
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var_os("USERPROFILE").unwrap()).join("ZORA-podpis")
+}
+
+const SCRIPTS: [&str; 4] = [
+    "spolocne.ps1",
+    "vytvor-kluc.ps1",
+    "podpis-vydanie.ps1",
+    "over-vydanie.ps1",
+];
+
+/// Urobí si kópiu skriptov ako vlastník. Jediná zmena: hardvérový kľúč zastúpi kľúč, ktorý má Windows
+/// na disku.
+fn copy_scripts() {
+    let folder = home().join("nastroje");
+    fs::create_dir_all(&folder).unwrap();
+    for name in SCRIPTS {
+        let text = fs::read_to_string(repository().join(name)).unwrap();
+        // Bez značky na začiatku by Windows PowerShell čítal diakritiku zle.
+        assert!(text.starts_with('\u{feff}'), "{name}");
+        let hardware = "Microsoft Smart Card Key Storage Provider";
+        let places = text.matches(hardware).count();
+        assert_eq!(places, usize::from(name == "spolocne.ps1"), "{name}");
+        let text = text.replace(hardware, "Microsoft Software Key Storage Provider");
+        fs::write(folder.join(name), text).unwrap();
+    }
 }
 
 fn shell(program: &str, args: &[&str], input: &str) -> Result<String, String> {
@@ -89,35 +119,36 @@ fn shell(program: &str, args: &[&str], input: &str) -> Result<String, String> {
 }
 
 fn script(program: &str, name: &str, args: &[&str], input: &str) -> Result<String, String> {
-    let path = scripts().join(name);
-    let bytes = fs::read(&path).unwrap();
-    // Bez značky na začiatku by Windows PowerShell čítal diakritiku zle.
-    assert!(bytes.starts_with("\u{feff}".as_bytes()), "{name}");
+    let path = home().join("nastroje").join(name);
     let path = path.to_str().unwrap();
     shell(program, &[&["-File", path], args].concat(), input)
 }
 
-/// Verejný kľúč z výpisu skriptu, prvý za miestom `after`.
-fn printed_key(text: &str, after: &str, name: &str) -> String {
-    let (_, rest) = text.split_once(after).expect(after);
-    let start = format!("{name}: ");
-    let mut lines = rest.lines().filter_map(|line| line.strip_prefix(&start));
-    lines.next().expect(text).trim().to_owned()
+/// Skript sa zastavil a v dôvode je toto slovo. Bez medzier: PowerShell dlhú chybu zalomí kdekoľvek.
+#[track_caller]
+fn refused(result: Result<String, String>, word: &str) {
+    let text = result.unwrap_err();
+    let dense: String = text.split_whitespace().collect();
+    assert!(dense.contains(word), "chýba {word}: {text}");
+    assert!(!dense.contains("VPORIADKU"), "{text}");
 }
 
+const VERSION: Version = Version([9, 8, 7]);
+const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
 /// Súbor, ktorý má z programu iba to, čo skripty čítajú: druh procesora a pečiatku.
-fn program(keys: &str) -> Vec<u8> {
+fn program(version: &str, tag: &str, site: &str, keys: &str) -> Vec<u8> {
     let mut bytes = vec![0; 0x100];
     bytes[0x3c] = 0x80;
     bytes[0x84..0x86].copy_from_slice(&0x8664_u16.to_le_bytes());
     bytes.extend((0..3_000_000_u32).map(|n| (n.wrapping_mul(2_654_435_761) >> 24) as u8));
-    let commit = "0123456789abcdef0123456789abcdef01234567";
     let stamp = format!(
-        "ZORA-PECIATKA\nverzia: 9.8.7\ncommit: {commit}\n# x\n{keys}ZORA-PECIATKA-KONIEC\n"
+        "ZORA-PECIATKA\nverzia: {version}\ncommit: {COMMIT}\nvydanie: {tag}\nadresa: {site}\n# x\n\
+         {keys}ZORA-PECIATKA-KONIEC\n"
     );
     bytes.extend(stamp.bytes());
     bytes.extend([0; 100]);
-    assert_eq!(Stamp::find(&bytes).unwrap().commit, commit);
+    assert_eq!(Stamp::find(&bytes).unwrap().tag, tag);
     bytes
 }
 
@@ -127,12 +158,25 @@ const CLEAN: &str = r"
     foreach ($meno in 'ZORA-hlavny', 'ZORA-zalozny') {
         if ([Security.Cryptography.CngKey]::Exists($meno, $kde)) { [Security.Cryptography.CngKey]::Open($meno, $kde).Delete() }
     }
-    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ZORA skuska' | ForEach-Object { Remove-Item $_.PSPath -DeleteKey }
+    Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -in 'CN=ZORA-zalozny', 'CN=Cudzi', 'CN=Vytiahnuty' | ForEach-Object {
+        try { Remove-Item $_.PSPath -DeleteKey } catch { Remove-Item $_.PSPath }
+    }
 ";
-const CERTIFICATE: &str = r"
+
+/// Záložný kľúč akoby od výrobcu, cudzí certifikát a certifikát, ktorého kľúč práve nie je zasunutý.
+const CERTIFICATES: &str = r"
     $ErrorActionPreference = 'Stop'
-    $null = New-SelfSignedCertificate -Subject 'CN=ZORA skuska' -CertStoreLocation Cert:\CurrentUser\My `
-        -KeyAlgorithm ECDSA_nistP256 -CurveExport CurveName -KeyExportPolicy NonExportable -Type Custom -KeyUsage DigitalSignature
+    foreach ($meno in 'ZORA-zalozny', 'Cudzi', 'Vytiahnuty') {
+        $posledny = New-SelfSignedCertificate -Subject ('CN=' + $meno) -CertStoreLocation Cert:\CurrentUser\My `
+            -KeyAlgorithm ECDSA_nistP256 -CurveExport CurveName -KeyExportPolicy NonExportable -Type Custom -KeyUsage DigitalSignature
+    }
+    [Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($posledny).Key.Delete()
+";
+/// Vytiahne aj záložný.
+const UNPLUG: &str = r"
+    $ErrorActionPreference = 'Stop'
+    $certifikat = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq 'CN=ZORA-zalozny'
+    [Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($certifikat).Key.Delete()
 ";
 
 /// Podpísaný priečinok a to, čím sa kontroluje.
@@ -147,14 +191,14 @@ impl Signed<'_> {
     }
 
     fn accept(&self, list: &[u8], signatures: &[u8]) -> Result<Release, Refusal> {
-        newer(&Cng, &self.keys, list, signatures, Version([9, 8, 6]), 0)
+        newer(&Cng, &self.keys, list, signatures, Version([9, 8, 6]), None)
     }
 
     /// Prijme zoznam aj program a vráti súbor s podpismi.
     fn accepted(&self) -> (Vec<u8>, Vec<u8>) {
         let (list, signatures) = (self.read(LIST), self.read(SIGNATURES));
         let release = self.accept(&list, &signatures).unwrap();
-        assert_eq!(release.version, Version([9, 8, 7]));
+        assert_eq!(release.version, VERSION);
         assert_eq!(release.files[0].architecture, Architecture::X64);
         let program = fs::File::open(self.folder.join("Zora.exe")).unwrap();
         assert_eq!(release.files[0].check(&Cng, program), Ok(()));
@@ -187,58 +231,111 @@ impl Signed<'_> {
         refused(&list[..list.len() - 1], &signatures);
         refused(&[&list, &b"\n"[..]].concat(), &signatures);
         let foreign = Keys::parse(&keys_file(POINT, OPPOSITE)).unwrap();
-        let result = newer(&Cng, &foreign, &list, &signatures, Version([0, 0, 0]), 0);
+        let result = newer(&Cng, &foreign, &list, &signatures, Version([0, 0, 0]), None);
         assert_eq!(result, Err(Refusal::BadSignature));
     }
 }
 
 #[test]
-#[ignore = "vytvára kľúče a certifikát v úložisku Windows"]
+#[ignore = "vytvára kľúče a certifikáty v úložisku Windows"]
 fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
     let _one = permitted();
-    let folder = std::env::temp_dir().join("zora-podpis");
-    let _ = fs::remove_dir_all(&folder);
+    let _ = fs::remove_dir_all(home());
+    let folder = home().join("vydanie");
     fs::create_dir_all(&folder).unwrap();
-    let keys_path = folder.join("kluce.txt");
-    let (at, keys_at) = (folder.to_str().unwrap(), keys_path.to_str().unwrap());
+    let (own_keys, old_program) = (home().join("moje-kluce.txt"), home().join("Zora.exe"));
+    copy_scripts();
     shell("powershell", &["-Command", CLEAN], "").unwrap();
-    shell("powershell", &["-Command", CERTIFICATE], "").unwrap();
+    shell("powershell", &["-Command", CERTIFICATES], "").unwrap();
+    let release = |keys: &str| program("9.8.7", "v9.8.7", SITE, keys);
 
     for program_shell in SHELLS {
         let run = |name, args: &[&str], input| script(program_shell, name, args, input);
-        let common = ["-Priecinok", at, "-SuborKlucov", keys_at];
-        let sign = |key: &[&str], input| run("podpis-vydanie.ps1", &[&common, key].concat(), input);
-        let verify = || run("over-vydanie.ps1", &common, "");
-        let main = ["-Ktory", "hlavny", "-Kde", "skuska"];
+        let sign = |key: &[&str], input| run("podpis-vydanie.ps1", key, input);
+        let verify = || run("over-vydanie.ps1", &[], "");
+        let main = ["-Ktory", "hlavny"];
         let backup = ["-Ktory", "zalozny", "-Kde", "certifikat"];
 
         // Hlavný kľúč vytvorí skript, záložný akoby program od výrobcu. V druhom kole sa nájdu.
-        let main_key = printed_key(&run("vytvor-kluc.ps1", &main, "\n").unwrap(), "", "hlavny");
-        let same_device = ["-Ktory", "zalozny", "-Kde", "skuska"];
-        assert!(run("vytvor-kluc.ps1", &same_device, "\n").is_err());
+        run("vytvor-kluc.ps1", &main, "\n").unwrap();
+        let same_device = ["-Ktory", "zalozny"];
+        refused(run("vytvor-kluc.ps1", &same_device, "\n"), "hlavny");
         let text = run("vytvor-kluc.ps1", &backup, "").unwrap();
-        let backup_key = printed_key(&text, "CN=ZORA skuska", "zalozny");
-
-        let keys = keys_file(&main_key, &backup_key);
+        assert!(
+            !text.contains("Cudzi") && !text.contains("Vytiahnuty"),
+            "{text}"
+        );
+        let keys = fs::read_to_string(&own_keys).unwrap().replace('\r', "");
         let signed = Signed {
             folder: &folder,
             keys: Keys::parse(&keys).unwrap(),
         };
-        fs::write(&keys_path, &keys).unwrap();
-        fs::write(folder.join("Zora.exe"), program(&keys)).unwrap();
+        assert_eq!(signed.keys.as_slice().len(), 2);
+        let mut lines = keys.lines().filter_map(|line| line.split_once(": "));
+        let (main_key, backup_key) = (lines.next().unwrap().1, lines.next().unwrap().1);
+
+        // Iný kľúč pod tým istým názvom sa nenahradí bez súhlasu.
+        let other_main = keys_file(POINT, backup_key);
+        fs::write(&own_keys, &other_main).unwrap();
+        refused(run("vytvor-kluc.ps1", &main, "ano\n"), "nenahradilo");
+        assert_eq!(fs::read_to_string(&own_keys).unwrap(), other_main);
+        run("vytvor-kluc.ps1", &main, "hlavny\n").unwrap();
+        let again = fs::read_to_string(&own_keys).unwrap().replace('\r', "");
+        assert_eq!(again, keys);
+
         for name in [LIST, SIGNATURES] {
             let _ = fs::remove_file(folder.join(name));
         }
+        let nothing = || !folder.join(LIST).exists() && !folder.join(SIGNATURES).exists();
+
+        // Kto zapíše do repozitára, podstrčí svoj kľúč, hoci sa ním teraz nepodpisuje. Ani vývojová
+        // a skúšobná zostava sa podpísať nedá.
+        for (bad, word) in [
+            (release(&keys_file(main_key, POINT)), "zaloznyvZora.exe"),
+            (release(&keys_file(POINT, backup_key)), "hlavnyvZora.exe"),
+            (program("9.8.7", "", SITE, &keys), "zostava"),
+            (program("9.8.7", "v9.8.6", SITE, &keys), "zostava"),
+            (
+                program("9.8.7", "v9.8.7", "https://localhost/x", &keys),
+                "zostava",
+            ),
+        ] {
+            fs::write(folder.join("Zora.exe"), bad).unwrap();
+            refused(sign(&main, "9.8.7\n"), word);
+            assert!(nothing());
+        }
+        fs::write(folder.join("Zora.exe"), release(&keys)).unwrap();
 
         // Bez súhlasu nevznikne nič.
         for answer in ["\n", "ano\n", "9.8.6\n"] {
             sign(&main, answer).unwrap_err();
-            assert!(!folder.join(LIST).exists() && !folder.join(SIGNATURES).exists());
+            assert!(nothing());
         }
         sign(&main, "9.8.7\n").unwrap();
         signed.every_change_is_refused();
+
+        // Nové vydanie musí prijať aj to posledné zverejnené.
+        let _ = fs::remove_file(&old_program);
+        refused(verify(), "-Prve");
+        let first = run("over-vydanie.ps1", &["-Prve"], "").unwrap();
+        assert!(first.contains("V PORIADKU"), "{first}");
+        let old = |version: &str, keys: &str| {
+            let old = program(version, &format!("v{version}"), SITE, keys);
+            fs::write(&old_program, old).unwrap();
+        };
+        for version in ["9.8.7", "9.10.0"] {
+            old(version, &keys);
+            verify().unwrap_err();
+        }
+        old("9.8.6", &keys_file(POINT, backup_key));
+        refused(verify(), "neprijala");
+        refused(run("over-vydanie.ps1", &["-Prve"], ""), "-Prve");
+        old("9.8.6", &keys_file(main_key, POINT));
         let text = verify().unwrap();
-        assert!(text.contains("V PORIADKU"), "{text}");
+        assert!(
+            text.contains("V PORIADKU") && text.contains("9.8.6"),
+            "{text}"
+        );
         sign(&main, "9.8.7\n").unwrap_err();
 
         // Záložný kľúč pridá svoj podpis k tomu istému zoznamu a stačí aj sám.
@@ -247,11 +344,13 @@ fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
         let (same_list, both) = signed.accepted();
         assert_eq!(list, same_list);
         assert!(both.starts_with(&first) && both.len() == 2 * first.len());
+        old("9.8.6", &keys_file(POINT, backup_key));
+        verify().unwrap();
         fs::write(folder.join(SIGNATURES), &both[first.len()..]).unwrap();
         signed.every_change_is_refused();
         verify().unwrap();
 
-        // Nezávislé overenie odmietne to isté čo ZORA.
+        // Nezávislé overenie odmietne to isté čo ZORA, aj značku kódovania na začiatku.
         for name in ["Zora.exe", LIST, SIGNATURES] {
             let good = signed.read(name);
             for place in [good.len() / 3, good.len() - 5] {
@@ -261,14 +360,22 @@ fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
                 let text = verify().unwrap_err();
                 assert!(!text.contains("V PORIADKU"), "{name}: {text}");
             }
+            if name != "Zora.exe" {
+                let marked = [&b"\xef\xbb\xbf"[..], &good].concat();
+                fs::write(folder.join(name), marked).unwrap();
+                verify().unwrap_err();
+                let (list, signatures) = (signed.read(LIST), signed.read(SIGNATURES));
+                let result = signed.accept(&list, &signatures);
+                assert_eq!(result, Err(Refusal::BadSignature), "{name}");
+            }
             fs::write(folder.join(name), good).unwrap();
         }
-        fs::write(&keys_path, keys_file(POINT, OPPOSITE)).unwrap();
+        fs::write(&own_keys, keys_file(POINT, OPPOSITE)).unwrap();
         verify().unwrap_err();
-        fs::write(&keys_path, keys_file("", "")).unwrap();
+        fs::remove_file(&own_keys).unwrap();
         verify().unwrap_err();
         sign(&backup, "9.8.7\n").unwrap_err();
-        fs::write(&keys_path, &keys).unwrap();
+        fs::write(&own_keys, &keys).unwrap();
         verify().unwrap();
         message(
             "notice",
@@ -276,6 +383,21 @@ fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
             &[format!("{program_shell}: prešlo")],
         );
     }
+
+    // Vytiahnutý kľúč skript nezhodí, povie, čo s tým.
+    fs::remove_file(folder.join(LIST)).unwrap();
+    fs::remove_file(folder.join(SIGNATURES)).unwrap();
+    shell("powershell", &["-Command", UNPLUG], "").unwrap();
+    for program_shell in SHELLS {
+        let backup = ["-Ktory", "zalozny", "-Kde", "certifikat"];
+        for (name, input) in [("vytvor-kluc.ps1", ""), ("podpis-vydanie.ps1", "9.8.7\n")] {
+            refused(script(program_shell, name, &backup, input), "zasunut");
+        }
+        // Skripty priamo z repozitára nerobia nič.
+        let path = repository().join("over-vydanie.ps1");
+        let direct = shell(program_shell, &["-File", path.to_str().unwrap()], "");
+        refused(direct, "ZORA-podpis");
+    }
     shell("powershell", &["-Command", CLEAN], "").unwrap();
-    fs::remove_dir_all(&folder).unwrap();
+    fs::remove_dir_all(home()).unwrap();
 }
