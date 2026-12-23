@@ -22,7 +22,8 @@
   /*
    * Každá skupina je rodina pastelových odtieňov, ktorými jej dlaždice plynule prechádzajú: modrá,
    * zelená, slnečná, ružová, fialová, tyrkysová, jarná zelená, koralová, orgovánová. Text je na
-   * všetkých tmavý. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek.
+   * všetkých tmavý. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek. Programy nie sú
+   * nastavenia, preto sú bledšie než ostatné.
    */
   .group,
   .group li,
@@ -32,13 +33,17 @@
     --hue: calc(236deg - 79deg * var(--group) + 26deg * var(--place));
     --light: calc(87.5% - 3% * var(--place));
     --dusk: calc(var(--light) - 3.5%);
-    --tint: light-dark(oklch(var(--light) 0.082 var(--hue)), oklch(var(--dusk) 0.082 var(--hue)));
+    --chroma: calc(0.082 - 0.05 * var(--calm));
+    --tint: light-dark(
+      oklch(var(--light) var(--chroma) var(--hue)),
+      oklch(var(--dusk) var(--chroma) var(--hue))
+    );
     --fill: linear-gradient(
       100deg,
       var(--tint),
       light-dark(
-        oklch(calc(var(--light) + 2.5%) 0.06 calc(var(--hue) + 14deg)),
-        oklch(calc(var(--dusk) + 1.5%) 0.065 calc(var(--hue) + 14deg))
+        oklch(calc(var(--light) + 2.5%) calc(var(--chroma) - 0.022) calc(var(--hue) + 14deg)),
+        oklch(calc(var(--dusk) + 1.5%) calc(var(--chroma) - 0.017) calc(var(--hue) + 14deg))
       )
     );
     --on-tint: #181b24;

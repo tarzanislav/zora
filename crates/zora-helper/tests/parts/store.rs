@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-use zora_core::programs::{Added, Day, Entry, Found, Identity, Program, load};
+use zora_core::programs::{Added, Day, Entry, Found, Identity, Kind, Program, load};
 use zora_helper::programs::{Ended, Inventory, Launch, Vault, Workshop};
 use zora_helper::supply::{Shop, Source};
 
@@ -84,7 +84,7 @@ pub struct State {
     pub busy: bool,
     /// Spustené programy a ich príkazové riadky.
     pub launched: Vec<String>,
-    /// Ako sa spustený program skončí a čo tým zmení.
+    /// Ako sa spustený program skončí a ktorú verziu nainštaluje; prázdna je tá zo zoznamu.
     pub ended: Ended,
     pub version: Option<String>,
     /// Chránené priečinky, ktoré práve sú.
@@ -263,16 +263,27 @@ impl Vault for Folder {
         };
         match launch {
             Launch::Install(program) => {
-                let (key, uninstall) = match program.id.as_str() {
-                    FIRST => ("Prvy", r#""C:\Program Files\Prvy\uninstall.exe""#),
-                    _ => (CODE, "MsiExec.exe /X{0A1B2C3D-0000-1111-2222-333344445555}"),
+                let (name, folder) = (&program.name, &program.folder);
+                let version = Some(version).filter(|version| !version.is_empty());
+                let version = version.unwrap_or_else(|| program.version.clone());
+                let found = if program.kind == Kind::Msi {
+                    found(CODE, Some(&version), &format!("MsiExec.exe /X{CODE}"))
+                } else {
+                    let path = format!(r#""C:\Program Files\{folder}\uninstall.exe""#);
+                    found(name, Some(&version), &path)
                 };
-                let found = found(key, Some(&version), uninstall);
-                state.installed.push((program.name.clone(), found));
-                state.folders.push(program.folder.clone());
+                state.installed.push((name.clone(), found));
+                state.folders.push(folder.clone());
             }
-            Launch::RemovePackage(_) => state.installed.retain(|(name, _)| name != "Druhy"),
-            Launch::Remove { .. } => state.installed.retain(|(name, _)| name != "Prvy"),
+            Launch::RemovePackage(code) => {
+                state
+                    .installed
+                    .retain(|(_, found)| found.msi_code() != Some(code));
+            }
+            Launch::Remove { path, .. } => state.installed.retain(|(_, found)| {
+                let command = found.uninstall.as_deref().unwrap_or_default();
+                !command.contains(path.as_str())
+            }),
         }
         Ok(ended)
     }

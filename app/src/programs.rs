@@ -24,11 +24,6 @@ pub fn group(programs: &[Program]) -> Option<GroupView> {
 }
 
 fn view(program: &Program) -> SettingView {
-    let updates = if program.updates_itself {
-        "áno"
-    } else {
-        "nie"
-    };
     SettingView {
         id: program.id.clone(),
         name: program.name.clone(),
@@ -37,11 +32,10 @@ fn view(program: &Program) -> SettingView {
         side_effect: program.side_effect.clone(),
         notes: Vec::new(),
         facts: vec![
-            ("Verzia", program.version.clone()),
-            ("Vydavateľ", program.publisher.clone()),
+            // Najdlhší údaj je prvý, má vo všetkých vzhľadoch najviac miesta.
             ("Licencia", program.license.clone()),
+            ("Vydavateľ", program.publisher.clone()),
             ("Stiahne sa", program.megabytes()),
-            ("Aktualizuje sa sám", updates.to_owned()),
         ],
         technical: vec![
             program.website.clone(),

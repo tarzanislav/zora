@@ -47,10 +47,8 @@ jobs:
       - name: Pravý súbor vydavateľa (dočasné)
         if: ${{ !cancelled() }}
         run: |
-          for konec in exe msi; do
-            curl -sSfL --proto '=https' -o "$RUNNER_TEMP/subor" "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.$konec"
-            echo "::notice::7z2606-x64.$konec $(sha256sum "$RUNNER_TEMP/subor" | cut -d' ' -f1) $(stat -c %s "$RUNNER_TEMP/subor") bajtov"
-          done
+          curl -sSfL --proto '=https' -o "$RUNNER_TEMP/subor" "https://www.7-zip.org/a/7z2606-x64.exe"
+          echo "::notice::7-zip.org $(sha256sum "$RUNNER_TEMP/subor" | cut -d' ' -f1) $(stat -c %s "$RUNNER_TEMP/subor") bajtov"
       - name: Úprava kódu
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check 2>&1 | sed -E -f .github/anotacie.sed

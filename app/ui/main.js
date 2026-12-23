@@ -85,8 +85,8 @@ function addGroup({ name, settings: views, programs }) {
   const heading = element("div", "heading", title, amounts[1], whole);
   const section = element("section", "group", heading, list);
   section.setAttribute("aria-labelledby", title.id);
-  paint(section, groups.length, 0);
-  const added = { button, amounts, whole, section, programs, settings: [] };
+  const added = { button, amounts, whole, section, programs, order: groups.length, settings: [] };
+  paint(section, added, 0);
   added.settings = views.map((view, order) => addSetting(view, added, order / views.length));
   list.append(...added.settings.map(({ row }) => row));
   if (programs) {
@@ -110,10 +110,14 @@ function addGroup({ name, settings: views, programs }) {
   groups.push(added);
 }
 
-/** Poradie skupiny a miesto voľby v nej (od 0 do 1). Z nich si vzhľady vypočítajú odtieň. */
-function paint(part, group, place) {
-  part.style.setProperty("--group", group);
+/**
+ * Poradie skupiny a miesto voľby v nej (od 0 do 1). Z nich si vzhľady vypočítajú odtieň, programy majú
+ * pokojnejší.
+ */
+function paint(part, { order, programs }, place) {
+  part.style.setProperty("--group", order);
   part.style.setProperty("--place", place);
+  part.style.setProperty("--calm", programs ? 1 : 0);
 }
 
 function addSetting(view, group, place) {
@@ -125,7 +129,7 @@ function addSetting(view, group, place) {
   box.setAttribute("aria-describedby", state.id);
   const row = element("li", "", box, element("span", "name", view.name), state);
   const part = element("i");
-  for (const painted of [row, part]) paint(painted, groups.length, place);
+  for (const painted of [row, part]) paint(painted, group, place);
   byId("parts").append(part);
   const setting = { view, group, place, row, box, state, part, chosen: view.recommended };
   if (view.field) addField(setting);
@@ -455,7 +459,7 @@ function sheetRow(finding) {
   const row = element("tbody", "", ...cells.map((line) => element("tr", "", ...line)));
   row.dataset.id = view.id;
   const { group, place } = settings.get(view.id) ?? {};
-  if (group) paint(row, groups.indexOf(group), place);
+  if (group) paint(row, group, place);
   return row;
 }
 

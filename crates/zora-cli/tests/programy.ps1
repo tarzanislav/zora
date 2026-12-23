@@ -55,60 +55,12 @@ try {
 
 function Prichystaj([string[]] $mena) { foreach ($meno in $mena) { Copy-Item "$praca\instalator.exe" "$vedla\$meno-1.0.exe" -Force } }
 
-# ---- okienko skrytej časti ----
-
-Add-Type -Namespace Zora -Name Okna -MemberDefinition @'
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string druh, string nazov);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr okno, IntPtr po, string druh, string nazov);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int InternalGetWindowText(IntPtr okno, System.Text.StringBuilder text, int dlzka);
-    [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr okno, uint sprava, IntPtr a, IntPtr b);
-'@
-function Okienko { [Zora.Okna]::FindWindowW([NullString]::Value, 'ZORA') }
-
-function CakajNaOkienko($proces) {
-    for ($i = 0; $i -lt 240 -and (Okienko) -eq [IntPtr]::Zero; $i++) {
-        Over (-not $proces.HasExited) "okienko sa neukázalo a okno skončilo: $(Get-Content "$praca\beh.txt" -Raw -ErrorAction SilentlyContinue)"
-        Start-Sleep -Milliseconds 250
-    }
-    $okienko = Okienko
-    Over ($okienko -ne [IntPtr]::Zero) 'okienko sa neukázalo'
-    Start-Sleep -Milliseconds 500
-    $text = ''
-    $cast = [IntPtr]::Zero
-    while (($cast = [Zora.Okna]::FindWindowExW($okienko, $cast, 'Static', [NullString]::Value)) -ne [IntPtr]::Zero) {
-        $riadky = [Text.StringBuilder]::new(4096)
-        $null = [Zora.Okna]::InternalGetWindowText($cast, $riadky, 4096)
-        $text += $riadky.ToString()
-    }
-    $script:text = $text
-    $okienko
-}
-
-# 6 je Áno, 7 je Nie.
-function Klikni([IntPtr] $okienko, [int] $odpoved) {
-    Over ([Zora.Okna]::PostMessageW($okienko, 0x111, [IntPtr] $odpoved, [IntPtr]::Zero)) 'na okienko sa nedá kliknúť'
-    for ($i = 0; $i -lt 40 -and (Okienko) -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 250 }
-    Over ((Okienko) -eq [IntPtr]::Zero) 'okienko sa po kliknutí nezavrelo'
-}
-
-# Spustí zora-cli pod prihláseným kontom bez práv správcu, odpovie v okienku a vráti bežiaci proces.
-function Zacni([string] $prikaz, [int] $odpoved = 6, [string] $pred = '') {
-    $proces = SpustiAkoKonto (Prihlaseny) "$pred; & $program\zora-cli.exe $prikaz --naozaj; 'kod ' + `$LASTEXITCODE" 'beh'
-    Klikni (CakajNaOkienko $proces) $odpoved
-    $proces
-}
-function Beh([string] $prikaz, [int] $odpoved = 6, [string] $pred = '') { Dokonci (Zacni $prikaz $odpoved $pred) 'beh' }
-
 # ---- stav ----
 
 function Chranene { @(Get-ChildItem $pf -Directory | Where-Object Name -Match '^Zora-[0-9a-f]{32}$') }
 function Procesy([string] $vzor) { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like $vzor }) }
 function JeV([string] $priecinok) { (Test-Path "$zoznam\$priecinok") -and (Test-Path "$pf\$priecinok\program.exe") }
 function Zaznam([string] $meno) { (Get-ItemProperty "$zaznamy\program.$meno" -ErrorAction SilentlyContinue).Zaznam }
-function Vyprsi([string] $naco, [int] $sekund, [scriptblock] $kym) {
-    for ($i = 0; $i -lt $sekund * 4; $i++) { if (& $kym) { return }; Start-Sleep -Milliseconds 250 }
-    throw "nedočkal som sa: $naco"
-}
 function Cisto {
     Over (-not (Chranene)) "ostal chránený priečinok: $((Chranene).Name -join ', ')"
     Over (-not (Test-Path "$pf\Zora.lock")) 'ostal zámok'
@@ -217,7 +169,7 @@ Skuska 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
         'klik ' + [Zora.Klik]::PostMessageW([IntPtr] $okienko, 0x111, [IntPtr] 6, [IntPtr]::Zero) + ' chyba ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error()
 "@
     Obsahuje $klik 'S-1-16-8192'
-    Over ((Okienko) -eq $okienko) "okienko po kliknutí bez práv zmizlo: $klik"
+    Over ((NajdiOkienko) -eq $okienko) "okienko po kliknutí bez práv zmizlo: $klik"
     Over ($klik -match 'klik False chyba 5') "kliknutie: $klik"
     Klikni $okienko 7
     $vystup = Dokonci $proces 'beh'

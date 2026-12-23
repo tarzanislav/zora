@@ -43,23 +43,26 @@ fn hash_matches_the_standard() {
     }
 }
 
-/// Nie je to skúška: vypíše priečinky programov, ako ich vidí proces s podvrhnutými premennými.
-#[test]
-#[ignore = "spúšťa ju iná skúška"]
-fn print_program_folders() {
-    let folders = [program_files(), program_files_32()];
-    for folder in folders {
-        println!("PRIECINOK {}", folder.unwrap().display());
-    }
-}
+/// Značka, podľa ktorej skúška spozná, že beží v sebe samej s podvrhnutými premennými.
+const FOOLED: &str = "ZORA_PODVRHNUTE_PREMENNE";
 
 #[test]
 fn program_folders_do_not_come_from_the_environment() {
     let right = [program_files().unwrap(), program_files_32().unwrap()];
+    if std::env::var_os(FOOLED).is_some() {
+        for folder in right {
+            println!("PRIECINOK {}", folder.display());
+        }
+        return;
+    }
     assert!(right.iter().all(|folder| folder.is_dir()) && right[0] != right[1]);
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "tests::programs::print_program_folders"])
-        .args(["--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            "tests::programs::program_folders_do_not_come_from_the_environment",
+        ])
+        .arg("--nocapture")
+        .env(FOOLED, "1")
         .envs(
             [
                 "ProgramFiles",
