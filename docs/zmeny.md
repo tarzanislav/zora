@@ -22,7 +22,7 @@
 - Časové pásmo sa ukazuje pod názvom, aký má v Nastaveniach.
 - Okno upozorní, keď súbor programu môžu zmeniť aj iné kontá.
 - Skúška hotového okna cez UI Automation na oboch strojoch, aj s časom otvorenia a pamäťou.
-- Vlastné kontroly: súkromie, katalóg a ochrany hotového `Zora.exe`.
+- Vlastné kontroly: súkromie, katalóg a ochrany hotového `Zora.exe`. Číslo verzie, ktoré vyzerá ako adresa IPv4, prejde iba v adrese a názve programu, ku ktorému patrí.
 - Okno nastavuje: „Spustiť vybrané“ najprv čerstvo zistí stav a ukáže, čo sa zmení, a až potom sa opýta. Priebeh ukazuje po jednej voľbe, v súhrne je, čo sa zmenilo, čo už bolo, čo sa vynechalo alebo nepodarilo a prečo, a čo sa prejaví neskôr. Ak netreba zmeniť nič, na povolenie sa nepýta.
 - „Vrátiť zmeny“ ukáže posledný beh a po potvrdení ho vráti. Čo medzitým zmenil niekto iný, to ostane a povie sa to.
 - Odmietnuté povolenie je bežný výsledok: konto sa nastaví, počítač sa vynechá a dá sa to skúsiť znova.
@@ -82,7 +82,11 @@
 - Inštaluje skrytá časť: zoznam programov dá potvrdiť vo vlastnom okienku, prevezme obsah v presnej dĺžke, uloží ho do chráneného priečinka v `Program Files`, znova overí a potichu spustí. Reč medzi časťami má verziu 4.
 - „Odinštalovať programy, ktoré pridala ZORA“ je samostatné tlačidlo, „Vrátiť zmeny“ sa programov netýka. Rovnaký program, ktorý si si nainštaloval sám inde, ZORA nechá tak. Tvoje súbory a nastavenia programov ostávajú.
 - Údaje o programe starnú: po čase ZORA upozorní a potom ho prestane inštalovať, kým nevyjde novšia ZORA. Po novšej ZORE už staršia nenainštaluje nič. Programy sa dajú uložiť do profilu; bez otázok sa neinštalujú.
-- Zoznam programov kontroluje GitHub: pri každej zmene a raz týždenne stiahne pravé súbory od vydavateľov, porovná odtlačok aj podpis, nainštaluje ich a odinštaluje.
+- Zoznam programov kontroluje GitHub: raz týždenne celý a pri zmene to, čo sa zmenilo. Stiahne pravé súbory od vydavateľov, porovná odtlačok aj podpis, nainštaluje ich, odinštaluje a pozrie, čo v počítači zmenili.
+- V zozname je dvanásť programov: Firefox, VLC, Audacity, Shotcut, Kdenlive, MKVToolNix, LibreOffice, 7-Zip, Notepad++, Double Commander, Java 8 na spúšťanie a Java 25 na programovanie. V okne sú rozdelené podľa toho, na čo sú, pri každom je veľkosť a pod zoznamom, koľko sa z vybraných stiahne. Čo program pridá alebo na čo si dať pozor, hovorí jeho opis.
+- Novšia verzia balíka MSI sa spozná, aj keď sa volá inak: podľa kódu, ktorý majú všetky jeho verzie spoločný.
+- Balík MSI sa odmietne, keď má konto, ktoré dáva povolenie, prepísané systémové premenné; ZORA povie, čo s nimi. Miesto na disku sa počíta pre všetky vybrané programy spolu a počítač pri sťahovaní a inštalácii sám nezaspí.
+- Keď sieť vypadne uprostred, nedokončený súbor sa hneď zmaže a ostatné programy sa dokončia.
 - `zora-cli` pozná programy v príkazoch `ukaz` a `nastav` a má príkaz `odinstaluj`.
 - Podrobný denník každého spustenia okna aj behu bez otázok: činnosti človeka, kroky programu, trvanie a chyby. Píše sa po riadkoch, ostane teda aj po páde, a po násilnom konci to ďalšie spustenie povie. Heslá, texty z polí, mená a cesty v sieti v ňom nie sú, ostáva posledných 10.
 - „Správa pre vývojára“: jeden súbor s prehľadom počítača, stavom volieb, poslednými záznamami, denníkmi a pádmi. Dá sa prezrieť a nikam sa neposiela. Bez okna ju vytvorí `Zora.exe --sprava`.

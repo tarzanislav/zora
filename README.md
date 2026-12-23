@@ -9,7 +9,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
 2. Vyber voľby. „Návrh pre tento počítač“ ho preskúma a povie, čo na ňom nastaviť, čo urobiť mimo ZORY a čo nie, vždy aj prečo; výber podľa šablóny pre slabý, kancelársky alebo výkonný počítač použije na jedno kliknutie a nič pritom nenastaví. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
-4. V skupine Programy vyber, čo sa má nainštalovať. ZORA súbory najprv stiahne a overí; po povolení Windows ukáže malé okienko so zoznamom, ten potvrď tiež. Programy, ktoré pridala, odinštaluje tlačidlo pod ich zoznamom.
+4. V skupine Programy vyber, čo sa má nainštalovať; na čo si pri programe dať pozor, je v jeho popise. ZORA súbory najprv stiahne a overí; po povolení Windows ukáže malé okienko so zoznamom, ten potvrď tiež. Programy, ktoré pridala, odinštaluje tlačidlo pod ich zoznamom.
 5. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho. „Vrátiť zmeny“ vráti posledný beh.
 6. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
 
@@ -73,8 +73,8 @@ Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky o
 
 ## Nový program v zozname
 
-1. Doplň ho do `catalog/programy.json`: presná verzia, adresa od vydavateľa, dĺžka, SHA-256, tiché parametre s cieľom `{target}` a ako ho spoznať medzi nainštalovanými. Odtlačok porovnaj aj s iným zdrojom, napríklad so zoznamom wingetu. Zvýš číslo zoznamu (`number`): s nižším, než aké už v počítači bolo, ZORA nič nenainštaluje.
-2. `cargo xtask catalog` overí tvar. Kontrola „Programy zo zoznamu“ na GitHube súbor stiahne, porovná odtlačok a podpis, nainštaluje ho, vypíše, čo v počítači zmenil, a odinštaluje. `cargo xtask catalog` tiež upozorní, keď dátum overenia (`verified`) starne.
+1. Doplň ho do `catalog/programy.json`: časť zoznamu, presná verzia, adresa od vydavateľa, dĺžka, miesto na disku, SHA-256, tiché parametre s cieľom `{target}` a ako ho spoznať medzi nainštalovanými. Pri balíku MSI je to jeho kód (`ProductCode`) a kód spoločný pre všetky verzie (`UpgradeCode`), oba sú v balíku. Do „Na čo si dať pozor“ napíš službu, výnimku v bráne, príkaz po prihlásení aj to, keď súbor rozdávajú zrkadlá. Odtlačok porovnaj aj s iným zdrojom, napríklad so zoznamom wingetu. Zvýš číslo zoznamu (`number`): s nižším, než aké už v počítači bolo, ZORA nič nenainštaluje.
+2. `cargo xtask catalog` overí tvar. Kontrola „Programy zo zoznamu“ na GitHube súbor stiahne, porovná odtlačok a podpis, nainštaluje ho, vypíše, čo v počítači zmenil, a odinštaluje. Na vetve `skuska/…` skúsi iba zmenené programy, celý zoznam raz týždenne alebo po ručnom spustení. `cargo xtask catalog` tiež upozorní, keď dátum overenia (`verified`) starne.
 3. Do zoznamu nepatrí program, ktorý pridáva ovládač, ponúka niečo navyše alebo sa nevie potichu nainštalovať pre všetky kontá do zvoleného priečinka.
 
 ## Licencia
