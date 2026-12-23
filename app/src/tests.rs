@@ -55,15 +55,17 @@ const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
 const MAIN: &str = include_str!("main.rs");
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 3] = [
+const SCRIPTS: [&str; 4] = [
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
     include_str!("../ui/audit.js"),
+    include_str!("../ui/cleanup.js"),
 ];
-const STYLES: [&str; 3] = [
+const STYLES: [&str; 4] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
     include_str!("../ui/audit.css"),
+    include_str!("../ui/cleanup.css"),
 ];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
@@ -167,7 +169,7 @@ fn page_has_no_inline_code_or_remote_content() {
     assert!(!PAGE.contains("<style") && !PAGE.contains("style="));
     assert!(!PAGE.contains(" on") && !PAGE.contains("http"));
     assert_eq!(PAGE.matches("<script").count(), SCRIPTS.len());
-    for file in ["main.js", "profile.js", "audit.js"] {
+    for file in ["main.js", "profile.js", "audit.js", "cleanup.js"] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }
     // údaje sa do stránky vkladajú iba ako text

@@ -201,7 +201,7 @@
       --columns: 6;
     }
 
-    &:has(:nth-child(43)) {
+    &:has(:nth-child(37)) {
       --columns: 8;
     }
   }
@@ -518,6 +518,10 @@
       margin-bottom: 0;
       padding-block: 0;
       gap: 1px;
+    }
+
+    #groups button {
+      padding-block: 1px;
     }
   }
 }

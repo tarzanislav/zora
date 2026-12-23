@@ -12,7 +12,7 @@ const byId = (id) => document.getElementById(id);
 const settings = new Map();
 const groups = [];
 let picked;
-/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -uninstall, -restart. */
+/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -uninstall, -restore, -restart. */
 let mode = "choice";
 /** Voľby v náhľade alebo v potvrdení tak, ako sa pošlú programu. */
 let previewed = [];
@@ -84,7 +84,7 @@ const chosen = () => [...settings.values()].filter(isChosen);
  * Skupina má tlačidlo v zozname skupín a vlastný zoznam volieb. Vidno iba zoznam otvorenej skupiny,
  * v Dlaždiciach všetky naraz.
  */
-function addGroup({ name, settings: views, programs }) {
+function addGroup({ name, settings: views, programs, cleanup }) {
   const amounts = [element("span", "chosen"), element("span", "chosen")];
   const button = element("button", "", element("span", "", name), amounts[0]);
   button.type = "button";
@@ -97,7 +97,7 @@ function addGroup({ name, settings: views, programs }) {
   const heading = element("div", "heading", title, amounts[1], whole);
   const section = element("section", "group", heading, list);
   section.setAttribute("aria-labelledby", title.id);
-  const added = { button, amounts, whole, section, programs, order: groups.length, settings: [] };
+  const added = { button, amounts, whole, section, programs, cleanup, order: groups.length, settings: [] };
   paint(section, added, 0);
   added.settings = views.map((view, order) => addSetting(view, added, order / views.length));
   list.append(...added.settings.map(({ row }) => row));
@@ -107,6 +107,7 @@ function addGroup({ name, settings: views, programs }) {
     remove.addEventListener("click", askUninstall);
     section.append(remove);
   }
+  if (cleanup) addCleanup(added, cleanup);
   button.addEventListener("click", () => {
     pick(added.settings[0]);
     list.scrollTop = 0;
@@ -402,11 +403,11 @@ const buttons = {
   "show-log": ["summary"],
   show: ["choice"],
   close: ["summary"],
-  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restart", "summary"],
+  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restore", "confirm-restart", "summary"],
   retry: ["summary"],
   restart: ["summary"],
   run: ["choice", "preview"],
-  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restart"],
+  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restore", "confirm-restart"],
   // Ukáže sa, iba kým sa niečo sťahuje.
   stop: [],
 };
@@ -461,8 +462,8 @@ function sheetRow(finding) {
   const name = element("th", "", view.name);
   name.scope = "rowgroup";
   const state = element("td", "", element("span", `state ${finding.kind}`, finding.label));
-  // Program je vždy v počítači a hovorí to už jeho stav.
-  if (group && !group.programs) {
+  // Program je vždy v počítači, aplikácia v konte a hovorí to už ich stav.
+  if (group && !group.programs && !group.cleanup) {
     state.append(element("small", "", view.computer ? "v počítači" : "v konte"));
   }
   if (["change", "changed"].includes(finding.kind) && view.takes_effect) {
@@ -491,7 +492,7 @@ async function preview(ids, confirm) {
   const kind = (setting) => setting.finding.kind;
   const order = { change: 0, unknown: 1 };
   const rank = (setting) => order[kind(setting)] ?? 2;
-  const rows = shown.toSorted((a, b) => rank(a) - rank(b)).map(({ finding }) => finding);
+  const rows = shown.toSorted((a, b) => rank(a) - rank(b)).map(rowOf);
 
   const changed = shown.filter((setting) => kind(setting) === "change");
   const inComputer = changed.filter(({ view }) => view.computer).length;
@@ -510,7 +511,9 @@ async function preview(ids, confirm) {
   const account = accountProblem ? 0 : inAccount;
   const total = inComputer + account;
   const lines = [];
-  if (total) {
+  // Samé aplikácie: o nich hovorí upozornenie.
+  const removing = total > 0 && changed.every(isApp);
+  if (total && !removing) {
     const verb = plural.select(total) === "few" ? "Zmenia" : "Zmení";
     lines.push(`${verb} sa ${count(total, "voľba", "voľby", "volieb")}: ${where(account)}`);
   }
@@ -524,14 +527,18 @@ async function preview(ids, confirm) {
   }
   if (inComputer + unclear) lines.push("Windows sa pri tom opýta na povolenie.");
   if (!(total + unclear)) lines.push("Netreba zmeniť nič, všetko potrebné už je nastavené.");
-  drawSheet(total + unclear ? "Naozaj to nastaviť?" : "Netreba zmeniť nič", lines, NOW, rows);
-  byId("confirm").textContent = total
-    ? `Nastaviť ${count(total, "voľbu", "voľby", "volieb")}`
-    : "Skúsiť nastaviť";
+  const question = removing ? "Naozaj odobrať aplikácie?" : "Naozaj to nastaviť?";
+  drawSheet(total + unclear ? question : "Netreba zmeniť nič", lines, NOW, rows);
+  byId("confirm").textContent = removing
+    ? `Odobrať ${count(total, "aplikáciu", "aplikácie", "aplikácií")}`
+    : total
+      ? `Nastaviť ${count(total, "voľbu", "voľby", "volieb")}`
+      : "Skúsiť nastaviť";
   setMode(total + unclear ? "confirm" : "preview");
   if (mode === "preview") byId("run").hidden = true;
   const open = shown.find(({ drive }) => drive?.empty.checked);
-  if (open) byId("sheet-alert").textContent = `Pozor! ${open.finding.notes.join(" ")}`;
+  const alerts = [open ? `Pozor! ${open.finding.notes.join(" ")}` : "", cleanupWarning(changed)];
+  byId("sheet-alert").textContent = alerts.filter(Boolean).join(" ");
   asked = performance.now();
 }
 
@@ -603,10 +610,12 @@ async function work() {
   const undoing = mode !== "confirm";
   const close = mode === "confirm-close";
   const removing = mode === "confirm-uninstall";
+  const restoring = mode === "confirm-restore";
   busy = true;
   problem = "";
   const rows = previewed.map(({ id }) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
-  drawSheet(removing ? "Odinštalujem" : undoing ? "Vraciam zmeny" : "Nastavujem", [], BEFORE, rows);
+  const title = removing ? "Odinštalujem" : restoring ? "Vraciam aplikácie" : undoing ? "Vraciam zmeny" : "Nastavujem";
+  drawSheet(title, [], BEFORE, rows);
   const bar = byId("progress");
   bar.value = 0;
   byId("step").textContent = "Pripravuje sa…";
@@ -619,8 +628,8 @@ async function work() {
   // Hlásenie môže dobehnúť aj po konci práce, vtedy už súhrn neprekreslí.
   channel.onmessage = (message) => mode === "work" && progress(message);
   try {
-    summary = removing
-      ? await invoke("uninstall", { progress: channel })
+    summary = removing || restoring
+      ? await invoke(removing ? "uninstall" : "restore", { progress: channel })
       : undoing
         ? await invoke("undo", { close, progress: channel })
         : await invoke("apply", { choices: previewed, drive, password, progress: channel });

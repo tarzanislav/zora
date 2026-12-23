@@ -211,6 +211,15 @@ fn package_that_vanished_is_told_and_the_rest_returns() {
     assert!(summary.retry.is_empty());
     assert_eq!(*bench.account.own.borrow(), [WEATHER]);
     assert!(bench.planned().rows.is_empty());
+
+    // Keď už niet čo vrátiť, človek na to vie ZORE povedať, nech zabudne.
+    bench.clean(&bench.host(), &[], &[FORECAST]);
+    bench.account.computer.borrow_mut().clear();
+    let planned = bench.planned();
+    assert_eq!(planned.confirm, Some("Zabudnúť na ne"));
+    assert!(!planned.lines[0].contains("Internet"));
+    bench.give_back().unwrap();
+    assert!(bench.planned().confirm.is_none());
 }
 
 #[test]

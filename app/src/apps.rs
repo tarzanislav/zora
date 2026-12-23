@@ -182,7 +182,7 @@ fn returned(id: &str, outcome: Return, planned: bool) -> Finding {
         }
         Return::Unknown => {
             let reason = "táto verzia ZORY ju nepozná, vráť ju tou, ktorá ju odobrala";
-            Finding::new(id, Kind::Skipped, "Vynechané", Some(reason.to_owned()))
+            Finding::new(id, Kind::Unknown, "Neznáma", Some(reason.to_owned()))
         }
         Return::Failed(reason) if planned => {
             Finding::new(id, Kind::Unknown, "Nedá sa zistiť", Some(reason))
@@ -197,17 +197,27 @@ pub fn plan(cleanup: &Cleanup<'_>, data: &Path) -> Result<UndoPlan, String> {
         .into_iter()
         .map(|(id, family)| returned(&id, outlook(&family, cleanup.apps, cleanup.packages), true))
         .collect();
-    let lines: &[&str] = if rows.is_empty() {
-        &["ZORA z tvojho konta zatiaľ žiadnu aplikáciu neodobrala."]
-    } else {
-        &[
+    let some = rows
+        .iter()
+        .any(|row| matches!(row.kind, Kind::Change | Kind::Unknown));
+    let (lines, confirm): (&[&str], _) = if some {
+        let lines = &[
             "Vrátia sa aplikácie, ktoré ZORA z tvojho konta odobrala. Internet na to netreba.",
             "Ich pôvodné údaje, napríklad rozohrané hry, sa vrátiť nedajú.",
-        ]
+        ];
+        (lines, Some("Vrátiť aplikácie"))
+    } else if rows.is_empty() {
+        (
+            &["ZORA z tvojho konta zatiaľ žiadnu aplikáciu neodobrala."],
+            None,
+        )
+    } else {
+        let lines = &["Vrátiť už niet čo. Keď to potvrdíš, ZORA na tieto aplikácie zabudne."];
+        (lines, Some("Zabudnúť na ne"))
     };
     Ok(UndoPlan {
         lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-        confirm: (!rows.is_empty()).then_some("Vrátiť aplikácie"),
+        confirm,
         rows,
     })
 }
