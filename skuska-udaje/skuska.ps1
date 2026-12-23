@@ -153,7 +153,7 @@ function OpravaBeznymKontom($z) {
     Set-Content C:\podvrh2\oprava.ps1 "$prik`n`$p = Start-Process C:\Windows\System32\msiexec.exe '/fa $($z.kluc) /qn /norestart /l*v C:\podvrh2\oprava.log' -PassThru; `$null = `$p.Handle; if (`$p.WaitForExit(240000)) { `"kód `$(`$p.ExitCode)`" } else { 'neskončilo' } "
     Remove-Item C:\podvrh2\oprava.log, C:\podvrh2\oprava.txt -ErrorAction SilentlyContinue
     $od = Get-Date
-    $b = Start-Process (Get-Command pwsh).Source -Credential $script:bezne -WorkingDirectory C:\podvrh2 -LoadUserProfile -PassThru -RedirectStandardOutput C:\podvrh2\oprava.txt -ArgumentList '-NoProfile', '-NonInteractive', '-File', 'C:\podvrh2\oprava.ps1'
+    $b = Start-Process (Get-Process -Id $PID).Path -Credential $script:bezne -WorkingDirectory C:\podvrh2 -LoadUserProfile -PassThru -RedirectStandardOutput C:\podvrh2\oprava.txt -ArgumentList '-NoProfile', '-NonInteractive', '-File', 'C:\podvrh2\oprava.ps1'
     $null = $b.WaitForExit(300000)
     Pis "OPRAVA BEŽNÝM KONTOM msiexec /fa: $((Get-Content C:\podvrh2\oprava.txt -Raw -ErrorAction SilentlyContinue))"
     PisMsi C:\podvrh2\oprava.log 'oprava'
@@ -272,7 +272,7 @@ function Kolo($p, [string] $parametre, [int] $kolo) {
     if ($p.id -eq 'firefox' -and $kolo -eq 1) { PravidlaFirefoxu $p }
     if ($p.spusti) { Spusti $p }
     if ($p.id -eq 'sumatrapdf') { Pis "náhľad .pdf v Prieskumníkovi: <$(Predvolene '.pdf\ShellEx\{8895b1c6-b41f-4c1c-a562-0d564250836f}')>" }
-    if ($BezVisualC) { PisNajviac 'Visual C++ v System32 po inštalácii' (Get-ChildItem $sys -Filter *140*.dll | Where-Object Name -Match '^(msvcp|vcruntime|concrt|vccorlib)' | ForEach-Object { "$($_.Name) $($_.VersionInfo.FileVersion)" }) }
+    if ($BezVisualC) { PisNajviac 'Visual C++ v System32 po inštalácii' (Get-ChildItem $sys -Filter *140*.dll | Where-Object { $_.Name -match '^(msvcp|vcruntime|concrt|vccorlib)' -and $_.Name -notmatch 'clr0400' } | ForEach-Object { "$($_.Name) $($_.VersionInfo.FileVersion)" }) }
     if ($p.id -like 'temurin*') { Pis "java: $((& "$pf\$($p.priecinok)\bin\java.exe" -version 2>&1) -join ' / ')"; Pis "HKCR .jar: <$(Predvolene '.jar')> príkaz <$(Predvolene 'jarfile\shell\open\command')>" }
     if (-not $z) { Pis 'NEDÁ SA ODINŠTALOVAŤ: v zozname nie je'; return }
     if ($podvrh) { OpravaBeznymKontom $z }
@@ -303,11 +303,12 @@ foreach ($p in $poradie) {
 }
 if ($BezVisualC) {
     # Napodobí čistý počítač, na ktorom Visual C++ nie je.
-    foreach ($x in Get-ChildItem $sys -Filter *140*.dll | Where-Object Name -Match '^(msvcp|vcruntime|concrt|vccorlib)') {
+    foreach ($x in Get-ChildItem $sys -Filter *140*.dll | Where-Object { $_.Name -match '^(msvcp|vcruntime|concrt|vccorlib)' -and $_.Name -notmatch 'clr0400' }) {
         takeown /f $x.FullName /a | Out-Null; icacls $x.FullName /grant '*S-1-5-32-544:F' /Q | Out-Null
         try { Move-Item $x.FullName "$praca\$($x.Name).mimo" } catch { Pis "nedá sa odložiť $($x.Name): $_" }
     }
-    Pis 'Knižnice Visual C++ zo System32 sú odložené.'
+    $env:Path = "$sys;C:\Windows;$sys\Wbem"
+    Pis "Knižnice Visual C++ zo System32 sú odložené: $((Get-ChildItem $praca -Filter *.mimo -Name) -join ' ')"
 }
 # Čo sa mení aj samo od seba, sa nepočíta.
 $n0 = Fotka; Start-Sleep 45; $n1 = Fotka
