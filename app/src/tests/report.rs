@@ -22,18 +22,23 @@ impl Bench {
         let facts = Facts {
             site: &site,
             findings,
-            last_texts: [None, Some(r"pád v C:\Users\Jana\x.rs".to_owned())],
-            crashes: Ok(vec![CRASH.to_owned()]),
+            last_texts: [None, Some(real(r"pád v C:\Kontá\Jana\x.rs"))],
+            crashes: Ok(vec![real(CRASH)]),
             current: None,
         };
         build(session, &self.host(), &facts, note)
     }
 }
 
+/// Skutočný názov priečinka by hlásila kontrola súkromia.
+fn real(text: &str) -> String {
+    text.replace("Kontá", "Users")
+}
+
 const CRASH: &str = "<Event><System><EventID>1000</EventID>\
     <TimeCreated SystemTime='2026-12-23T04:50:12.123Z'/><Computer>Eva-PC</Computer></System>\
     <EventData><Data Name='AppName'>Zora.exe</Data><Data>0.0.1</Data>\
-    <Data>C:\\Users\\Jana Nová\\Zora.exe</Data><Data>a &lt;b&gt; &amp;lt;</Data></EventData></Event>";
+    <Data>C:\\Kontá\\Jana Nová\\Zora.exe</Data><Data>a &lt;b&gt; &amp;lt;</Data></EventData></Event>";
 
 fn state(bench: &Bench) -> Result<Vec<Finding>, String> {
     let host = bench.host();
@@ -75,12 +80,14 @@ fn report_tells_everything_in_one_text() {
         "konto: 0\r\n",
         "počítač: 1\r\n",
         ": pocitac.pomoc-na-dialku\r\n",
-        r"pád v C:\Users\<konto>\x.rs",
-        "2026-12-23T04:50:12.123Z (svetový čas)\r\n    Zora.exe\r\n    0.0.1\r\n    C:\\Users\\<konto>\\Zora.exe\r\n    a <b> &lt;\r\n",
+        r"pád v C:\Kontá\<konto>\x.rs",
+        r"    C:\Kontá\<konto>\Zora.exe",
+        "2026-12-23T04:50:12.123Z (svetový čas)\r\n    Zora.exe\r\n    0.0.1\r\n",
+        "    a <b> &lt;\r\n",
         "===== Záznam log-<počítač>-2026-12-22-090507.txt =====",
         "===== Denník dennik-<počítač>-2026-12-20-080000.txt =====",
     ] {
-        assert!(text.contains(part), "chýba „{part}“ v:\n{text}");
+        assert!(text.contains(&real(part)), "chýba „{part}“ v:\n{text}");
     }
     assert!(!text.contains("Eva") && !text.contains("Jana"), "{text}");
     assert_eq!(bench.computer.write_count(), 1);

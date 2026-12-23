@@ -113,7 +113,7 @@ Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skorš
 
 ## Čo smie stránka okna
 
-Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto pätnásť príkazov, iné povolenie nemá:
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto dvadsať príkazov, iné povolenie nemá:
 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
@@ -125,13 +125,18 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `uninstall` | nič | odinštaluje ich; ktoré to sú, určuje záznam na počítači |
 | `last` | nič | ukáže, čo by sa vrátilo, iba číta |
 | `undo` | či beh po pokuse uzavrieť | vráti posledný beh; ktorý to je, určuje záznam na počítači |
-| `show_log` | nič | požiada Prieskumníka, aby ukázal posledný záznam; súbor sa neotvorí |
+| `show_log` | nič | požiada Prieskumníka, aby ukázal posledný záznam alebo správu, inak denník; súbor sa neotvorí |
 | `profiles` | nič | vypíše názvy profilov na dvoch miestach |
 | `load_profile` | názov profilu a ktoré z dvoch miest | prečíta a overí ho, výber zmení až stránka |
 | `save_profile` | názov, miesto, vzhľad a výber | uloží ho; existujúci prepíše iba po potvrdení |
 | `audit` | nič | zistí prehľad počítača a stav volieb a zostaví z nich návrh, iba číta |
 | `open_settings` | jedno z troch označení | otvorí voliteľné aktualizácie, úložisko alebo programy po štarte v Nastaveniach Windows |
 | `restart` | nič | požiada Windows o bežný reštart, ak ho potrebuje posledný beh a nič nebeží |
+| `note_activity` | druh činnosti, označenie a krátky text, pri chybe stránky jej text | zapíše riadok do denníka, iné neurobí nič |
+| `keep_diary` | áno alebo nie | zapne alebo vypne denník pre konto |
+| `clear_diaries` | nič | zmaže denníky tohto počítača; ktoré to sú, určuje program |
+| `preview_report` | poznámku človeka | zloží správu pre vývojára a vráti jej text, neuloží nič |
+| `save_report` | poznámku a či ju človek prezeral | uloží ju ako nový súbor do `logy` a vráti, kde je |
 
 - Označenia sa hľadajú v katalógu, neznáme alebo opakované sa odmietnu. Názov smie byť iba pri voľbe, ktorá si ho pýta, a rovnako písmeno, cesta v sieti a meno. Inú cestu, adresu, príkaz ani hodnotu stránka poslať nevie.
 - `apply`, `undo` a `uninstall` posielajú priebeh kanálom, ktorý si stránka vytvorí pri volaní. Všeobecné udalosti Tauri povolené nie sú.
@@ -194,6 +199,7 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 - Najviac 64 KB, UTF-8, žiadne pole ani voľba dvakrát. Pri jedinej chybe sa odmietne celý. ZORA povie, čo je zle a kde (riadok alebo poradie voľby), z obsahu súboru neukáže nič.
 - **Heslo:** formát preň nemá miesto. Zo sieťového disku sa uloží iba písmeno, cesta a meno; heslo stránka pri ukladaní ani neposiela a program by také pole odmietol. Súbor s poľom, ktorého názov hovorí o hesle, sa odmietne celý, aj keby bol inak v poriadku. Heslo zapísané pod iným názvom alebo ako názov skupiny ZORA rozpoznať nevie.
 - Voľba, ktorú táto verzia nepozná, sa vynechá a povie sa to.
+- Pole `dennik` hovorí, či si ZORA má písať podrobný denník. ZORA ho zapíše, iba keď je denník vypnutý; taký profil má verziu formátu 2. Staršie profily platia bez zmeny.
 - Stránka posiela iba názov: písmená latinky, číslice, medzera, pomlčka a podčiarkovník, najviac 40 znakov, nie vyhradené meno Windows. Cestu z neho zloží program, a to iba vedľa seba alebo do `%LOCALAPPDATA%\Zora\profily`.
 - Odkaz namiesto súboru sa neprečíta a cez odkaz sa nezapíše. Ukladá sa cez dočasný súbor a premenovanie.
 - Načítanie nič nenastaví. Zmeny treba potvrdiť tak ako vždy, preto aj cudzí `Zora.json` vedľa programu iba ponúkne iný výber.
@@ -205,7 +211,7 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 
 - **Pod prihláseným kontom** platí všetko ako pri okne: konto mení program sám, počítač skrytá časť po jednom potvrdení UAC. Kde nikto nie je pri obrazovke (relácia 0), sa nepýta a voľby počítača vynechá.
 - **S právami správcu alebo pod kontom SYSTEM** vykoná žiadosť ten istý kód ako v skrytej časti (`serve`): voľby hľadá vo vlastnom katalógu, texty overí znova a pôvodný stav uloží do `HKLM`. Skrytá časť profil nečíta a jej reč sa nezmenila.
-- S týmito právami ZORA nezapíše do profilu konta ani vedľa programu nič, ani záznam: bežné konto by tam mohlo nastražiť odkaz. Z priečinka programu číta jedine zvolený profil. Krátky výsledok posledného behu (najviac 4000 znakov, bez mien) je v `HKLM\SOFTWARE\Zora`, hodnota `PoslednyBeh`; prečíta ho každý, zapíše iba správca.
+- S týmito právami ZORA nezapíše do profilu konta ani vedľa programu nič, ani záznam a denník: bežné konto by tam mohlo nastražiť odkaz. Z priečinka programu číta jedine zvolený profil. Krátky výsledok posledného behu (najviac 4000 znakov, bez mien) je v `HKLM\SOFTWARE\Zora`, hodnota `PoslednyBeh`; prečíta ho každý, zapíše iba správca.
 - **Voľby konta** sa s právami správcu vynechajú vždy, aj vstavanému správcovi a pri vypnutom UAC. Povie to kód 6 (pri inej chybe 2 alebo 3) aj výsledok.
 - **Názov počítača** sa nastaví iba z profilu, ktorý sa volá rovnako, napríklad `PC-01.json`. Zo spoločného profilu sa vynechá, inak by ho dostalo viac počítačov.
 - **Sieťový disk** sa vynechá, aj keď v profile je: heslo k nemu tam nikdy nie je a pýtať sa niet koho. **Programy** tiež, ich zoznam nemá kto potvrdiť.
@@ -217,11 +223,35 @@ Profil (`*.json`) je uložený výber. Môže prísť od kohokoľvek, preto je t
 
 **Kto spúšťa ZORU hromadne, ručí za priečinok.** Kto môže meniť `Zora.exe` alebo profil vedľa neho, rozhodne, čo sa s právami správcu spustí. Priečinok má byť pre bežné kontá iba na čítanie.
 
+## Denník a správa pre vývojára
+
+Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kópia v `logy` vedľa programu. Predvolene je zapnutý. Správa (`sprava-…`) vznikne iba na žiadosť človeka alebo keď sa okno nepodarí otvoriť. Nič z toho ZORA nikam neposiela.
+
+**Čo v denníku je:** verzia a commit, vydanie Windows, práva, druh miesta, odkiaľ program beží, verzia WebView2, čo človek stlačil a zaškrtol (označeniami), každý príkaz stránky s trvaním, výsledkom a textom chyby, čo sa nedalo zistiť, každý zápis (miesto, nie hodnota), začiatok, koniec a kód skrytej časti, odkaz na záznam behu, pády.
+
+**Čo v ňom nie je:** heslo, texty z polí (iba že sa do poľa písalo), hodnoty nastavení, meno konta a počítača, cesty v sieti, priečinky iných kont a názov profilu. Premenlivý text prejde čistením, v texte chyby sa nahradí aj to, čo človek práve napísal. Čistenie nahrádza známe texty: meno iného človeka, ktoré by Windows vložil do chyby mimo cesty, nespozná. V správe je navyše poznámka človeka; heslo, ktoré do nej sám napíše, ZORA rozpoznať nevie, preto pred tým pri poli varuje.
+
+| Kto a čo skúsi | Čo tomu bráni |
+|---|---|
+| Ovládne stránku a zaplaví denník alebo v ňom napodobní riadky | Hlásenie má pevný tvar. Označenie smie mať iba písmená, číslice, bodku, pomlčku a podčiarkovník, text sa skráti, chýb stránky je najviac 20 po 2 000 znakov a stránka spolu nezaplní viac než polovicu denníka. Riadiace znaky, iné konce riadka a znaky, ktoré menia smer textu, sa nahradia medzerou. |
+| Zaplní disk | Denník má najviac 512 KB, uchová sa posledných 10 z každého počítača, správa má najviac 2 MB a zo záznamu behu 200 KB. |
+| Nastraží odkaz v `logy` | Platia rovnaké pravidlá ako pre záznam: priečinok nesmie byť odkaz, vzniká vždy nový súbor a do správy sa cez odkaz nečíta. Pri mazaní sa odkazy vynechajú. |
+| Spustí `--sprava` s právami správcu | Správa nevznikne a okienko vysvetlí prečo. Platí to isté pravidlo ako pre otvorenie okna, takže kontu, ktoré má práva správcu stále, na vlastnej ploche vznikne. |
+| Podstrčí profil, ktorý denník vypne | Denník sa vypne iba pre spustenie s týmto profilom a okno to povie. Záznam zmien, záznam na vrátenie ani údaj o páde vypnúť nevie. |
+
+**Pád skrytej časti** sa zapíše do `HKLM\SOFTWARE\Zora`, hodnota `PoslednaChyba` (najviac 1 000 znakov, bez mien). Do súborov konta táto časť nezapisuje a cez kanál sa pád neposiela: spojenie môže byť práve uprostred správy a jej reč sa kvôli tomu nezmenila. Okno údaj prečíta, keď skrytá časť skončí s kódom 101.
+
+**Vypnutý denník:** súbor nevznikne, okrem prípadu, keď program spadne alebo sa okno neotvorí. Násilné ukončenie sa vtedy spoznať nedá.
+
+**Minulé spustenie:** keď posledný denník nemá koniec, okno ponúkne správu. Odhlásenie a bežné vypnutie Windows oknu ohlási, to je normálny koniec. Keď sa počítač medzitým reštartoval bez toho, napríklad po výpadku prúdu, ZORA nič neponúkne.
+
+**Pády, ktoré denník nezachytí:** keď program ukončí Windows alebo iný program, ostane denník bez konca. Dôvod potom môže byť v prehliadači udalostí, správa z neho preberie posledných päť pádov `Zora.exe`, iba názov, verziu, kód a cestu bez mena.
+
 ## Čo po ZORE ostane
 
-- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinky `logy` a `profily`, zámok a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno. Beží v súkromnom režime, takže texty z okna si neukladá.
+- `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinky `logy` a `profily`, zámok, prázdny súbor `dennik-vypnuty`, ak si denník vypol, a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno. Beží v súkromnom režime, takže texty z okna si neukladá.
 - Ak si pripojil sieťový disk: údaje k serveru v Správcovi poverení s poznámkou „ZORA“ a `HKCU\Network\<písmeno>`. Oboje zmizne po vrátení. Prieskumník si môže disk poznačiť aj sám.
-- `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh`. Keď skrytú časť niečo ukončí hneď po začatí behu, ostane po nej prázdny záznam; pri vracaní sa preskočí.
+- `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh` a po páde skrytej časti `PoslednaChyba`. Keď skrytú časť niečo ukončí hneď po začatí behu, ostane po nej prázdny záznam; pri vracaní sa preskočí.
 - Ak ZORA pridala program: `HKLM\SOFTWARE\Zora\Programy\<označenie>` s názvom, verziou a miestom v zozname nainštalovaných. Zmizne po odinštalovaní cez ZORU. Po výpadku počas inštalácie aj priečinok `Program Files\Zora-<číslice>`, uprace ho ďalšia inštalácia alebo odinštalovanie.
 - Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať, a profily, ktoré si tam človek uložil. Nič iné tam ZORA nedáva.

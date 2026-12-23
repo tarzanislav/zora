@@ -324,6 +324,8 @@ fn save_profile(
 #[tauri::command(async)]
 fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Suggestion, String> {
     diary::command("audit", &[], || {
+        #[cfg(all(windows, feature = "skusobny-pad"))]
+        zora_helper::windows::crash_on_purpose("prikaz");
         let made: Suggestion = program.with(&catalog, 0, |_, host| {
             suggestion::suggest(&(host.about)(), &catalog.settings, host.words.system)
         })??;
@@ -365,6 +367,10 @@ fn restart(
 /// Čo človek v okne urobil a chyby v kóde stránky. Iba sa zapíše do denníka, s pevným limitom.
 #[tauri::command]
 fn note_activity(activity: Activity) {
+    #[cfg(all(windows, feature = "skusobny-pad"))]
+    if activity.is_press("show") {
+        zora_helper::windows::crash_on_purpose("okno");
+    }
     diary::activity(&activity);
 }
 

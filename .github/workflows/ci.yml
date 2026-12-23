@@ -216,6 +216,24 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe
+      # Ten istý program, ktorý vie na povel spadnúť. Nikam sa neukladá, vydanie ho nemá.
+      - name: Zostavenie, ktoré naschvál spadne
+        run: |
+          mkdir -p "$RUNNER_TEMP/pad"
+          cp target/release/Zora.exe "$RUNNER_TEMP/pad/Zora.exe"
+          cargo build --release --locked -p zora-app --features skusobny-pad 2>&1 | sed -E -f .github/anotacie.sed
+          cp target/release/Zora.exe "$RUNNER_TEMP/pad/spadne.exe"
+      - name: Denník a správa pre vývojára
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/dennik.ps1 -Zora "$env:RUNNER_TEMP/pad/Zora.exe" -Pad "$env:RUNNER_TEMP/pad/spadne.exe" -Ukazky "$env:RUNNER_TEMP/ukazky"
+      # Skutočná správa na prezretie. Mená v nej nie sú, stráži to predošlý krok.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Priklad-spravy
+          path: ${{ runner.temp }}/ukazky/
+          retention-days: 7
 
   # Zvlášť a na čistom stroji: na chvíľu zabuduje do zora-cli vlastný zoznam programov a verí vlastnému
   # certifikátu.

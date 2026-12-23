@@ -72,7 +72,7 @@ try {
     Nadpis 'Hotovo' 300
     Over (-not (Test-Path $ciel) -and -not (Test-Path HKLM:\SOFTWARE\Zora\Programy)) 'program alebo záznam ostal'
     Zatvor
-    $zaznam = (Get-ChildItem "$env:LOCALAPPDATA\Zora\logy" | Sort-Object CreationTimeUtc | Select-Object -First 1 | Get-Content -Raw)
+    $zaznam = (Get-ChildItem "$env:LOCALAPPDATA\Zora\logy\log-*" | Sort-Object CreationTimeUtc | Select-Object -First 1 | Get-Content -Raw)
     Over ($zaznam.Contains("Sťahuje sa $($jeden.name) $($jeden.version)") -and -not $zaznam.Contains($env:USERNAME)) "záznam: $zaznam"
     Over (-not (Test-Path "$env:LOCALAPPDATA\Zora\programy")) 'ostal stiahnutý súbor'
     Oznam notice 'Program cez okno' "$($jeden.name) $($jeden.version): $suhrn`n$zaznam"

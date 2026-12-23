@@ -84,6 +84,10 @@
 - Údaje o programe starnú: po čase ZORA upozorní a potom ho prestane inštalovať, kým nevyjde novšia ZORA. Po novšej ZORE už staršia nenainštaluje nič. Programy sa dajú uložiť do profilu; bez otázok sa neinštalujú.
 - Zoznam programov kontroluje GitHub: pri každej zmene a raz týždenne stiahne pravé súbory od vydavateľov, porovná odtlačok aj podpis, nainštaluje ich a odinštaluje.
 - `zora-cli` pozná programy v príkazoch `ukaz` a `nastav` a má príkaz `odinstaluj`.
+- Podrobný denník každého spustenia okna aj behu bez otázok: činnosti človeka, kroky programu, trvanie a chyby. Píše sa po riadkoch, ostane teda aj po páde, a po násilnom konci to ďalšie spustenie povie. Heslá, texty z polí, mená a cesty v sieti v ňom nie sú, ostáva posledných 10.
+- „Správa pre vývojára“: jeden súbor s prehľadom počítača, stavom volieb, poslednými záznamami, denníkmi a pádmi. Dá sa prezrieť a nikam sa neposiela. Bez okna ju vytvorí `Zora.exe --sprava`.
+- Ponuka „Nastavenia“: denník sa dá vypnúť aj zmazať. Voľba platí pre konto a ukladá sa do profilu, staršie profily platia ďalej.
+- Keď sa okno neotvorí, okienko povie prečo a kde je denník a správa. Vlastná chyba príkazu okno nezasekne.
 - Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Okno ho zatiaľ nepoužíva a kľúče ešte nie sú nastavené, takže overenie vždy zlyhá a vydanie sa nedá zostaviť.
 - Skripty, ktorými vlastník vytvorí kľúče, podpíše vydanie a nezávisle ho overí. Postup je v `docs/vydanie.md`.
 - Program v sebe nesie verziu, commit a verejné kľúče ako čitateľný text; stráži to `verify-exe`.

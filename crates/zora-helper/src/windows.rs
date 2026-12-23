@@ -268,8 +268,23 @@ impl Source for Internet {
     }
 }
 
+/// Spadne, keď sa program volá `pad-<place>.exe`. Iba v skúšobnom zostavení.
+#[cfg(feature = "skusobny-pad")]
+#[allow(clippy::panic)]
+pub fn crash_on_purpose(place: &str) {
+    let program = std::env::current_exe().unwrap_or_default();
+    if program
+        .file_stem()
+        .is_some_and(|name| *name == *format!("pad-{place}"))
+    {
+        panic!("naschvál, {place}");
+    }
+}
+
 /// Celá práca skrytej časti na tomto počítači.
 fn serve_computer(link: &mut dyn Link) -> Result<(), String> {
+    #[cfg(feature = "skusobny-pad")]
+    crash_on_purpose("skryta-cast");
     let catalog = embedded().map_err(|_| "katalóg je chybný")?;
     let programs = programs().map_err(|_| "zoznam programov je chybný")?;
     let helper = Helper {

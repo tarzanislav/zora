@@ -46,6 +46,14 @@ Pod prihláseným kontom je záznam v priečinku `logy` vedľa programu, ak sa t
 
 Beh vrátiš na danom počítači v okne cez „Vrátiť zmeny“, aj ten s právami správcu. Sieťový disk sa bez otázok nepripája a počítač sa bez otázok nereštartuje nikdy, záznam iba povie, že to treba.
 
+## Keď niečo nefunguje
+
+1. V okne otvor „Nastavenia“ (koliesko hore), napíš, čo sa stalo, a stlač „Vytvoriť správu“. Vznikne jeden súbor `sprava-<počítač>-<dátum>.txt` v priečinku `logy` vedľa programu, alebo v `%LOCALAPPDATA%\Zora`, keď sa vedľa programu zapisovať nedá. Obsah si vieš najprv prezrieť. ZORA ho nikam neposiela, pošli ho vývojárovi sám.
+2. Keď sa okno neotvorí alebo ostane prázdne, stlač Win + R a napíš cestu k programu, medzeru a `--sprava`, teda `<cesta>\Zora.exe --sprava`. Správa vznikne bez okna a okienko povie, kde je.
+3. Keď nejde ani to, pošli celý priečinok `logy`.
+
+ZORA si píše podrobný denník: čo si v okne stlačil, čo robila ona, ako dlho a čo zlyhalo. Heslo, texty z polí, meno konta, názov počítača ani cesty v sieti v ňom nie sú. Uchová posledných 10 denníkov. V „Nastaveniach“ sa dá vypnúť aj zmazať; vypnutie sa uloží aj do profilu. Záznam o tom, čo ZORA na počítači zmenila, vzniká vždy.
+
 ## Čo má vedieť
 
 - Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.

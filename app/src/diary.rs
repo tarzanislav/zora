@@ -442,6 +442,14 @@ pub struct Activity {
     text: String,
 }
 
+#[cfg(feature = "skusobny-pad")]
+impl Activity {
+    /// Či človek stlačil toto tlačidlo.
+    pub fn is_press(&self, id: &str) -> bool {
+        self.what == What::Press && self.id == id
+    }
+}
+
 /// Druh hlásenia.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -632,10 +640,13 @@ enum Previous {
 }
 
 fn previous(data: &Path, computer: &str) -> Previous {
-    let mut diaries = all(data, computer).into_iter();
-    let Some(last) = diaries.find(|path| !site::is_written(path)) else {
+    let Some(last) = all(data, computer).into_iter().next() else {
         return Previous::Fine;
     };
+    // Píše ho iné okno, ktoré ešte beží. O spustení pred ním už povedalo samo.
+    if site::is_written(&last) {
+        return Previous::Fine;
+    }
     // Keď sa prečítať nedá, nič sa netvrdí.
     let Ok(text) = read(&last, 2 * LIMIT) else {
         return Previous::Fine;

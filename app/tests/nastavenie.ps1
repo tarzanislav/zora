@@ -29,7 +29,7 @@ $dobre = [Collections.Generic.List[string]]::new()
 
 function Zaznamy { Get-ChildItem HKLM:\SOFTWARE\Zora -ErrorAction SilentlyContinue }
 function ZaznamyKonta { Get-ChildItem "$profil\*.json" -ErrorAction SilentlyContinue }
-function NajnovsiLog { Get-ChildItem "$profil\logy" | Sort-Object CreationTimeUtc, Name | Select-Object -Last 1 }
+function NajnovsiLog { Get-ChildItem "$profil\logy\log-*" | Sort-Object CreationTimeUtc, Name | Select-Object -Last 1 }
 
 # Overí posledný záznam pre človeka v oboch kópiách a vráti jeho text.
 function Log([string] $koniec) {

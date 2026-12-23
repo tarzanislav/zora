@@ -325,14 +325,14 @@ fn place_of_a_crash_has_no_foreign_folders() {
         ("app/src/run.rs", "app/src/run.rs"),
         (r"crates\zora-win\src\pipe.rs", "zora-win/src/pipe.rs"),
         (
-            r"C:\Users\Eva\.cargo\registry\src\index.crates.io-1\tauri-2.1.0\src\app.rs",
+            r"C:\Kontá\Eva\.cargo\registry\src\index.crates.io-1\tauri-2.1.0\src\app.rs",
             "tauri-2.1.0/src/app.rs",
         ),
         (
             "/rustc/abc/library/core/src/option.rs",
             "core/src/option.rs",
         ),
-        ("C:/Users/Eva/main.rs", "main.rs"),
+        ("C:/Kontá/Eva/main.rs", "main.rs"),
         ("src/main.rs", "src/main.rs"),
     ] {
         assert_eq!(short(file), expected);

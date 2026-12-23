@@ -168,6 +168,20 @@ fn window_has_only_known_commands() {
     }
 }
 
+/// Program, ktorý naschvál spadne, je iba na skúšku denníka.
+#[test]
+fn released_program_never_crashes_on_purpose() {
+    let release = [
+        include_str!("../../.github/actions/zostavenie/action.yml"),
+        include_str!("../../.github/workflows/vydanie.yml"),
+        include_str!("../../.cargo/config.toml"),
+    ];
+    for sign in ["skusobny", "--features", "--all-features"] {
+        assert!(!release.concat().contains(sign));
+    }
+    assert!(!include_str!("../Cargo.toml").contains("default ="));
+}
+
 /// Bez obalu by príkaz v denníku chýbal a jeho pád by stránku nechal navždy čakať.
 #[test]
 fn every_command_is_in_the_diary() {

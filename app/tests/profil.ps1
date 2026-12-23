@@ -59,7 +59,7 @@ function BezMien([string] $text) {
 }
 
 function Zaznam([string] $priecinok) {
-    $text = BezMien (Get-ChildItem "$priecinok\logy" | Sort-Object LastWriteTimeUtc | Select-Object -Last 1 | Get-Content -Raw)
+    $text = BezMien (Get-ChildItem "$priecinok\logy\log-*" | Sort-Object LastWriteTimeUtc | Select-Object -Last 1 | Get-Content -Raw)
     Over $text.EndsWith("Koniec záznamu.`r`n") "záznam nie je celý: $text"
     $text
 }
@@ -141,7 +141,7 @@ try {
     Stlac (Tlacidlo '^Uložiť profil$')
     Ulozene 'Dielňa 2'
     Zatvor
-    Over (((Get-ChildItem $vedla -Name | Sort-Object) -join ', ') -eq 'Dielňa 2.json, Zora.exe, Zora.json') "vedľa programu je: $((Get-ChildItem $vedla -Name) -join ', ')"
+    Over (((Get-ChildItem $vedla -Name | Sort-Object) -join ', ') -eq 'Dielňa 2.json, logy, Zora.exe, Zora.json') "vedľa programu je: $((Get-ChildItem $vedla -Name) -join ', ')"
 
     # ---- nové okno ho načíta samo ----
     Spusti
@@ -187,7 +187,7 @@ try {
     $znova = BezOtazok '--bez-otazok "Dielňa 2"'
     $ukazka = BezOtazok '--iba-ukaz Zora'
     PytajSa $false
-    $logov = @(Get-ChildItem "$profil\logy", "$vedla\logy" -Name)
+    $logov = @(Get-ChildItem "$profil\logy\log-*", "$vedla\logy\log-*" -Name)
     Over ($logov.Count -eq 4 -and @($logov -like '*-bez-zmeny.txt').Count -eq 2 -and (Behy) -eq 1) "opakované behy hromadia záznamy: $($logov -join ', '); v registri $(Behy)"
     Over ("$znova $ukazka" -eq '0 0') "druhý beh a ukážka, keď niet čo meniť: $znova $ukazka"
     Rovnake $plne (StavPocitaca) 'druhý beh niečo zmenil'
