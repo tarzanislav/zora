@@ -6,6 +6,7 @@
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 pub mod apply;
+pub mod audit;
 pub mod catalog;
 pub mod choice;
 pub mod computer;
@@ -20,6 +21,7 @@ pub mod secret;
 pub mod sounds;
 pub mod state;
 pub mod system;
+pub mod templates;
 
 /// Správa o priebehu pre okno alebo textový režim.
 #[derive(Debug)]

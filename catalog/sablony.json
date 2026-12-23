@@ -1,0 +1,139 @@
+{
+  "format": 1,
+  "base": [
+    {
+      "ids": ["konto.bez-reklam", "pocitac.bez-noviniek-vo-hladani"],
+      "why": "ponuky, tipy a novinky pri práci iba vyrušujú"
+    },
+    {
+      "ids": ["konto.hladanie-bez-webu", "pocitac.bez-reklamneho-id", "pocitac.telemetria-na-minimum", "pocitac.pady-programov"],
+      "why": "z počítača má odchádzať iba to, čo je naozaj potrebné"
+    },
+    {
+      "ids": ["pocitac.edge-na-pozadi"],
+      "why": "Edge má bežať, iba keď ho používaš"
+    },
+    {
+      "ids": ["pocitac.edge-bez-uvodu", "pocitac.edge-bez-doplnkov"],
+      "why": "prehliadač sa potom otvorí rovno, bez sprievodcu, ponúk a noviniek"
+    },
+    {
+      "ids": ["pocitac.automaticke-prehravanie", "pocitac.pomoc-na-dialku", "pocitac.vzdialeny-register"],
+      "why": "ich bežne netreba a do počítača potom vedie o cestu menej"
+    },
+    {
+      "ids": ["pocitac.nepotrebne-sluzby"],
+      "why": "fax, peňaženku ani mapy bez internetu skoro nikto nepoužíva"
+    },
+    {
+      "ids": ["pocitac.nove-konta"],
+      "why": "ďalšie konto je potom pripravené hneď a bez otázok"
+    },
+    {
+      "ids": ["konto.pripony-suborov"],
+      "why": "podľa prípony spoznáš program, ktorý sa vydáva za dokument"
+    }
+  ],
+  "templates": [
+    {
+      "computer": "weaker",
+      "name": "Slabý počítač",
+      "description": "Pre starší počítač, ktorý má ešte poslúžiť. Vypne ozdoby a to, čo beží samo a nepoužívaš to. Najviac by pomohol disk SSD a viac pamäte.",
+      "add": [
+        {
+          "ids": ["konto.bez-animacii", "konto.bez-priehladnosti"],
+          "why": "ozdoby berú slabšiemu počítaču výkon, ktorý mu chýba inde"
+        },
+        {
+          "ids": ["pocitac.sluzby-xbox"],
+          "why": "potrebujú ich iba hry"
+        },
+        {
+          "ids": ["pocitac.obrazovka-spanok"],
+          "why": "obrazovka sa vypne sama a dlhú prácu v sieti nič nepreruší"
+        },
+        {
+          "ids": ["pocitac.veko-tlacidlo"],
+          "why": "zatvorený notebook v sieti prácu dokončí a tlačidlo počítač naozaj vypne"
+        }
+      ],
+      "by_computer": ["pocitac.sluzby-telefonu"],
+      "leave": [
+        {
+          "ids": ["pocitac.spanok-v-sieti"],
+          "why": "slabší počítač robí dlhšie a spánok by mu prácu prerušil"
+        }
+      ]
+    },
+    {
+      "computer": "ordinary",
+      "name": "Kancelársky počítač",
+      "description": "Na písanie, internet, poštu a tlač. Vypne reklamy, ponuky a vyrušovanie; hľadanie a vzhľad ostávajú. Rýchlosť sa tým nemení, ide o pokoj pri práci.",
+      "add": [
+        {
+          "ids": ["pocitac.sluzby-xbox"],
+          "why": "potrebujú ich iba hry"
+        },
+        {
+          "ids": ["pocitac.obrazovka-spanok"],
+          "why": "obrazovka sa vypne sama a počítač v sieti ostane dostupný aj na diaľku"
+        },
+        {
+          "ids": ["pocitac.veko-tlacidlo"],
+          "why": "zatvorený notebook v sieti prácu dokončí a tlačidlo počítač naozaj vypne"
+        }
+      ],
+      "by_computer": ["pocitac.sluzby-telefonu"],
+      "leave": [
+        {
+          "ids": ["konto.bez-animacii", "konto.bez-priehladnosti"],
+          "why": "počítač ich zvládne a rozdiel by si nespozoroval"
+        },
+        {
+          "ids": ["pocitac.spanok-v-sieti"],
+          "why": "zaspatý počítač nie je dostupný na diaľku ani cez zdieľané priečinky"
+        }
+      ]
+    },
+    {
+      "computer": "strong",
+      "name": "Výkonný počítač",
+      "description": "Výkonu má dosť, tak nech ním neplytvá. Vzhľad ostáva, vypne sa iba to, čo beží zbytočne, a po dlhšej nečinnosti počítač zaspí.",
+      "add": [
+        {
+          "ids": ["pocitac.spanok-v-sieti"],
+          "why": "výkonný počítač míňa viac elektriny, aj keď pri ňom nikto nie je"
+        }
+      ],
+      "by_computer": ["pocitac.veko-tlacidlo"],
+      "leave": [
+        {
+          "ids": ["konto.bez-animacii", "konto.bez-priehladnosti"],
+          "why": "počítač ich zvládne a rozdiel by si nespozoroval"
+        },
+        {
+          "ids": ["pocitac.obrazovka-spanok"],
+          "why": "počítač by v sieti nezaspal nikdy"
+        },
+        {
+          "ids": ["pocitac.sluzby-xbox"],
+          "why": "hry ich môžu potrebovať; ak na počítači nehráš, zaškrtni ju"
+        },
+        {
+          "ids": ["pocitac.sluzby-telefonu"],
+          "why": "výkonu to nepridá a mobilný hotspot sa môže hodiť"
+        }
+      ]
+    }
+  ],
+  "outside": [
+    {
+      "ids": ["pocitac.casove-pasmo", "pocitac.nazov-disku", "pocitac.skupina", "pocitac.nazov", "konto.sietovy-disk"],
+      "why": "každý počítač ich má mať podľa seba; vyber a vyplň ich sám"
+    },
+    {
+      "ids": ["konto.ikony-na-ploche", "konto.moznosti-priecinka", "pocitac.start-bez-odporucani", "pocitac.hladanie-ako-ikona", "pocitac.bez-zobrazenia-uloh", "konto.bez-zvukov", "pocitac.bez-zvuku-pri-spusteni", "konto.lepkave-klavesy"],
+      "why": "je to vec vkusu; vyber si, čo ti vyhovuje"
+    }
+  ]
+}

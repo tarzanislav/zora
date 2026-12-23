@@ -440,7 +440,7 @@ pub(crate) fn is_time_zone_id(id: &str) -> bool {
         })
 }
 
-fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<String>) {
+pub(crate) fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<String>) {
     if text.is_empty() || text.trim() != text {
         out.push(format!("{what} je prázdny alebo má na kraji medzeru"));
     }

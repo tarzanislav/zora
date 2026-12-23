@@ -3,7 +3,8 @@
 //! disky a údaje k nim, prehľad počítača, reštart, práva a spojenie s druhou časťou programu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA iba samu seba; Prieskumníka vie
-//! požiadať, aby ukázal súbor, ten sa však pritom neotvorí.
+//! požiadať, aby ukázal súbor, ten sa však pritom neotvorí, a bez práv správcu vie otvoriť tri miesta
+//! v Nastaveniach.
 //!
 //! Ostatné časti majú `unsafe` zakázané. Tu je povolené, ale každý blok musí mať komentár
 //! `SAFETY` s dôvodom, prečo je volanie bezpečné; stráži to clippy (pozri `Cargo.toml`).
@@ -18,6 +19,7 @@ pub mod console;
 mod desktop;
 mod drive;
 mod error;
+mod facts;
 pub mod files;
 pub mod names;
 mod network;

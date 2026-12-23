@@ -1,10 +1,11 @@
-//! Kontrola katalógu: súbory sú správne a presne tie, ktoré sa zabudujú do programu.
+//! Kontrola katalógu a šablón: súbory sú správne a presne tie, ktoré sa zabudujú do programu.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use zora_core::catalog::{EMBEDDED, load};
+use zora_core::templates::{self, EMBEDDED as TEMPLATES};
 
 use crate::Outcome;
 use crate::report::Finding;
@@ -12,14 +13,18 @@ use crate::report::Finding;
 /// Overí priečinok `catalog/`.
 pub fn check(root: &Path) -> Result<Outcome, String> {
     let files = read_folder(&root.join("catalog"))?;
-    let mut findings = compare_with_embedded(&files, EMBEDDED);
-    let mut count = 0;
-    match load(
-        files
-            .iter()
-            .map(|(name, text)| (name.as_str(), text.as_str())),
-    ) {
-        Ok(catalog) => count = catalog.settings.len(),
+    let mut findings = compare_with_embedded(&files, &[EMBEDDED, &[TEMPLATES]].concat());
+    // Šablóny majú iný tvar než voľby a overujú sa až proti hotovému katalógu.
+    let settings = files.iter().filter(|(name, _)| *name != TEMPLATES.0);
+    let settings = settings.map(|(name, text)| (name.as_str(), text.as_str()));
+    let (mut count, mut templates) = (0, 0);
+    let checked = load(settings).and_then(|catalog| {
+        count = catalog.settings.len();
+        let text = files.get(TEMPLATES.0).map_or("", String::as_str);
+        templates::load(TEMPLATES.0, text, &catalog.settings)
+    });
+    match checked {
+        Ok(all) => templates = all.templates.len(),
         Err(problems) => findings.extend(problems.into_iter().map(|problem| {
             // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
             let line = problem.line.or_else(|| {
@@ -39,7 +44,10 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
     }
     Ok(Outcome {
         findings,
-        summary: format!("súborov {}, správnych nastavení {count}", files.len()),
+        summary: format!(
+            "súborov {}, správnych nastavení {count}, šablón {templates}",
+            files.len()
+        ),
     })
 }
 

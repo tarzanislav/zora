@@ -24,7 +24,7 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-use windows_sys::core::PWSTR;
+use windows_sys::core::{GUID, PWSTR};
 use zora_core::system::SystemError;
 
 use crate::error::{check, check_bool, wide};
@@ -132,8 +132,13 @@ pub fn describe(file: &File) -> Result<String, SystemError> {
 
 /// Priečinok s údajmi programov prihláseného konta na tomto počítači.
 pub fn local_app_data() -> Result<PathBuf, SystemError> {
+    known_folder(&FOLDERID_LocalAppData)
+}
+
+/// Kde má Windows tento svoj priečinok pre prihlásené konto.
+pub(crate) fn known_folder(id: &GUID) -> Result<PathBuf, SystemError> {
     let mut path: PWSTR = ptr::null_mut();
-    let (id, flags) = (&FOLDERID_LocalAppData, KF_FLAG_DEFAULT.cast_unsigned());
+    let flags = KF_FLAG_DEFAULT.cast_unsigned();
     // SAFETY: `id` a `path` volanie prežijú; nulový token znamená konto, pod ktorým program beží.
     let result = unsafe { SHGetKnownFolderPath(id, flags, ptr::null_mut(), &mut path) };
     let text = if result == S_OK {

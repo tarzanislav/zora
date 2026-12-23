@@ -1,11 +1,17 @@
-//! Prehľad počítača proti nezávislému zdroju (`prehlad.ps1`) a jeho rýchlosť.
+//! Prehľad počítača proti nezávislému zdroju (`prehlad.ps1`), návrh z neho a ich rýchlosť.
 
 use std::time::Instant;
 
+use zora_core::audit::audit;
+use zora_core::catalog::{Hive, embedded};
 use zora_core::computer::{Battery, Computer};
+use zora_core::plan::plan;
+use zora_core::templates;
 
 use super::{message, permitted, powershell};
+use crate::ThisComputer;
 use crate::computer::read;
+use crate::registry::{Key, delete_empty};
 
 const GB: u64 = 1 << 30;
 
@@ -50,6 +56,16 @@ fn lines(computer: &Computer) -> Vec<(&'static str, Option<String>)> {
         ("standby", computer.modern_standby.map(yes_no)),
         ("zariadenia", devices),
         ("restart", computer.restart.map(yes_no)),
+        ("dni", number(computer.uptime_days)),
+        ("wifi", computer.wifi.map(yes_no)),
+        ("grafika", computer.basic_graphics.map(yes_no)),
+        (
+            "po starte",
+            computer.startup.clone().map(|mut programs| {
+                programs.sort();
+                programs.join(" | ")
+            }),
+        ),
     ]
 }
 
@@ -106,4 +122,91 @@ fn overview_agrees_with_windows_and_is_quick() {
     assert!(wrong.is_empty() && equal >= 11, "{report:#?}");
     // Cieľ je 100 ms; hranica je voľná, aby skúšku nezhodil zaneprázdnený stroj.
     assert!(times[0] < 1000, "{times:?}");
+}
+
+/// Celý návrh tak, ako ho pripraví okno. Iba číta.
+#[test]
+#[ignore = "vypisuje údaje o počítači"]
+fn audit_of_this_computer_is_quick_and_has_reasons() {
+    let _one = permitted();
+    let catalog = embedded().unwrap().settings;
+    let templates = templates::embedded(&catalog).unwrap();
+    let mut times = Vec::new();
+    let mut found = None;
+    for _ in 0..5 {
+        let start = Instant::now();
+        let computer = read();
+        let facts = start.elapsed().as_millis();
+        found = Some(audit(&computer, &plan(&ThisComputer, &catalog), &templates));
+        times.push(format!(
+            "{} (z toho fakty {facts})",
+            start.elapsed().as_millis()
+        ));
+    }
+    let found = found.unwrap();
+    let mut report = vec![
+        found.summary.clone(),
+        format!("trvanie v ms: {}", times.join(", ")),
+    ];
+    let line = |kind: &str, what: &str, why: &str| format!("{kind}: {what}, lebo {why}");
+    for advice in &found.advice {
+        report.push(line("urob sám", &advice.what, &advice.why));
+    }
+    for proposal in found.proposals {
+        let (set, leave) = (proposal.set.len(), proposal.leave.len());
+        assert!(set + leave > 0);
+        let name = proposal.name;
+        report.push(format!(
+            "{name}: navrhuje {set}, nenavrhuje {leave}, platí {}",
+            proposal.done
+        ));
+        for advice in proposal.set.iter().filter(|_| proposal.recommended) {
+            report.push(line("navrhuje", &advice.what, &advice.why));
+        }
+    }
+    message("notice", "Návrh pre tento stroj", &report);
+}
+
+/// Program, ktorý si človek vypol v Správcovi úloh, sa po štarte nespúšťa, preto sa nepočíta.
+#[test]
+#[ignore = "zapisuje medzi programy po štarte"]
+fn startup_programs_follow_the_choice_of_the_user() {
+    let _one = permitted();
+    let (run, notes) = (super::super::facts::RUN, super::super::facts::APPROVED);
+    let notes = format!(r"{notes}\Run");
+    let [on, off, new] = ["ZoraSkuska A", "ZoraSkuska B", "ZoraSkuska C"];
+    let open = |key: &str| Key::create(Hive::CurrentUser, key).unwrap();
+    let text: Vec<u8> = "vymyslený.exe\0"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    for name in [on, off, new] {
+        open(run).0.set(name, 1, &text).unwrap();
+    }
+    let (approved, created) = open(&notes);
+    // Takto si voľbu značí Správca úloh; druhé číslo je čas vypnutia.
+    approved
+        .set(on, 3, &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        .unwrap();
+    approved
+        .set(off, 3, &[3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8])
+        .unwrap();
+    let programs = read().startup.unwrap();
+    for name in [on, off, new] {
+        open(run).0.delete(name).unwrap();
+        approved.delete(name).unwrap();
+    }
+    drop(approved);
+    if created {
+        delete_empty(Hive::CurrentUser, &notes).unwrap();
+    }
+    let has = |name: &str| programs.iter().any(|program| program == name);
+    assert!(has(on) && !has(off) && has(new), "{programs:?}");
+    assert!(
+        !read()
+            .startup
+            .unwrap()
+            .iter()
+            .any(|p| p.starts_with("ZoraSkuska"))
+    );
 }
