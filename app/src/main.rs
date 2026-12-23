@@ -11,6 +11,7 @@
 mod log;
 mod profiles;
 mod program;
+mod programs;
 mod run;
 mod suggestion;
 mod unattended;
@@ -18,6 +19,7 @@ mod view;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tauri::ipc::Channel;
@@ -26,6 +28,7 @@ use zora_core::audit::Page;
 use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
+use zora_core::programs::{embedded as embedded_programs, separate};
 use zora_core::secret::Secret;
 
 use profiles::{Draft, Listed, Opened, Saved, Shelf};
@@ -43,6 +46,8 @@ struct Work {
     log: Mutex<Option<PathBuf>>,
     /// Či posledný beh potrebuje reštart. Bez toho sa reštartovať nedá.
     restart: Mutex<bool>,
+    /// Človek zrušil sťahovanie programov.
+    stop: AtomicBool,
 }
 
 /// Prácu ukončí, aj keby skončila inak, než sa čakalo.
@@ -68,6 +73,7 @@ impl Work {
         }
         *current = Some(progress.clone());
         *open(&self.restart) = false;
+        self.stop.store(false, Ordering::Relaxed);
         Ok(Busy(self))
     }
 
@@ -116,12 +122,18 @@ fn inspect(
     drive: Option<Form>,
 ) -> Result<Vec<Finding>, String> {
     let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
-        view::inspect(&catalog, host.words.system, &choices, drive.as_ref())
+        view::inspect(
+            &catalog,
+            host.words.system,
+            &host.shop,
+            choices,
+            drive.as_ref(),
+        )
     };
     program.with(&catalog, 0, look)?
 }
 
-/// Nastaví vybrané voľby. Stránka sa predtým opýta človeka. Heslo prijíma jedine tento príkaz.
+/// Nastaví vybrané voľby a nainštaluje vybrané programy. Stránka sa predtým opýta človeka. Heslo prijíma jedine tento príkaz.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // každý údaj od stránky má byť vymenovaný
 fn apply(
@@ -139,10 +151,42 @@ fn apply(
         let _ = progress.send(message);
     };
     let done = program.with(&catalog, owner(&window), |mut session, host| {
+        let (programs, choices) = separate(host.shop.programs, choices)?;
         let mut settings = choose(host.words.system, &catalog.settings, &choices)?;
         program::with_drive(&mut session, &mut settings, drive.as_ref(), password)?;
         let settings: Vec<&Setting> = settings.iter().collect();
-        run::set(session, &settings, host, &send)
+        run::set(session, &settings, &programs, host, &work.stop, &send)
+    });
+    work.finish(done?)
+}
+
+/// Zruší sťahovanie programov. Čo sa už inštaluje, to sa dokončí.
+#[tauri::command]
+fn stop(work: State<'_, Work>) {
+    work.stop.store(true, Ordering::Relaxed);
+}
+
+/// Ktoré programy by sa odinštalovali. Iba číta.
+#[tauri::command(async)]
+fn added(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<UndoPlan, String> {
+    program.with(&catalog, 0, |_, host| programs::removal(&host.shop))?
+}
+
+/// Odinštaluje programy, ktoré pridala ZORA. Ktoré to sú, určuje záznam na počítači, nie stránka.
+#[tauri::command(async)]
+fn uninstall(
+    window: WebviewWindow,
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+    work: State<'_, Work>,
+    progress: Channel<Progress>,
+) -> Result<Summary, String> {
+    let _busy = work.begin(&progress)?;
+    let send = |message| {
+        let _ = progress.send(message);
+    };
+    let done = program.with(&catalog, owner(&window), |session, host| {
+        run::uninstall(session, host, &send)
     });
     work.finish(done?)
 }
@@ -308,23 +352,21 @@ fn main() -> ExitCode {
         Ok(window) => window,
         Err(code) => return code,
     };
-    #[cfg(windows)]
-    let program = Program(window);
-    #[cfg(not(windows))]
-    let program = Program();
-
-    let catalog = match embedded() {
-        Ok(catalog) => catalog,
-        Err(_) => {
-            show_error("Zabudovaný katalóg volieb je chybný. Stiahni si ZORU znova.");
-            return ExitCode::FAILURE;
-        }
+    let (Ok(catalog), Ok(list)) = (embedded(), embedded_programs()) else {
+        show_error("Zabudovaný katalóg je chybný. Stiahni si ZORU znova.");
+        return ExitCode::FAILURE;
+    };
+    let program = Program {
+        #[cfg(windows)]
+        window,
+        list,
     };
     if unattended::wanted() {
         return unattended::run(&program, &catalog);
     }
     let access = program.folder_access();
-    let choice = view::overview(&catalog, &access, program.account_problem());
+    let programs = &program.list.programs;
+    let choice = view::overview(&catalog, programs, &access, program.account_problem());
     let result = tauri::Builder::default()
         .manage(choice)
         .manage(catalog)
@@ -336,6 +378,9 @@ fn main() -> ExitCode {
             apply,
             last,
             undo,
+            stop,
+            added,
+            uninstall,
             show_log,
             profiles,
             load_profile,

@@ -1,0 +1,67 @@
+name: Programy zo zoznamu
+
+# Sťahuje pravé súbory od vydavateľov, preto beží iba pri zmene zoznamu a raz týždenne. Zistí aj to, že
+# vydavateľ súbor na tej istej adrese vymenil alebo zmazal.
+on:
+  push:
+    branches: [main, 'skuska/**']
+    paths:
+      - catalog/programy.json
+      - crates/zora-cli/tests/zoznam.ps1
+      - app/tests/programy.ps1
+      - .github/workflows/programy.yml
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: programy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  programy:
+    name: Pravé programy (${{ matrix.stroj }})
+    runs-on: ${{ matrix.stroj }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        stroj: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      # Upozorní na programy, ktorým starne dátum overenia.
+      - name: Vek zoznamu
+        if: matrix.stroj == 'windows-latest'
+        run: cargo xtask catalog
+      - name: Zostavenie
+        run: cargo build -p zora-cli --locked 2>&1 | sed -E -f .github/anotacie.sed
+      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
+      - name: Stiahnuť, nainštalovať, odinštalovať
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./crates/zora-cli/tests/zoznam.ps1 -Cli target/debug/zora-cli.exe
+      # To isté v okne hotového programu; stačí na jednom z nich.
+      - name: Zostavenie okna
+        if: matrix.stroj == 'windows-11-arm'
+        run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
+      - name: Program cez okno
+        if: matrix.stroj == 'windows-11-arm'
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/programy.ps1 -Zora target/release/Zora.exe

@@ -15,7 +15,7 @@ use zora_core::state::State;
 use crate::Link;
 
 /// Verzia reči. Obe časti sú ten istý súbor, takže iná znamená, že na druhej strane nie je ZORA.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// Najdlhšia správa pre skrytú časť: stačí na stovky volieb.
 pub const MAX_REQUEST: u32 = 64 * 1024;
@@ -27,7 +27,8 @@ pub const MAX_REPLY: u32 = 5 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Request {
-    /// Nastav tieto voľby.
+    /// Nastav tieto voľby a nainštaluj tieto programy. Programy sú medzi voľbami, spozná ich podľa
+    /// vlastného zoznamu.
     Set(Vec<Choice>),
     /// Vráť posledné zmeny počítača.
     Undo {
@@ -37,6 +38,8 @@ pub enum Request {
         /// Po pokuse o vrátenie záznam zmaž, aj keď sa niečo vrátiť nepodarilo.
         close: bool,
     },
+    /// Odinštaluj tieto programy. Každý musí mať záznam, že ho pridala ZORA.
+    Uninstall(Vec<String>),
 }
 
 /// Správy skrytej časti. Rovnakými hlási priebeh aj časť, ktorú vykoná okno samo.
@@ -55,6 +58,12 @@ pub enum Reply {
     Set(SetResult),
     /// Jedno miesto je vrátené.
     Undone(UndoResult),
+    /// Človek má v okienku skrytej časti potvrdiť zoznam programov.
+    Confirming,
+    /// Pošli obsah programu s týmto označením. Odpoveďou sú holé bajty presne v dĺžke zo zoznamu.
+    Content(String),
+    /// S programom je hotovo.
+    Program(ProgramResult),
     /// Všetko je hotové.
     Finished,
 }
@@ -91,6 +100,40 @@ pub enum SetReport {
         restored: bool,
     },
     /// ZORA sa o zmenu ani nepokúsila, napríklad preto, že človek nepotvrdil práva správcu.
+    Skipped(String),
+}
+
+/// Ako dopadol jeden program.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgramResult {
+    /// Označenie programu.
+    pub program: String,
+    /// Výsledok.
+    pub report: ProgramReport,
+}
+
+/// Výsledok inštalácie alebo odinštalovania.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ProgramReport {
+    /// Nainštalovaný a nájdený v správnej verzii.
+    Installed {
+        /// Či inštalátor žiada reštart.
+        restart: bool,
+    },
+    /// Už v počítači je, ZORA ho nechala tak. Text je jeho verzia, ak sa dá zistiť.
+    Present(Option<String>),
+    /// Odinštalovaný.
+    Removed {
+        /// Či odinštalátor žiada reštart.
+        restart: bool,
+    },
+    /// Medzi nainštalovanými už nie je, stačilo naň zabudnúť.
+    Gone,
+    /// Nepodarilo sa.
+    Failed(String),
+    /// ZORA sa o to ani nepokúsila.
     Skipped(String),
 }
 

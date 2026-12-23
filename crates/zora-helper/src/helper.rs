@@ -3,16 +3,19 @@
 //! Druhou stranou môže byť aj zlomyseľný program bežiaci pod kontom používateľa. Najhoršie, čo
 //! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, pomenovať počítač a jeho
 //! pracovnú skupinu podľa pravidiel, vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť, a zmazať
-//! záznam o tom, čo sa pritom vrátiť nepodarilo.
+//! záznam o tom, čo sa pritom vrátiť nepodarilo. O programoch rozhodne až človek v okienku, ktoré
+//! ukáže skrytá časť sama, pozri [`crate::programs`].
 
 use std::io::{self, ErrorKind};
 use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
 use zora_core::choice::{Choice, choose};
+use zora_core::programs::{Programs, separate};
 use zora_core::system::System;
 
 use crate::part::{self, Run};
+use crate::programs::{Workshop, install, uninstall};
 use crate::protocol::{MAX_REQUEST, Reply, Request, receive, send};
 use crate::store::newest;
 use crate::{Link, Records};
@@ -20,30 +23,52 @@ use crate::{Link, Records};
 /// Okno pošle žiadosť hneď po ohlásení a správy stále číta. Kto mlčí dlhšie, okno nie je.
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// S čím skrytá časť pracuje. Nič z toho neurčuje druhá strana.
+pub struct Helper<'a> {
+    /// Tento počítač.
+    pub system: &'a mut dyn System,
+    /// Zabudovaný katalóg volieb.
+    pub catalog: &'a [Setting],
+    /// Záznamy počítača.
+    pub records: &'a dyn Records,
+    /// Zabudovaný zoznam programov.
+    pub programs: &'a Programs,
+    /// Inštalovanie programov.
+    pub workshop: &'a mut dyn Workshop,
+}
+
 /// Vykoná jednu žiadosť a skončí. Každá chyba v reči znamená koniec bez odpovede.
-pub fn serve(
-    link: &mut dyn Link,
-    system: &mut dyn System,
-    catalog: &[Setting],
-    records: &dyn Records,
-) -> io::Result<()> {
+pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
+    let Helper {
+        system,
+        catalog,
+        records,
+        programs,
+        workshop,
+    } = helper;
     send(link, PATIENCE, &Reply::Ready)?;
     match receive(link, PATIENCE, MAX_REQUEST)? {
         Request::Set(choices) => {
-            let settings = permitted(system, catalog, &choices)?;
-            let settings: Vec<&Setting> = settings.iter().collect();
-            let mut run = Run::new(records);
-            let mut sink = |reply| send(link, PATIENCE, &reply);
-            if let Ok(number) = run.number() {
-                sink(Reply::Record(number))?;
+            let separated = separate(&programs.programs, choices);
+            let (wanted, choices) = separated.map_err(|_| ErrorKind::InvalidData)?;
+            if wanted.is_empty() || !choices.is_empty() {
+                let settings = permitted(system, catalog, &choices)?;
+                let settings: Vec<&Setting> = settings.iter().collect();
+                let mut run = Run::new(records);
+                let mut sink = |reply| send(link, PATIENCE, &reply);
+                if let Ok(number) = run.number() {
+                    sink(Reply::Record(number))?;
+                }
+                run.set(system, Scope::Computer, &settings, &mut sink)?;
             }
-            run.set(system, Scope::Computer, &settings, &mut sink)?;
+            install(link, PATIENCE, workshop, programs.number, &wanted)?;
         }
         Request::Undo { record, close } => {
             if let Err(reason) = undo(link, system, catalog, records, record, close) {
                 return send(link, PATIENCE, &Reply::Refused(reason));
             }
         }
+        Request::Uninstall(ids) => uninstall(link, PATIENCE, workshop, &ids)?,
     }
     send(link, PATIENCE, &Reply::Finished)
 }

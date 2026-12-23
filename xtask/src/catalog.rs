@@ -1,25 +1,35 @@
-//! Kontrola katalógu a šablón: súbory sú správne a presne tie, ktoré sa zabudujú do programu.
+//! Kontrola katalógu volieb, šablón a zoznamu programov: súbory sú správne a presne tie, ktoré sa
+//! zabudujú do programu.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use zora_core::catalog::{EMBEDDED, load};
+use zora_core::catalog::{EMBEDDED, Problem, load};
+use zora_core::programs::{self, Age, Day, EMBEDDED as PROGRAMS, Program};
 use zora_core::templates::{self, EMBEDDED as TEMPLATES};
 
 use crate::Outcome;
 use crate::release::samples;
-use crate::report::Finding;
+use crate::report::{Finding, notice};
+
+/// O koľko dní skôr než človeku v okne sa starnúci údaj o programe ukáže tu.
+const AHEAD: u32 = 30;
 
 /// Overí priečinok `catalog/`.
 pub fn check(root: &Path) -> Result<Outcome, String> {
     let files = read_folder(&root.join("catalog"))?;
-    let mut findings = compare_with_embedded(&files, &[EMBEDDED, &[TEMPLATES]].concat());
-    // Šablóny majú iný tvar než voľby a overujú sa až proti hotovému katalógu.
-    let settings = files.iter().filter(|(name, _)| *name != TEMPLATES.0);
-    let settings = settings.map(|(name, text)| (name.as_str(), text.as_str()));
+    let embedded = [EMBEDDED, &[TEMPLATES, PROGRAMS]].concat();
+    let mut findings = compare_with_embedded(&files, &embedded);
+    let text = |name: &str| files.get(name).map_or("", String::as_str);
+    // Šablóny a programy majú iný tvar než voľby; šablóny sa overujú až proti hotovému katalógu.
+    let settings = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), text.as_str()))
+        .filter(|(name, _)| ![TEMPLATES.0, PROGRAMS.0].contains(name));
+    let (mut count, mut templates, mut programs) = (0, 0, 0);
+    let mut problems = Vec::new();
     let released = samples(root)?;
-    let (mut count, mut templates) = (0, 0);
     let checked = load(settings).and_then(|catalog| {
         count = catalog.settings.len();
         let has = |id: &String| catalog.settings.iter().any(|setting| setting.id == *id);
@@ -30,35 +40,62 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
                 ))
             }));
         }
-        let text = files.get(TEMPLATES.0).map_or("", String::as_str);
-        templates::load(TEMPLATES.0, text, &catalog.settings)
+        templates::load(TEMPLATES.0, text(TEMPLATES.0), &catalog.settings)
     });
     match checked {
         Ok(all) => templates = all.templates.len(),
-        Err(problems) => findings.extend(problems.into_iter().map(|problem| {
-            // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
-            let line = problem.line.or_else(|| {
-                let id = format!("\"{}\"", problem.setting.as_ref()?);
-                let text = files.get(&problem.file)?;
-                text.lines().position(|l| l.contains(&id)).map(|i| i + 1)
-            });
-            let message = match &problem.setting {
-                Some(setting) => format!("[{setting}] {}", problem.message),
-                None => problem.message,
-            };
-            Finding {
-                line,
-                ..Finding::in_file(&problem.file, message)
-            }
-        })),
+        Err(found) => problems.extend(found),
     }
+    match programs::load(PROGRAMS.0, text(PROGRAMS.0)) {
+        Ok(list) => {
+            programs = list.programs.len();
+            for text in aging(&list.programs, Day::today()) {
+                notice(&text);
+            }
+        }
+        Err(found) => problems.extend(found),
+    }
+    findings.extend(problems.into_iter().map(|problem| finding(problem, &files)));
     Ok(Outcome {
         findings,
         summary: format!(
-            "súborov {}, správnych nastavení {count}, šablón {templates}",
+            "súborov {}, správnych nastavení {count}, šablón {templates}, programov {programs}",
             files.len()
         ),
     })
+}
+
+/// Programy, ktoré treba znova overiť. Je to upozornenie, nie chyba: samo plynutie času nesmie zastaviť
+/// opravu niečoho iného.
+fn aging(programs: &[Program], today: Day) -> Vec<String> {
+    let later = Day(today.0.saturating_add(AHEAD));
+    let old = programs.iter().filter(|p| p.age(later) != Age::Fresh);
+    let text = |program: &Program| {
+        let days = today.0.saturating_sub(program.verified.0);
+        format!(
+            "[{}] verzia {} je overená pred {days} dňami; over ju znova alebo vymeň za novšiu, inak ju \
+             ZORA prestane inštalovať",
+            program.id, program.version
+        )
+    };
+    old.map(text).collect()
+}
+
+fn finding(problem: Problem, files: &BTreeMap<String, String>) -> Finding {
+    // Označenie nastavenia býva v súbore práve raz, takže podľa neho nájdeme riadok.
+    let line = problem.line.or_else(|| {
+        let id = format!("\"{}\"", problem.setting.as_ref()?);
+        let text = files.get(&problem.file)?;
+        text.lines().position(|l| l.contains(&id)).map(|i| i + 1)
+    });
+    let message = match &problem.setting {
+        Some(setting) => format!("[{setting}] {}", problem.message),
+        None => problem.message,
+    };
+    Finding {
+        line,
+        ..Finding::in_file(&problem.file, message)
+    }
 }
 
 fn read_folder(folder: &Path) -> Result<BTreeMap<String, String>, String> {
@@ -110,6 +147,18 @@ mod tests {
     fn real_catalog_passes() {
         let outcome = check(&crate::repository_root()).unwrap();
         assert_eq!(outcome.findings, []);
+    }
+
+    #[test]
+    fn aging_program_is_told_before_the_window_tells_it() {
+        let programs = programs::embedded().unwrap().programs;
+        let first = &programs[0];
+        let after = |days: u32| aging(&programs[..1], Day(first.verified.0 + days));
+        assert!(!first.updates_itself && after(30).is_empty());
+        for days in [31, 60, 121] {
+            let told = after(days);
+            assert!(told[0].contains(&format!("pred {days} dňami")), "{told:?}");
+        }
     }
 
     #[test]

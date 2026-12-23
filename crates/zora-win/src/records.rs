@@ -10,9 +10,9 @@ use windows_sys::Win32::System::Registry::{
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::system::SystemError;
 
-use crate::registry::{Key, decode, delete_key, encode};
+use crate::registry::{self, Key, decode, delete_empty, delete_key, encode};
 
-/// Jediná hodnota v kľúči behu: záznam ako text JSON.
+/// Jediná hodnota v kľúči behu alebo programu: záznam ako text JSON.
 const VALUE: &str = "Zaznam";
 
 /// Najdlhší záznam v bajtoch. Skutočný má niekoľko KB a 1 MB je najviac, čo má mať jedna hodnota
@@ -21,6 +21,9 @@ const MAX_RECORD: u32 = 1024 * 1024;
 
 /// Hodnota priamo v hlavnom kľúči: ako dopadol posledný beh bez otázok s právami správcu.
 const LAST_RUN: &str = "PoslednyBeh";
+
+/// Hodnota tamtiež: najvyššie číslo zoznamu programov, s akým sa v počítači inštalovalo.
+const NEWEST_LIST: &str = "ZoznamProgramov";
 
 /// Najdlhší výsledok behu v znakoch. Je to krátky text pre človeka, nie záznam.
 const MAX_LAST_RUN: usize = 4000;
@@ -94,8 +97,72 @@ impl ComputerRecords {
         key.set(LAST_RUN, kind, &bytes)
     }
 
+    /// Najvyššie číslo zoznamu programov, s akým sa inštalovalo; nula, keď ešte s nijakým.
+    pub fn newest_list(&self) -> Result<u32, SystemError> {
+        match registry::read(Hive::LocalMachine, self.key, NEWEST_LIST)? {
+            None => Ok(0),
+            Some(RegistryData::Dword(number)) => Ok(number),
+            Some(_) => Err(SystemError::UnexpectedType),
+        }
+    }
+
+    /// Zapíše číslo zoznamu programov.
+    pub fn remember_list(&self, number: u32) -> Result<(), SystemError> {
+        let number = RegistryData::Dword(number);
+        registry::write(Hive::LocalMachine, self.key, NEWEST_LIST, Some(&number))
+    }
+
     fn open(&self, number: u64, access: u32) -> Result<Key, SystemError> {
         Key::open(Hive::LocalMachine, &self.run(number), access)?
             .ok_or_else(|| SystemError::Other("záznam behu zmizol".to_owned()))
+    }
+}
+
+/// Záznamy o programoch, ktoré pridala ZORA: `HKLM\SOFTWARE\Zora\Programy`, na každý program jeden
+/// podkľúč. S vracaním nastavení nesúvisia.
+#[derive(Debug)]
+pub struct ProgramRecords {
+    pub(crate) key: &'static str,
+}
+
+impl Default for ProgramRecords {
+    fn default() -> Self {
+        Self {
+            key: r"SOFTWARE\Zora\Programy",
+        }
+    }
+}
+
+impl ProgramRecords {
+    /// Všetky záznamy: označenie programu a text.
+    pub fn all(&self) -> Result<Vec<(String, String)>, SystemError> {
+        let Some(key) = Key::open(Hive::LocalMachine, self.key, KEY_ENUMERATE_SUB_KEYS)? else {
+            return Ok(Vec::new());
+        };
+        let read = |id: String| {
+            let path = format!(r"{}\{id}", self.key);
+            let text = match registry::read(Hive::LocalMachine, &path, VALUE)? {
+                Some(RegistryData::String(text)) => text,
+                _ => return Err(SystemError::UnexpectedType),
+            };
+            Ok((id, text))
+        };
+        key.names()?.into_iter().map(read).collect()
+    }
+
+    /// Zapíše záznam a počká, kým je na disku; `None` ho zmaže.
+    pub fn write(&self, id: &str, text: Option<&str>) -> Result<(), SystemError> {
+        if id.contains('\\') {
+            return Err(SystemError::UnexpectedType);
+        }
+        let path = format!(r"{}\{id}", self.key);
+        let Some(text) = text else {
+            delete_key(Hive::LocalMachine, &path)?;
+            return delete_empty(Hive::LocalMachine, self.key);
+        };
+        let (kind, bytes) = encode(&RegistryData::String(text.to_owned()))?;
+        let (key, _) = Key::create(Hive::LocalMachine, &path)?;
+        key.set(VALUE, kind, &bytes)?;
+        key.flush()
     }
 }

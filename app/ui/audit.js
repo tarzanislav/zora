@@ -72,7 +72,7 @@ function drawAudit() {
   drawProposal();
 }
 
-/** Zaškrtne presne to, čo návrh. Voľby s poľami nechá tak aj s tým, čo je v nich napísané. */
+/** Zaškrtne presne to, čo návrh. Programy nechá tak a voľby s poľami tiež, aj s tým, čo je v nich napísané. */
 function useProposal() {
   const { name, picks } = proposal();
   for (const [id, take] of picks) settings.get(id).chosen = take;

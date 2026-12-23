@@ -27,6 +27,7 @@ rustflags = [
     "-C", "link-arg=/DELAYLOAD:msimg32.dll",
     "-C", "link-arg=/DELAYLOAD:netapi32.dll",
     "-C", "link-arg=/DELAYLOAD:powrprof.dll",
+    "-C", "link-arg=/DELAYLOAD:winhttp.dll",
     "-C", "link-arg=/DELAYLOAD:wtsapi32.dll",
     "-C", "link-arg=delayimp.lib",
     # nie každý program používa všetky
@@ -47,6 +48,7 @@ rustflags = [
     "-C", "link-arg=/DELAYLOAD:msimg32.dll",
     "-C", "link-arg=/DELAYLOAD:netapi32.dll",
     "-C", "link-arg=/DELAYLOAD:powrprof.dll",
+    "-C", "link-arg=/DELAYLOAD:winhttp.dll",
     "-C", "link-arg=/DELAYLOAD:wtsapi32.dll",
     "-C", "link-arg=delayimp.lib",
     # nie každý program používa všetky

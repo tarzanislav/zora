@@ -21,6 +21,7 @@ use serde_json::error::Category;
 use crate::catalog::{Setting, is_valid_id};
 use crate::choice::{Choice, conflict};
 use crate::drive::{Field, Form, Password, Problem};
+use crate::programs::Program;
 
 /// Podporovaná verzia formátu.
 const FORMAT: u64 = 1;
@@ -176,7 +177,11 @@ impl<'de> Deserialize<'de> for Fields {
 impl Profile {
     /// Prečíta profil. Stačí jedna chyba a odmietne sa celý. Chyba je veta pre človeka: čo je zle
     /// a kde, z obsahu súboru sa v nej neukáže nič.
-    pub fn read(file: impl Read, catalog: &[Setting]) -> Result<Loaded, String> {
+    pub fn read(
+        file: impl Read,
+        catalog: &[Setting],
+        programs: &[Program],
+    ) -> Result<Loaded, String> {
         let mut bytes = Vec::new();
         let read = file.take(MAX_FILE as u64 + 1).read_to_end(&mut bytes);
         read.map_err(|error| format!("Súbor sa nedá prečítať: {error}"))?;
@@ -207,10 +212,14 @@ impl Profile {
             _ => return Err("Súbor nie je profil ZORY.".to_owned()),
         }
         let content: Content = serde_json::from_str(text).map_err(|error| explain(&error))?;
-        Self::check(content, catalog)
+        Self::check(content, catalog, programs)
     }
 
-    fn check(content: Content, catalog: &[Setting]) -> Result<Loaded, String> {
+    fn check(
+        content: Content,
+        catalog: &[Setting],
+        programs: &[Program],
+    ) -> Result<Loaded, String> {
         let look = content.vzhlad;
         if look.as_ref().is_some_and(|look| !is_look(look)) {
             return Err("Názov vzhľadu v profile je neplatný.".to_owned());
@@ -230,7 +239,17 @@ impl Profile {
                 return Err(format!("Voľba č. {number} je v profile druhýkrát."));
             }
             let Some(setting) = catalog.iter().find(|setting| setting.id == id) else {
-                unknown.push((number, id));
+                if let Some(program) = programs.iter().find(|program| program.id == id) {
+                    if foreign || text.is_some() || address != (None, None, None) {
+                        return Err(format!(
+                            "{} (voľba č. {number}): má v profile pole, ktoré k nej nepatrí.",
+                            program.name
+                        ));
+                    }
+                    choices.push(Choice { id, text });
+                } else {
+                    unknown.push((number, id));
+                }
                 continue;
             };
             let is_drive = setting.drive_example().is_some();
@@ -291,7 +310,7 @@ impl Profile {
     }
 
     /// Súbor s profilom ako odsadený JSON. Čo by [`Self::read`] neprečítal späť, to sa nezapíše.
-    pub fn to_json(&self, catalog: &[Setting]) -> Result<String, String> {
+    pub fn to_json(&self, catalog: &[Setting], programs: &[Program]) -> Result<String, String> {
         let entries = self.choices.iter().cloned();
         let is_drive = |id: &str| {
             let setting = catalog.iter().find(|setting| setting.id == id);
@@ -318,7 +337,7 @@ impl Profile {
         };
         let text = serde_json::to_string_pretty(&content);
         let text = text.map_err(|error| error.to_string())? + "\n";
-        let back = Self::read(text.as_bytes(), catalog)?;
+        let back = Self::read(text.as_bytes(), catalog, programs)?;
         if back.profile != *self {
             return Err("Vo výbere je voľba, ktorú ZORA nepozná.".to_owned());
         }

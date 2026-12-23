@@ -135,7 +135,7 @@ pub fn local_app_data() -> Result<PathBuf, SystemError> {
     known_folder(&FOLDERID_LocalAppData)
 }
 
-/// Kde má Windows tento svoj priečinok pre prihlásené konto.
+/// Priečinok, ktorý pozná Windows, pre konto, pod ktorým program beží.
 pub(crate) fn known_folder(id: &GUID) -> Result<PathBuf, SystemError> {
     let mut path: PWSTR = ptr::null_mut();
     let flags = KF_FLAG_DEFAULT.cast_unsigned();

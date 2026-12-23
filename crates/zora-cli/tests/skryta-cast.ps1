@@ -14,8 +14,6 @@ if ($env:ZORA_ALLOW_SYSTEM_CHANGES -ne '1') {
     Write-Output '::error::táto skúška mení Windows, spúšťaj ju iba na jednorazovom stroji'
     exit 1
 }
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-
 $praca = "$env:SystemDrive\zora-skuska"
 $program = "$praca\program"
 $nacitane = "$praca\nacitane"
@@ -24,27 +22,8 @@ $stav = (Resolve-Path "$PSScriptRoot/../../zora-win/src/tests/stav.ps1").Path
 $manifest = "$PSScriptRoot/../../../app/zora.manifest"
 $pomoc = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
 $pripony = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-$uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
-$dobre = [Collections.Generic.List[string]]::new()
-$chyby = [Collections.Generic.List[string]]::new()
+. $PSScriptRoot/spolocne.ps1
 New-Item -ItemType Directory $praca, $program, $nacitane | Out-Null
-
-function Skuska([string] $nazov, [scriptblock] $telo) {
-    try {
-        $poznamka = & $telo
-        $dobre.Add("$nazov$(if ($poznamka) { " ($poznamka)" })")
-    } catch {
-        $chyby.Add("${nazov}: $_ [riadok $($_.InvocationInfo.ScriptLineNumber)]")
-    }
-}
-
-function Over([bool] $plati, [string] $inak) {
-    if (-not $plati) { throw $inak }
-}
-
-function Obsahuje([string] $text, [string] $cast) {
-    Over $text.Contains($cast) "chýba <$cast> vo výstupe: $($text.Trim())"
-}
 
 # ---- kto spúšťa ----
 
@@ -53,30 +32,9 @@ function AkoSpravca([string[]] $parametre) {
     (& "$program\zora-cli.exe" @parametre 2>&1 | Out-String) + "kód $LASTEXITCODE"
 }
 
-# Pod iným kontom, pri novom prihlásení vždy bez práv správcu.
-function AkoKonto([pscredential] $konto, [string] $prikazy) {
-    Set-Content "$praca\konto.ps1" "[Console]::OutputEncoding = [Text.Encoding]::UTF8`n& { $prikazy } *> $praca\konto.txt"
-    Remove-Item "$praca\konto.txt" -ErrorAction SilentlyContinue
-    $proces = Start-Process (Get-Command pwsh).Source -Credential $konto -WorkingDirectory $praca -PassThru `
-        -LoadUserProfile -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$praca\konto.ps1"
-    Over $proces.WaitForExit(180000) 'program iného konta neskončil'
-    Get-Content "$praca\konto.txt" -Raw
-}
-
 function AkoBezny([string] $prikazy) { AkoKonto $bezny $prikazy }
 
-# Náhodné heslo sa nikdy nevypíše a so strojom zanikne.
-function NoveHeslo([string] $meno, [switch] $nove) {
-    $znaky = [char[]](48..57 + 65..90 + 97..122)
-    $tajne = -join (1..12 | ForEach-Object { $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }) + 'a1'
-    if ($nove) { net user $meno $tajne /add | Out-Null } else { net user $meno $tajne | Out-Null }
-    Over ($LASTEXITCODE -eq 0) "konto $meno sa nepodarilo pripraviť"
-    [pscredential]::new("$env:COMPUTERNAME\$meno", (ConvertTo-SecureString $tajne -AsPlainText -Force))
-}
-
 function Zaznamy { Get-ChildItem $zaznamy -ErrorAction SilentlyContinue }
-
-function NahodnyKluc { -join (1..64 | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) }) }
 
 function Stav {
     $p = (Get-ItemProperty $pomoc -ErrorAction SilentlyContinue).fAllowToGetHelp
@@ -85,33 +43,6 @@ function Stav {
 
 # Skupina a všetky názvy počítača, ktoré má Windows v registri: ten po reštarte aj dnešný.
 function Nazvy { (& pwsh -NoProfile -File $stav -Nazvy) -join '; ' }
-
-# Prihlásené konto bez práv správcu, teda obyčajný dvojklik. Vstavaného správcu UAC inak
-# neobmedzuje; platí to pre jeho nové prihlásenie.
-function Prihlaseny {
-    if (-not $script:prihlaseny) {
-        Set-ItemProperty $uac FilterAdministratorToken 1
-        $script:prihlaseny = NoveHeslo $env:USERNAME
-    }
-    $script:prihlaseny
-}
-
-# Akými premennými vie konto ovplyvniť aj svoje programy s právami správcu.
-function SPremennymi([Collections.IDictionary] $premenne, [scriptblock] $telo) {
-    $kluc = Get-Item HKCU:\Environment
-    $predtym = @{}
-    foreach ($meno in $kluc.GetValueNames()) { $predtym[$meno] = $kluc.GetValue($meno, $null, 'DoNotExpandEnvironmentNames') }
-    try {
-        foreach ($meno in $premenne.Keys) { Set-ItemProperty HKCU:\Environment $meno $premenne[$meno] }
-        # okno ich dostane aj priamo, tak ako od programu, ktorý by ho spustil
-        & $telo (($premenne.Keys | ForEach-Object { "`$env:$_ = '$($premenne[$_])'" }) -join '; ')
-    } finally {
-        foreach ($meno in $premenne.Keys) {
-            if ($predtym.ContainsKey($meno)) { Set-ItemProperty HKCU:\Environment $meno $predtym[$meno] -Type ExpandString }
-            else { Remove-ItemProperty HKCU:\Environment $meno }
-        }
-    }
-}
 
 # Názov zostavy s comctl32 na tomto stroji. Zároveň zistí, či ju priečinok „<program>.local“
 # podvrhne programu s rovnakým manifestom, aký má Zora.exe; každý pokus má čerstvú kópiu.
@@ -286,7 +217,7 @@ function Rozhovor([string] $subor, [string] $ziadost) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj $dlzka)) | ConvertFrom-Json).message
             $sprava
             if ($sprava -eq 'ready') {
-                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":3,`"message`":$ziadost}")
+                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":4,`"message`":$ziadost}")
                 $data = [BitConverter]::GetBytes($text.Length) + $text
                 Over $kanal.WriteAsync([byte[]] $data, 0, $data.Length).Wait(30000) 'skrytá časť žiadosť neprečítala'
             }
@@ -747,10 +678,6 @@ if ($Cli) {
     }
 }
 
-function Sprava([string] $druh, [string] $nazov, $riadky) {
-    $text = ($riadky -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
-    Write-Output "::$druh title=${nazov}::$text"
-}
 # 1 vždy rovnaké, 2 zvýšené cez UAC
 Add-Type -Namespace Zora -Name Token -MemberDefinition '[DllImport("advapi32.dll")] public static extern bool GetTokenInformation(IntPtr token, int druh, out int udaj, int dlzka, out int treba);'
 $druh = $treba = 0

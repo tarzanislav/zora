@@ -3,6 +3,7 @@
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{ERROR_CANCELLED, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
@@ -30,7 +31,8 @@ use windows_sys::Win32::UI::Shell::{
     ShellExecuteExW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    MB_ICONWARNING, MB_OK, MB_SERVICE_NOTIFICATION, MessageBoxW, SW_HIDE,
+    IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_SERVICE_NOTIFICATION,
+    MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW, SW_HIDE,
 };
 use windows_sys::core::{PWSTR, w};
 use zora_core::system::SystemError;
@@ -50,7 +52,8 @@ pub fn harden() -> Result<(), SystemError> {
         .map_err(|error| SystemError::Other(error.to_string()))
 }
 
-fn system_folder() -> Result<PathBuf, SystemError> {
+/// Systémový priečinok, zvyčajne `C:\Windows\System32`. Od premenných prostredia nezávisí.
+pub fn system_folder() -> Result<PathBuf, SystemError> {
     let mut path = vec![0; MAX_PATH];
     // SAFETY: `path` je miesto na výsledok a jeho dĺžka je skutočná.
     let length = unsafe { GetSystemDirectoryW(path.as_mut_ptr(), MAX_PATH as u32) };
@@ -300,6 +303,28 @@ pub fn show_message(text: &str) {
         // SAFETY: oba texty sú ukončené nulou a volanie prežijú; pri tejto voľbe má byť okno, ku
         // ktorému okienko patrí, nulové.
         unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w!("ZORA"), style) };
+    }
+}
+
+/// Opýta sa v okienku a počká na odpoveď. Predvolené je Nie a to platí aj vtedy, keď do `limit` nikto
+/// neodpovie; okienko potom zmizne až s programom.
+///
+/// Na rozdiel od [`show_message`] patrí okienko tomuto programu. Iba vtedy naň Windows program bez práv
+/// správcu nepustí kliknúť; na okienko, ktoré kreslí systém za iný program, jeho správy pustí. Výnimkou
+/// sú podpísané programy na uľahčenie prístupu (UIAccess).
+pub fn ask(text: &str, limit: Duration) -> Result<bool, SystemError> {
+    let text = wide(text)?;
+    let (answer, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let style = MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
+        // SAFETY: oba texty sú ukončené nulou a volanie prežijú; okienko nemusí patriť inému oknu.
+        let button = unsafe { MessageBoxW(ptr::null_mut(), text.as_ptr(), w!("ZORA"), style) };
+        let _ = answer.send((button, last_code()));
+    });
+    match answered.recv_timeout(limit) {
+        Ok((0, code)) => Err(error(code)),
+        Ok((button, _)) => Ok(button == IDYES),
+        Err(_) => Ok(false),
     }
 }
 

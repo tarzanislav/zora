@@ -9,9 +9,9 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 1. Skopíruj `Zora.exe` do vlastného priečinka a spusti ho dvojklikom, nie ako správca.
 2. Vyber voľby. „Návrh pre tento počítač“ ho preskúma a povie, čo na ňom nastaviť, čo urobiť mimo ZORY a čo nie, vždy aj prečo; výber podľa šablóny pre slabý, kancelársky alebo výkonný počítač použije na jedno kliknutie a nič pritom nenastaví. Pracovnú skupinu, názov počítača a disku aj údaje k sieťovému disku napíš do polí pri nich; prázdne pole nič nemení. Pri voľbe, ktorú Microsoft neopisuje, je v popise „Nezdokumentované“. „Iba ukáž“ vypíše, čo by sa zmenilo, a nič nemení.
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
-4. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho. „Vrátiť zmeny“ vráti posledný beh.
-
-5. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
+4. V skupine Programy vyber, čo sa má nainštalovať. ZORA súbory najprv stiahne a overí; po povolení Windows ukáže malé okienko so zoznamom, ten potvrď tiež. Programy, ktoré pridala, odinštaluje tlačidlo pod ich zoznamom.
+5. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho. „Vrátiť zmeny“ vráti posledný beh.
+6. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
 
 ## Viac počítačov
 
@@ -55,11 +55,19 @@ Beh vrátiš na danom počítači v okne cez „Vrátiť zmeny“, aj ten s prá
 - Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
 - Okno má tri vzhľady – Obzor, Svetlá v oknách a Dlaždice – na deň aj na noc. Celé sa dá ovládať klávesnicou.
 
+Programy sa bez otázok neinštalujú. Aby ich každý počítač nesťahoval znova, daj ich súbory do priečinka `Zora-programy` vedľa `Zora.exe`; názov súboru je v popise programu v technických podrobnostiach. Zmenený súbor ZORA odmietne.
+
 ## Súkromie
 
-ZORA nemá zbierať ani odosielať žiadne údaje. Heslo k sieťovému disku odovzdá iba Windowsu, ktorý sa ním prihlási k serveru a zapamätá si ho v Správcovi poverení. Do profilov, záznamov ani iných súborov ho neukladá; čo sa pritom zaručiť nedá, opisuje [model hrozieb](docs/bezpecnost.md). Po internete bude iba zisťovať, či vyšla nová verzia.
+ZORA nemá zbierať ani odosielať žiadne údaje. Heslo k sieťovému disku odovzdá iba Windowsu, ktorý sa ním prihlási k serveru a zapamätá si ho v Správcovi poverení. Do profilov, záznamov ani iných súborov ho neukladá; čo sa pritom zaručiť nedá, opisuje [model hrozieb](docs/bezpecnost.md). Na internet ide iba po program, ktorý si vyberieš, a to priamo k jeho vydavateľovi; neskôr aj zistiť, či vyšla nová verzia.
 
 Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky obrazovky. Stráži to vlastná kontrola pri každej zmene.
+
+## Nový program v zozname
+
+1. Doplň ho do `catalog/programy.json`: presná verzia, adresa od vydavateľa, dĺžka, SHA-256, tiché parametre s cieľom `{target}` a ako ho spoznať medzi nainštalovanými. Odtlačok porovnaj aj s iným zdrojom, napríklad so zoznamom wingetu. Zvýš číslo zoznamu (`number`): s nižším, než aké už v počítači bolo, ZORA nič nenainštaluje.
+2. `cargo xtask catalog` overí tvar. Kontrola „Programy zo zoznamu“ na GitHube súbor stiahne, porovná odtlačok a podpis, nainštaluje ho, vypíše, čo v počítači zmenil, a odinštaluje. `cargo xtask catalog` tiež upozorní, keď dátum overenia (`verified`) starne.
+3. Do zoznamu nepatrí program, ktorý pridáva ovládač, ponúka niečo navyše alebo sa nevie potichu nainštalovať pre všetky kontá do zvoleného priečinka.
 
 ## Licencia
 
@@ -84,10 +92,10 @@ cargo xtask all           súkromie a katalóg
 
 | Priečinok | Obsah |
 |---|---|
-| `catalog/` | katalóg nastavení a šablóny |
+| `catalog/` | katalóg nastavení, šablóny a zoznam programov |
 | `crates/zora-core` | jadro nezávislé od systému: katalóg, šablóny a návrh, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows |
-| `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč a záznamy |
+| `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
 | `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil a návrh pre počítač |

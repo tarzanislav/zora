@@ -3,7 +3,8 @@
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
-$stavy = 'Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané'
+$stavyProgramov = 'Nie je v počítači', 'Už v počítači', 'Staršia verzia', 'Novšia verzia'
+$stavy = @('Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané') + $stavyProgramov
 
 $uia = [Windows.Automation.AutomationElement]
 $druhy = [Windows.Automation.ControlType]

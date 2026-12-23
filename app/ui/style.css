@@ -226,6 +226,12 @@ main {
   padding-right: 0;
 }
 
+/* Odinštalovanie programov je pod ich zoznamom. */
+.remove {
+  align-self: flex-start;
+  margin: 6px 0 0 -10px;
+}
+
 .group ul {
   margin: 0 -10px;
   min-height: 0;
@@ -395,7 +401,8 @@ main {
   text-align: right;
 }
 
-.state.change {
+.state.change,
+.state.older {
   color: var(--ink);
 }
 

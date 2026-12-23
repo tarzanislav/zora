@@ -15,8 +15,10 @@ fn main() -> ExitCode {
 
 #[cfg(windows)]
 fn run() -> Result<ExitCode, String> {
+    use zora_core::programs::Day;
     use zora_helper::access::FolderAccess;
-    use zora_helper::windows::{Start, start};
+    use zora_helper::supply::Shop;
+    use zora_helper::windows::{Installed, Internet, Start, data_folder, start};
 
     let window = match start()? {
         Start::Helper(code) => return Ok(code),
@@ -45,8 +47,19 @@ fn run() -> Result<ExitCode, String> {
         ask: &mut ask,
         connect: |drive, secret| Box::new(zora_win::Connector::new(drive, secret)),
     };
+    let programs = zora_core::programs::embedded().map_err(|_| "Zoznam programov je chybný.")?;
+    let goods = zora_cli::Goods {
+        shop: Shop {
+            programs: &programs.programs,
+            inventory: &Installed::WINDOW,
+            source: &Internet,
+            today: Day::today(),
+        },
+        beside: window.program_folder().map(ToOwned::to_owned),
+        data: data_folder(),
+    };
     let out = &mut std::io::stdout();
-    let ok = zora_cli::run(&args, &mut session, &mut network, out)?;
+    let ok = zora_cli::run(&args, &mut session, &mut network, &goods, out)?;
     Ok(if ok {
         ExitCode::SUCCESS
     } else {

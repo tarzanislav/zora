@@ -77,6 +77,13 @@
 - Šablóny Slabý, Kancelársky a Výkonný počítač. „Použiť návrh“ zmení iba zaškrtnutie, neuložený výber sa bez opýtania nestratí a napísané texty ostanú. Vkus, názvy a sieťový disk do šablón nepatria.
 - Nová voľba „Spánok aj v sieti“: obrazovka sa vypne po 15 minútach a počítač po hodine zaspí. Vylučuje sa s voľbou „Obrazovka a spánok“. Protichodné voľby sa naraz nedajú zaškrtnúť a odmietne ich aj profil, beh bez otázok a skrytá časť.
 - Prehľad počítača a záznam ukážu aj počet programov po štarte, koľko kapacity ostalo batérii a ako dlho Windows beží bez reštartu.
+- Skupina „Programy“, prvým programom je 7-Zip. Nič v nej nie je vopred zaškrtnuté; pri programe vidno vydavateľa, licenciu, veľkosť a či už v počítači je. Staršiu verziu ZORA iba ohlási, neprepíše ju.
+- Program sa stiahne z adresy v zabudovanom zozname alebo sa vezme z priečinka `Zora-programy` vedľa programu, vidno percentá a sťahovanie sa dá zrušiť. Kým súbor nemá správny odtlačok, Windows sa na povolenie nepýta.
+- Inštaluje skrytá časť: zoznam programov dá potvrdiť vo vlastnom okienku, prevezme obsah v presnej dĺžke, uloží ho do chráneného priečinka v `Program Files`, znova overí a potichu spustí. Reč medzi časťami má verziu 4.
+- „Odinštalovať programy, ktoré pridala ZORA“ je samostatné tlačidlo, „Vrátiť zmeny“ sa programov netýka. Rovnaký program, ktorý si si nainštaloval sám inde, ZORA nechá tak. Tvoje súbory a nastavenia programov ostávajú.
+- Údaje o programe starnú: po čase ZORA upozorní a potom ho prestane inštalovať, kým nevyjde novšia ZORA. Po novšej ZORE už staršia nenainštaluje nič. Programy sa dajú uložiť do profilu; bez otázok sa neinštalujú.
+- Zoznam programov kontroluje GitHub: pri každej zmene a raz týždenne stiahne pravé súbory od vydavateľov, porovná odtlačok aj podpis, nainštaluje ich a odinštaluje.
+- `zora-cli` pozná programy v príkazoch `ukaz` a `nastav` a má príkaz `odinstaluj`.
 - Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Okno ho zatiaľ nepoužíva a kľúče ešte nie sú nastavené, takže overenie vždy zlyhá a vydanie sa nedá zostaviť.
 - Skripty, ktorými vlastník vytvorí kľúče, podpíše vydanie a nezávisle ho overí. Postup je v `docs/vydanie.md`.
 - Program v sebe nesie verziu, commit a verejné kľúče ako čitateľný text; stráži to `verify-exe`.

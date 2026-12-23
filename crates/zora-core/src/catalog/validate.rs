@@ -452,7 +452,7 @@ pub(crate) fn check_text(what: &str, text: &str, max: usize, out: &mut Vec<Strin
     }
 }
 
-fn has_control(text: &str) -> bool {
+pub(crate) fn has_control(text: &str) -> bool {
     text.chars().any(char::is_control)
 }
 
