@@ -30,9 +30,12 @@ if ($Nazvy) { exit 0 }
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings.operations }
 $register = $katalog | ForEach-Object { $_.registry; $_.policy } | Where-Object { $_ }
 $sluzby = $katalog | ForEach-Object { $_.service } | Where-Object { $_ }
+# Balík, ktorý konto má, má v jeho profile vlastný priečinok.
+$pozadie = $katalog | ForEach-Object { $_.'background-app' } | Where-Object { $_ -and (Test-Path "$env:LOCALAPPDATA\Packages\$($_.package)") } | ForEach-Object package
 if ($Ciel) {
     foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
     foreach ($s in $sluzby) { "katalog sluzba $($s.name) = Disabled Stopped" }
+    foreach ($b in $pozadie) { "pozadie $b = 1 1 1 0 0" }
     exit 0
 }
 
@@ -85,6 +88,10 @@ foreach ($kluc in $register | Where-Object { $_.hive -eq 'HKLM' -and $_.key -lik
 foreach ($s in $sluzby) {
     $je = Get-CimInstance Win32_Service -Filter "Name='$($s.name)'"
     "katalog sluzba $($s.name) = $(if ($je) { "$($je.StartMode) $($je.State)$(if ($je.DelayedAutoStart) { ' oneskorene' })" } else { 'nie je' })"
+}
+foreach ($b in $pozadie) {
+    $k = Get-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\$b" -ErrorAction SilentlyContinue
+    "pozadie $b = $(if ($k) { ('DisabledByUser', 'Disabled', 'SleepDisabled', 'IgnoreBatterySaver', 'SleepIgnoreBatterySaver' | ForEach-Object { $k.GetValue($_, '-') }) -join ' ' } else { 'nie je' })"
 }
 "disk = $((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'").VolumeName)"
 Hodnota 'lepkave' 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags'

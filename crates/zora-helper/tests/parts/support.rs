@@ -77,6 +77,11 @@ impl Computer {
         found.map(|(_, state)| state.clone())
     }
 
+    /// Miesto z počítača zmizlo, napríklad s odinštalovaným programom.
+    pub fn remove(&self, place: &Place) {
+        self.values.lock().unwrap().retain(|(p, _)| p != place);
+    }
+
     pub fn values(&self) -> Vec<(Place, State)> {
         self.values.lock().unwrap().clone()
     }
@@ -157,10 +162,19 @@ impl Drop for TestFolder {
 
 /// Spustí skrytú časť v inom vlákne a vráti druhý koniec spojenia.
 pub fn start_helper(computer: &Computer, folder: &Path) -> (Wire, JoinHandle<io::Result<()>>) {
+    start_helper_with(computer, folder, catalog())
+}
+
+/// To isté pre skrytú časť, ktorá našla v počítači aj programy po štarte.
+pub fn start_helper_with(
+    computer: &Computer,
+    folder: &Path,
+    settings: Vec<Setting>,
+) -> (Wire, JoinHandle<io::Result<()>>) {
     let (window, mut link) = Wire::pair().unwrap();
     let (mut computer, folder) = (computer.clone(), folder.to_owned());
     let thread = thread::spawn(move || {
-        zora_helper::serve(&mut link, &mut computer, &catalog(), &Folder::new(folder))
+        zora_helper::serve(&mut link, &mut computer, &settings, &Folder::new(folder))
     });
     (window, thread)
 }

@@ -41,6 +41,7 @@ const WAITING: [&str; 2] = [
 /// Zistí všetko naraz.
 pub fn read() -> Computer {
     let revision = registry::read(Hive::LocalMachine, VERSION, "UBR");
+    let (startup, needless) = facts::startup();
     Computer {
         windows: version::read().ok(),
         release: text(VERSION, "DisplayVersion"),
@@ -63,7 +64,8 @@ pub fn read() -> Computer {
         devices: devices(),
         basic_graphics: facts::basic_graphics(),
         wifi: facts::wifi(),
-        startup: facts::startup(),
+        startup,
+        needless,
         restart: waits_for_restart(),
         uptime_days: Some(facts::uptime_days()),
     }

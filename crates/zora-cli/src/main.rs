@@ -15,6 +15,8 @@ fn main() -> ExitCode {
 
 #[cfg(windows)]
 fn run() -> Result<ExitCode, String> {
+    use zora_core::catalog::Scope;
+    use zora_core::startup::with_programs;
     use zora_helper::access::FolderAccess;
     use zora_helper::windows::{Start, start};
 
@@ -36,7 +38,9 @@ fn run() -> Result<ExitCode, String> {
         format!("Katalóg je chybný:\n{}", lines.join("\n"))
     })?;
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut session = window.session(&catalog.settings, 0);
+    let found = zora_win::startup::list(&[Scope::Account, Scope::Computer], true);
+    let settings = with_programs(&catalog.settings, &found.programs);
+    let mut session = window.session(&settings, 0);
     let mut ask = || {
         eprint!("Heslo ku kontu na serveri (nezobrazí sa; prázdne znamená, že konto heslo nemá): ");
         zora_win::console::read_secret()

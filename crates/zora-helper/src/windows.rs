@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use zora_core::catalog::{Setting, embedded};
+use zora_core::catalog::{Scope, Setting, embedded};
 use zora_core::record::Record;
+use zora_core::startup::with_programs;
 use zora_core::system::SystemError;
 use zora_win::ThisComputer;
 use zora_win::files::{lock_file, open_folder};
@@ -18,6 +19,7 @@ use zora_win::process::{self, Rights};
 use zora_win::records::ComputerRecords;
 use zora_win::screen::has_screen;
 use zora_win::security::{describe, local_app_data, random_key};
+use zora_win::startup;
 
 use crate::access::{self, FolderAccess};
 use crate::protocol::{Reply, send};
@@ -144,9 +146,17 @@ fn run_helper(args: &[OsString]) -> Result<(), String> {
         let reason = "Windows nepridelil práva správcu".to_owned();
         return send(&mut pipe, CONNECT, &Reply::Refused(reason)).map_err(text);
     }
-    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let settings = own_settings()?;
     let records = ComputerRecords::default();
-    serve(&mut pipe, &mut ThisComputer, &catalog.settings, &records).map_err(text)
+    serve(&mut pipe, &mut ThisComputer, &settings, &records).map_err(text)
+}
+
+/// Z čoho si skrytá časť vyberá: zabudovaný katalóg a programy po štarte, ktoré v počítači sama našla
+/// a sama posúdila. Okno jej o nich nepovie nič okrem označenia.
+fn own_settings() -> Result<Vec<Setting>, String> {
+    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let found = startup::list(&[Scope::Computer], false);
+    Ok(with_programs(&catalog.settings, &found.programs))
 }
 
 /// Program bez práv správcu. Kým žije, súbor programu sa nedá vymeniť.
@@ -288,11 +298,11 @@ fn serve_here() -> Result<Box<dyn Link>, String> {
     if !process::is_administrator().map_err(text)? {
         return Err("Windows nepridelil práva správcu".to_owned());
     }
-    let catalog = embedded().map_err(|_| "katalóg je chybný")?;
+    let settings = own_settings()?;
     let (window, mut link) = Wire::pair().map_err(text)?;
     std::thread::spawn(move || {
         let records = ComputerRecords::default();
-        serve(&mut link, &mut ThisComputer, &catalog.settings, &records)
+        serve(&mut link, &mut ThisComputer, &settings, &records)
     });
     Ok(Box::new(window))
 }

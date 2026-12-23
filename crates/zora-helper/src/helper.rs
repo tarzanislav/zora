@@ -1,8 +1,8 @@
 //! Skrytá časť s právami správcu.
 //!
 //! Druhou stranou môže byť aj zlomyseľný program bežiaci pod kontom používateľa. Najhoršie, čo
-//! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, pomenovať počítač a jeho
-//! pracovnú skupinu podľa pravidiel, vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť, a zmazať
+//! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, vypnúť nechránený program po
+//! štarte, ktorý tu naozaj je, pomenovať počítač a jeho pracovnú skupinu podľa pravidiel, vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť, a zmazať
 //! záznam o tom, čo sa pritom vrátiť nepodarilo.
 
 use std::io::{self, ErrorKind};
