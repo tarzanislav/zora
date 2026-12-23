@@ -1,0 +1,5 @@
+# Verejné kľúče, podľa ktorých ZORA spozná svoje vydanie. Vypíše ich vytvor-kluc.ps1.
+# Kľúč je 128 šestnástkových číslic za dvojbodkou. Kým chýbajú, overenie vždy zlyhá a vydať sa nedá.
+# Súkromný kľúč sem nepatrí nikdy.
+hlavny:
+zalozny:

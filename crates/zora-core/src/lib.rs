@@ -15,9 +15,12 @@ pub mod names;
 pub mod plan;
 pub mod profile;
 pub mod record;
+pub mod release;
 pub mod revert;
 pub mod secret;
+pub mod signed;
 pub mod sounds;
+pub mod stamp;
 pub mod state;
 pub mod system;
 
