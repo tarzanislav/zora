@@ -442,14 +442,6 @@ pub struct Activity {
     text: String,
 }
 
-#[cfg(feature = "skusobny-pad")]
-impl Activity {
-    /// Či človek stlačil toto tlačidlo.
-    pub fn is_press(&self, id: &str) -> bool {
-        self.what == What::Press && self.id == id
-    }
-}
-
 /// Druh hlásenia.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]

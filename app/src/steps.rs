@@ -41,8 +41,8 @@ impl<S: System> System for Watched<S> {
         let result = self.0.read(place);
         match &result {
             Err(error) => {
-                let what = format!("čítanie {} po {} ms", name(place), milliseconds(start));
-                diary::foreign(&format!("nedá sa zistiť: {what}: "), &error.to_string());
+                let what = format!("čítanie {}, {} ms", name(place), milliseconds(start));
+                diary::foreign(&format!("{what}: neprešlo, "), &error.to_string());
             }
             Ok(_) if start.elapsed() >= SLOW => {
                 diary::note(&format!(

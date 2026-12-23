@@ -147,7 +147,6 @@ fn inspect(
 ) -> Result<Vec<Finding>, String> {
     let typed = typed(&choices, drive.as_ref());
     diary::command("inspect", &typed, || {
-        diary::selection(&choices);
         let look = |_: zora_helper::Session<'_>, host: &Host<'_>| {
             view::inspect(
                 &catalog,
@@ -367,10 +366,6 @@ fn restart(
 /// Čo človek v okne urobil a chyby v kóde stránky. Iba sa zapíše do denníka, s pevným limitom.
 #[tauri::command]
 fn note_activity(activity: Activity) {
-    #[cfg(all(windows, feature = "skusobny-pad"))]
-    if activity.is_press("show") {
-        zora_helper::windows::crash_on_purpose("okno");
-    }
     diary::activity(&activity);
 }
 
@@ -546,6 +541,10 @@ fn main() -> ExitCode {
             save_report
         ])
         .on_window_event(|window, event| {
+            #[cfg(all(windows, feature = "skusobny-pad"))]
+            if matches!(event, WindowEvent::CloseRequested { .. }) {
+                zora_helper::windows::crash_on_purpose("okno");
+            }
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.state::<Work>().keeps_open()
             {

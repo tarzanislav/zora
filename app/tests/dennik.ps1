@@ -63,7 +63,7 @@ function SpustiIne([string] $subor) {
 
 # Systémové okienko „ZORA“: vráti jeho text a zavrie ho.
 function Hlasenie($proces) {
-    $okienko = Pockaj 'okienko ZORA' { $najdene = [Zora.Hlasenie]::FindWindowW([NullString]::Value, 'ZORA'); if ($najdene -ne [IntPtr]::Zero) { $najdene } } 60
+    $okienko = Pockaj 'okienko ZORA' { $najdene = [Zora.Hlasenie]::FindWindowW('#32770', 'ZORA'); if ($najdene -ne [IntPtr]::Zero) { $najdene } } 60
     Start-Sleep -Milliseconds 500
     $riadky = @()
     $cast = [IntPtr]::Zero
@@ -229,7 +229,7 @@ try {
     # ---- pád okna: okienko povie, kde je denník, a ďalší štart ponúkne správu ----
     $nezavrete = 0
     SpustiIne "$vedla\pad-okno.exe"
-    Stlac (Tlacidlo '^Iba ukáž$')
+    $null = (Get-Process -Id $proces.Id).CloseMainWindow()
     $hlasenie = Hlasenie $proces
     Over ($hlasenie -match 'ZORA sa nečakane ukončila' -and $hlasenie -match 'logy\\dennik-') "okienko po páde: $hlasenie"
     $text = Dennik $false
@@ -251,7 +251,7 @@ try {
     $null = BezOtazok '--iba-ukaz nie-je'
     Over ((Denniky).Count -eq $pocet) 'vypnutý denník založil súbor'
     SpustiIne "$vedla\pad-okno.exe"
-    Stlac (Tlacidlo '^Iba ukáž$')
+    $null = (Get-Process -Id $proces.Id).CloseMainWindow()
     $null = Hlasenie $proces
     Obsahuje (Dennik $false) 'Podrobný denník je vypnutý, toto je iba údaj o chybe\.', '  PÁD '
     Over ((Denniky).Count -eq [Math]::Min(10, $pocet + 1)) 'pád pri vypnutom denníku nezaložil práve jeden súbor'
