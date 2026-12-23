@@ -216,11 +216,29 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe
+
+  # Zvlášť, aby sa skúšky okna zmestili do svojho limitu.
+  dennik:
+    name: Denník a správa na Windows 11 (ARM)
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Zostavenie
+        run: |
+          export ZORA_COMMIT="$(git rev-parse HEAD)"
+          cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
       # Ten istý program, ktorý vie na povel spadnúť. Nikam sa neukladá, vydanie ho nemá.
       - name: Zostavenie, ktoré naschvál spadne
         run: |
           mkdir -p "$RUNNER_TEMP/pad"
           cp target/release/Zora.exe "$RUNNER_TEMP/pad/Zora.exe"
+          export ZORA_COMMIT="$(git rev-parse HEAD)"
           cargo build --release --locked -p zora-app --features skusobny-pad 2>&1 | sed -E -f .github/anotacie.sed
           cp target/release/Zora.exe "$RUNNER_TEMP/pad/spadne.exe"
       - name: Denník a správa pre vývojára

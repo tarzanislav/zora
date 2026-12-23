@@ -488,10 +488,12 @@ fn main() -> ExitCode {
     diary::watch_panics();
     // Hodnota žije do konca programu, dovtedy sa jeho súbor nedá vymeniť.
     #[cfg(windows)]
-    let window = match prepare() {
+    let mut window = match prepare() {
         Ok(window) => window,
         Err(code) => return code,
     };
+    #[cfg(windows)]
+    window.watch_helper(diary::helper);
     let (Ok(catalog), Ok(list)) = (embedded(), embedded_programs()) else {
         show_error("Zabudovaný katalóg je chybný. Stiahni si ZORU znova.");
         return ExitCode::FAILURE;
