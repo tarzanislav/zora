@@ -86,6 +86,7 @@
 - V zozname je dvanásť programov: Firefox, VLC, Audacity, Shotcut, Kdenlive, MKVToolNix, LibreOffice, 7-Zip, Notepad++, Double Commander, Java 8 na spúšťanie a Java 25 na programovanie. V okne sú rozdelené podľa toho, na čo sú, pri každom je veľkosť a pod zoznamom, koľko sa z vybraných stiahne. Čo program pridá alebo na čo si dať pozor, hovorí jeho opis.
 - Novšia verzia balíka MSI sa spozná, aj keď sa volá inak: podľa kódu, ktorý majú všetky jeho verzie spoločný.
 - Balík MSI sa odmietne, keď má konto, ktoré dáva povolenie, prepísané systémové premenné; ZORA povie, čo s nimi. Miesto na disku sa počíta pre všetky vybrané programy spolu a počítač pri sťahovaní a inštalácii sám nezaspí.
+- Po inštalátore, ktorému Windows založil nový profil (napríklad Firefox), už neostane v `Program Files` chránený priečinok so stiahnutým súborom.
 - Keď sieť vypadne uprostred, nedokončený súbor sa hneď zmaže a ostatné programy sa dokončia.
 - `zora-cli` pozná programy v príkazoch `ukaz` a `nastav` a má príkaz `odinstaluj`.
 - Podrobný denník každého spustenia okna aj behu bez otázok: činnosti človeka, kroky programu, trvanie a chyby. Píše sa po riadkoch, ostane teda aj po páde, a po násilnom konci to ďalšie spustenie povie. Heslá, texty z polí, mená a cesty v sieti v ňom nie sú, ostáva posledných 10.

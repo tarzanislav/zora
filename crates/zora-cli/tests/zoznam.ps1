@@ -131,6 +131,8 @@ foreach ($jeden in $programy) {
         $ciel = "$pf\$($jeden.folder)"
         $meno = "$($jeden.id -replace '^program\.')-$($jeden.version).$(if ($jeden.kind -eq 'msi') { 'msi' } else { 'exe' })"
         $subor = "$praca\$meno"
+        # Zvyšok po predošlom programe, ktorý skúškou neprešiel.
+        if (Test-Path HKLM:\SOFTWARE\Zora\Programy) { $null = Beh 'odinstaluj' }
         $pred = Stav
 
         # Sťahuje ZORA. Kým čaká na odpoveď v okienku, dá sa jej overený súbor prečítať.
@@ -165,14 +167,7 @@ foreach ($jeden in $programy) {
         $miesto = [Math]::Round((Get-ChildItem $ciel -Recurse -File -Force | Measure-Object Length -Sum).Sum / 1MB)
         Over ([Math]::Abs($miesto - $jeden.disk) -le 3 + $jeden.disk / 10) "na disku zaberá $miesto MB, v zozname je $($jeden.disk)"
         $trezor = @(Get-ChildItem $pf -Directory | Where-Object Name -Match '^Zora-[0-9a-f]{32}$')
-        if ($trezor) {
-            $obsah = Get-ChildItem -LiteralPath $trezor[0].FullName -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object {
-                $drzi = if (-not $_.PSIsContainer) { try { [IO.File]::Open($_.FullName, 'Open', 'ReadWrite', 'None').Dispose(); 'voľný' } catch { "$($_.Exception.InnerException.HResult.ToString('x')) $($_.Exception.InnerException.Message)" } }
-                "$($_.FullName.Substring($trezor[0].FullName.Length)) [$($_.Attributes)] $($_.Length) $drzi"
-            }
-            $mazanie = try { [IO.Directory]::Delete($trezor[0].FullName, $true); 'dal sa zmazať' } catch { "$($_.Exception.InnerException.HResult.ToString('x')) $($_.Exception.InnerException.Message)" }
-            throw "ostal chránený priečinok $((Get-Acl -LiteralPath $trezor[0].FullName).Sddl); $mazanie; v ňom: $($obsah -join ' | ')"
-        }
+        Over (-not $trezor) "ostal chránený priečinok, v ňom: $(($trezor | Get-ChildItem -Recurse -Force -Name -ErrorAction SilentlyContinue | Select-Object -First 40) -join '; ')"
         $pribudlo = @(Rozdiel $pred (Stav))
         $zmeny = Skratene $pribudlo
         # Čo program pridá navyše, musí stáť v jeho opise. Na zmenu toho, čo už v počítači bolo, výhovorka

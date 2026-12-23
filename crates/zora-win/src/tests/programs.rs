@@ -210,9 +210,29 @@ fn vault_is_closed_to_others_and_disappears() {
     let left_folder = left.folder().to_owned();
     fs::create_dir_all(left_folder.join(r"docasne\hlbsie")).unwrap();
     fs::write(left_folder.join(r"docasne\hlbsie\x"), "x").unwrap();
+    // Odkaz na iný priečinok, ktorý sa nesmie čítať, a veci iba na čítanie: také si v novom profile
+    // zakladá sám Windows, keď ich inštalátor potrebuje.
+    fs::write(foreign.join("cudzie.txt"), "x").unwrap();
+    let link = left_folder.join(r"docasne\Content.IE5");
+    let system = |program: &str, args: &[&str], paths: &[&PathBuf], rest: &[&str]| {
+        let mut command = Command::new(system_folder().unwrap().join(program));
+        let output = command.args(args).args(paths).args(rest).output().unwrap();
+        assert!(output.status.success(), "{program}: {output:?}");
+    };
+    let mklink = ["/d", "/c", "mklink", "/J"];
+    system("cmd.exe", &mklink, &[&link, &foreign], &[]);
+    let deny = ["/deny", "*S-1-1-0:(RD)", "/L"];
+    system("icacls.exe", &[], &[&link], &deny);
+    for read_only in [r"docasne\hlbsie", r"docasne\hlbsie\x"] {
+        let path = left_folder.join(read_only);
+        let mut attributes = fs::metadata(&path).unwrap().permissions();
+        attributes.set_readonly(true);
+        fs::set_permissions(&path, attributes).unwrap();
+    }
+    assert!(fs::read_dir(&link).is_err());
     drop(left);
     assert!(!left_folder.exists());
-    assert!(foreign.is_dir());
+    fs::remove_file(foreign.join("cudzie.txt")).expect("zmazalo sa aj to, čo je za odkazom");
     fs::remove_dir(foreign).unwrap();
 }
 
