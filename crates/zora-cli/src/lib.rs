@@ -18,7 +18,7 @@ use zora_core::secret::Secret;
 use zora_core::state::State;
 use zora_core::system::System;
 use zora_helper::Session;
-use zora_helper::programs::resolve;
+use zora_helper::programs::{Place, only_files, resolve};
 use zora_helper::protocol::{ProgramReport, ProgramResult, Reply, SetReport, UndoReport};
 use zora_helper::supply::{Downloads, Shop, Step};
 
@@ -186,11 +186,11 @@ fn uninstall(
     let ids: Vec<String> = added.iter().map(|(id, _)| id.clone()).collect();
     if ids.is_empty() || !really {
         for (id, added) in added {
-            let known = goods.shop.programs.iter().find(|program| program.id == *id);
-            let there = match resolve(goods.shop.inventory, added, known) {
-                Ok(Some(_)) => "odinštaluje sa",
-                Ok(None) => "medzi nainštalovanými už nie je",
-                Err(_) => "nedá sa zistiť, či ešte je nainštalovaný",
+            let there = match resolve(goods.shop.inventory, added) {
+                Ok(Place::Listed(_)) => "odinštaluje sa".to_owned(),
+                Ok(Place::Files) => only_files(added),
+                Ok(Place::Gone) => "medzi nainštalovanými už nie je".to_owned(),
+                Err(_) => "nedá sa zistiť, či ešte je nainštalovaný".to_owned(),
             };
             writeln!(out, "{} {} [{id}]\n  {there}", added.name, added.version)?;
         }

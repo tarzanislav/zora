@@ -9,6 +9,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{GENERIC_ALL, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::System::Environment::SetEnvironmentStringsW;
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JobObjectBasicAccountingInformation, QueryInformationJobObject, TerminateJobObject,
@@ -194,9 +195,19 @@ pub fn run(
     Ok(Some(code))
 }
 
-/// Celé prostredie inštalátora. Zo súčasného neberie nič: to mohlo určiť konto. Dočasné súbory aj
-/// profil konta smerujú do chráneného priečinka, takže inštalátor nepracuje so súbormi, ktoré by mu
-/// niekto nastražil.
+/// Nahradí premenné prostredia tohto programu tými, čo dostáva inštalátor. Volá to skrytá časť hneď na
+/// začiatku: Windows jej dá premenné konta, a z tých by si knižnice Windows mohli zložiť cestu, ktorú
+/// určil niekto iný. Dočasné súbory nepoužíva; keby predsa, smerujú tam, kam bežné konto nezapíše.
+pub fn replace_environment() -> Result<(), SystemError> {
+    let environment = environment(&system_folder()?)?;
+    // SAFETY: blok sa končí dvoma nulami a volanie prežije. Volá sa na začiatku programu, kým iné
+    // vlákno premenné nečíta.
+    check_bool(unsafe { SetEnvironmentStringsW(environment.as_ptr()) })
+}
+
+/// Celé prostredie skrytej časti a inštalátora. Zo súčasného neberie nič: to mohlo určiť konto.
+/// Dočasné súbory aj profil konta smerujú do `folder`. Pri inštalátore je to chránený priečinok, takže
+/// nepracuje so súbormi, ktoré by mu niekto nastražil.
 fn environment(folder: &Path) -> Result<Vec<u16>, SystemError> {
     let system = system_folder()?;
     let windows = system.parent().unwrap_or(&system).to_owned();

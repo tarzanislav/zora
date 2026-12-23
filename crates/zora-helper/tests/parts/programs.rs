@@ -12,7 +12,7 @@ use zora_helper::protocol::{MAX_REPLY, ProgramReport, Reply, Request, SetReport,
 use zora_helper::supply::{BESIDE, Downloads, Step};
 use zora_helper::{Folder, Session};
 
-use crate::store::{CODE, FIRST, SECOND, Server, Store, content, found, list};
+use crate::store::{CODE, FIRST, NUMBER, SECOND, Server, Store, content, found, list};
 use crate::support::{Computer, EDGE, TestFolder, Wire, catalog, choice, start_with};
 
 const TIME: Duration = Duration::from_secs(5);
@@ -358,10 +358,17 @@ fn only_own_programs_are_uninstalled_by_their_own_uninstaller() {
 
     // Odinštalátor mimo priečinka programu sa nespustí, nech ho do zoznamu zapísal ktokoľvek.
     let before = store.state().installed[0].1.clone();
-    store.state().installed[0].1 = found("Prvy", None, r"C:\Users\Public\uninstall.exe");
-    let (replies, _) = uninstall(&[FIRST]);
-    assert!(failed(reports(&replies)[0].1, "nespustí"), "{replies:?}");
-    assert!(store.state().launched.is_empty() && store.state().added.len() == 2);
+    for (location, part) in [
+        (None, "program nenašla"),
+        (Some(r"C:\Program Files\Prvy"), "nespustí"),
+    ] {
+        let mut wrong = found("Prvy", None, r"C:\Users\Public\uninstall.exe");
+        wrong.location = location.map(ToOwned::to_owned);
+        store.state().installed[0].1 = wrong;
+        let (replies, _) = uninstall(&[FIRST]);
+        assert!(failed(reports(&replies)[0].1, part), "{replies:?}");
+        assert!(store.state().launched.is_empty() && store.state().added.len() == 2);
+    }
     store.state().installed[0].1 = before;
     clear();
 
@@ -398,6 +405,7 @@ fn program_that_is_gone_or_stays_is_told() {
     assert!(store.state().added.contains_key(FIRST));
     // Program odinštaloval človek sám.
     store.state().installed.clear();
+    store.state().folders.clear();
     assert_eq!(reports(&one(FIRST)), [(FIRST, &ProgramReport::Gone)]);
     // Program sa medzitým aktualizoval a zapísal pod iným kľúčom.
     let path = r"C:\Program Files\Druhy\uninstall.exe";
@@ -408,6 +416,128 @@ fn program_that_is_gone_or_stays_is_told() {
         failed(reports(&replies)[0].1, "Windows Installer"),
         "{replies:?}"
     );
+}
+
+#[test]
+fn the_same_program_elsewhere_belongs_to_the_person() {
+    let uninstall = |store: &Store, id: &str| {
+        let request = Request::Uninstall(vec![id.to_owned()]);
+        let (replies, _) = exchange(store, &request, &right);
+        reports(&replies)[0].1.clone()
+    };
+    // Program od ZORY človek odinštaloval a ten istý si nainštaloval sám inde: pod iným kľúčom, pod
+    // tým istým a ako balík MSI.
+    let elsewhere = r"C:\Inde\Prvy\uninstall.exe";
+    let package = "{9A1B2C3D-0000-1111-2222-333344445555}";
+    for own in [
+        found("Prvy 64", Some("26.1"), elsewhere),
+        found("Prvy", Some("26.1"), elsewhere),
+        found(package, Some("26.1"), ""),
+    ] {
+        for files_left in [false, true] {
+            let store = Store::default();
+            exchange(&store, &install(&[FIRST]), &right);
+            {
+                let mut state = store.state();
+                state.installed = vec![("Prvy".to_owned(), own.clone())];
+                state.launched.clear();
+                if !files_left {
+                    state.folders.clear();
+                }
+            }
+            let report = uninstall(&store, FIRST);
+            let state = store.state();
+            assert!(state.launched.is_empty(), "{own:?}: {:?}", state.launched);
+            assert_eq!(state.installed.len(), 1);
+            assert_eq!(report == ProgramReport::Gone, !files_left, "{report:?}");
+            assert_eq!(state.added.contains_key(FIRST), files_left);
+        }
+    }
+    // Program, ktorý sa sám aktualizoval pod nový kľúč, ale ostal vo svojom priečinku, je stále ten od
+    // ZORY. Pri balíku MSI o priečinku hovorí iba zápis v zozname.
+    let store = Store::default();
+    exchange(&store, &install(&[FIRST, SECOND]), &right);
+    let mut moved = found(package, Some("27.0"), "");
+    moved.location = Some(r"C:\Program Files\Druhy\".to_owned());
+    store.state().installed = vec![
+        (
+            "Prvy 27.0".to_owned(),
+            found("Prvy 27", Some("27.0"), r"C:\Program Files\Prvy\un.exe"),
+        ),
+        ("Druhy".to_owned(), moved),
+    ];
+    for id in [FIRST, SECOND] {
+        let removed = ProgramReport::Removed { restart: false };
+        assert_eq!(uninstall(&store, id), removed, "{id}");
+    }
+}
+
+#[test]
+fn interrupted_installation_has_a_way_out() {
+    let uninstall = |store: &Store| {
+        let request = Request::Uninstall(vec![FIRST.to_owned()]);
+        let (replies, _) = exchange(store, &request, &right);
+        reports(&replies)[0].1.clone()
+    };
+    // Prerušila sa uprostred: súbory už sú, v zozname program ešte nie je.
+    let store = Store::default();
+    let started = list()[0].added(None);
+    store.state().added.insert(FIRST.to_owned(), started);
+    store.state().folders.push("Prvy".to_owned());
+    let report = uninstall(&store);
+    assert!(failed(&report, "nainštalovať znova"), "{report:?}");
+    assert!(store.state().added.contains_key(FIRST), "záznam sa stratil");
+    let (replies, _) = exchange(&store, &install(&[FIRST]), &right);
+    assert_eq!(reports(&replies), [(FIRST, &INSTALLED)]);
+    let removed = ProgramReport::Removed { restart: false };
+    assert_eq!(uninstall(&store), removed);
+    assert!(store.state().added.is_empty() && store.state().folders.is_empty());
+
+    // Prerušila sa tesne pred koncom: program v zozname je, ZORA si to iba nestihla zapísať. Podľa
+    // záznamu ho nájde aj taká, ktorá ho vo vlastnom zozname už nemá.
+    exchange(&store, &install(&[FIRST]), &right);
+    let started = list()[0].added(None);
+    store.state().added.insert(FIRST.to_owned(), started);
+    assert_eq!(uninstall(&store), removed);
+
+    // Po začatej inštalácii neostalo nič.
+    let started = list()[0].added(None);
+    store.state().added.insert(FIRST.to_owned(), started);
+    assert_eq!(uninstall(&store), ProgramReport::Gone);
+    assert!(store.state().added.is_empty());
+}
+
+#[test]
+fn older_list_installs_nothing_after_a_newer_one() {
+    let store = Store::default();
+    // Bez súhlasu si skrytá časť nezapamätá nič.
+    store.state().answer = Ok(false);
+    exchange(&store, &install(&[FIRST]), &right);
+    assert_eq!(store.state().newest_list, Ok(0));
+    store.state().answer = Ok(true);
+    store.state().questions.clear();
+    for (newest, part) in [
+        (Ok(NUMBER + 1), "novšia ZORA"),
+        (Err("nečitateľné".to_owned()), "nečitateľné"),
+    ] {
+        store.state().newest_list = newest;
+        let (replies, ok) = exchange(&store, &install(&[FIRST, SECOND]), &right);
+        let reports = reports(&replies);
+        assert!(ok && reports.len() == 2, "{replies:?}");
+        assert!(reports.iter().all(|(_, report)| skipped(report, part)));
+    }
+    assert!(store.state().questions.is_empty() && store.state().launched.is_empty());
+    for (newest, id) in [(0, FIRST), (NUMBER, SECOND)] {
+        store.state().newest_list = Ok(newest);
+        let (replies, _) = exchange(&store, &install(&[id]), &right);
+        assert_eq!(reports(&replies), [(id, &INSTALLED)]);
+        assert_eq!(store.state().newest_list, Ok(NUMBER));
+    }
+    // Odinštalovať smie aj stará ZORA.
+    store.state().newest_list = Ok(NUMBER + 1);
+    let (replies, _) = exchange(&store, &Request::Uninstall(vec![FIRST.to_owned()]), &right);
+    let removed = ProgramReport::Removed { restart: false };
+    assert_eq!(reports(&replies), [(FIRST, &removed)]);
 }
 
 /// Celá cesta: okno pripraví súbory, spustí skrytú časť a dostane výsledky.
@@ -541,4 +671,25 @@ fn stopped_download_installs_nothing_more() {
     );
     assert_eq!(bench.server.asked.lock().unwrap().len(), 1);
     assert!(bench.store.state().questions.is_empty());
+}
+
+#[test]
+fn window_judges_like_the_helper_and_downloads_only_with_room() {
+    // Cudzí priečinok okno spozná skôr, než niečo stiahne.
+    let mut bench = Bench::new("priestor");
+    bench.store.state().folders.push("Prvy".to_owned());
+    let (done, _) = bench.run(None);
+    assert!(skipped(&done[FIRST], "cudzie súbory"), "{done:?}");
+    assert_eq!(*bench.server.asked.lock().unwrap(), [SECOND]);
+
+    // Malému inštalátoru stačí málo miesta, celkom bez neho sa nezačne.
+    for (free, enough) in [(150 << 20, false), (250 << 20, true)] {
+        bench.server.free = Some(free);
+        bench.store = Store::default();
+        let (done, _) = bench.run(None);
+        for report in done.values() {
+            assert_eq!(*report == INSTALLED, enough, "{report:?}");
+            assert_eq!(failed(report, "aspoň 201 MB"), !enough, "{report:?}");
+        }
+    }
 }

@@ -1,7 +1,7 @@
 //! Programy v okne: ako ich ukáže, ako dopadli a čo by sa odinštalovalo. Počítač sa tu iba číta.
 
 use zora_core::programs::{Age, Presence, Program};
-use zora_helper::programs::resolve;
+use zora_helper::programs::{Place, only_files, resolve};
 use zora_helper::protocol::{ProgramReport, ProgramResult};
 use zora_helper::supply::{BESIDE, Shop};
 
@@ -134,15 +134,19 @@ pub fn finding(result: &ProgramResult, programs: &[Program]) -> Finding {
 pub fn removal(shop: &Shop<'_>) -> Result<UndoPlan, String> {
     let mut rows = Vec::new();
     for (id, added) in shop.inventory.added()? {
-        let known = shop.programs.iter().find(|program| program.id == id);
-        let there = resolve(shop.inventory, &added, known)?;
-        let version = there.map(|found| found.version.unwrap_or(added.version));
-        rows.push(match version {
-            Some(version) => Finding {
-                changes: change(&format!("{} {version}", added.name), "nebude"),
-                ..Finding::new(&id, Kind::Change, "Odinštaluje sa", None)
-            },
-            None => {
+        rows.push(match resolve(shop.inventory, &added)? {
+            Place::Listed(found) => {
+                let version = found.version.unwrap_or(added.version);
+                Finding {
+                    changes: change(&format!("{} {version}", added.name), "nebude"),
+                    ..Finding::new(&id, Kind::Change, "Odinštaluje sa", None)
+                }
+            }
+            Place::Files => {
+                let reason = format!("{}: {}", added.name, only_files(&added));
+                Finding::new(&id, Kind::Unknown, "Ostali súbory", Some(reason))
+            }
+            Place::Gone => {
                 let reason = format!("{}: {GONE}", added.name);
                 Finding::new(&id, Kind::AlreadySet, "Už tam nie je", Some(reason))
             }
@@ -159,7 +163,8 @@ pub fn removal(shop: &Shop<'_>) -> Result<UndoPlan, String> {
             ASKS.to_owned(),
         ]
     };
-    let confirm = (!rows.is_empty()).then_some("Odinštalovať programy");
+    let useful = rows.iter().any(|row| row.kind != Kind::Unknown);
+    let confirm = useful.then_some("Odinštalovať programy");
     Ok(UndoPlan {
         lines,
         rows,

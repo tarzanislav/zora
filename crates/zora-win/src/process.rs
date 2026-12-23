@@ -309,8 +309,9 @@ pub fn show_message(text: &str) {
 /// Opýta sa v okienku a počká na odpoveď. Predvolené je Nie a to platí aj vtedy, keď do `limit` nikto
 /// neodpovie; okienko potom zmizne až s programom.
 ///
-/// Na rozdiel od [`show_message`] patrí okienko tomuto programu. Iba vtedy naň program bez práv
-/// správcu nemôže kliknúť: na okienko, ktoré kreslí systém za iný program, Windows jeho správy pustí.
+/// Na rozdiel od [`show_message`] patrí okienko tomuto programu. Iba vtedy naň Windows program bez práv
+/// správcu nepustí kliknúť; na okienko, ktoré kreslí systém za iný program, jeho správy pustí. Výnimkou
+/// sú podpísané programy na uľahčenie prístupu (UIAccess).
 pub fn ask(text: &str, limit: Duration) -> Result<bool, SystemError> {
     let text = wide(text)?;
     let (answer, answered) = std::sync::mpsc::channel();

@@ -8,9 +8,9 @@ use std::io::{self, ErrorKind, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use zora_core::programs::{Day, Presence, Program};
+use zora_core::programs::{Day, Program};
 
-use crate::programs::Inventory;
+use crate::programs::{Inventory, judge};
 use crate::protocol::ProgramReport;
 
 /// Priečinok vedľa programu, v ktorom sa inštalátory hľadajú najprv.
@@ -19,9 +19,11 @@ pub const BESIDE: &str = "Zora-programy";
 /// Priečinok na stiahnuté súbory v priečinku ZORY v konte. Po práci sa zmaže.
 const DOWNLOADS: &str = "programy";
 
-/// Koľko miesta má ostať voľné okrem samotných súborov: inštalátor sa rozbaľuje a program zaberie
-/// viac než on.
-const RESERVE: u64 = 2 << 30;
+/// Koľkokrát väčší než súbor má byť voľný disk: stiahnutá kópia, chránená kópia a rozbalený program.
+const TIMES: u64 = 5;
+
+/// Koľko má k tomu ostať voľné, aby Windows disk nezaplnil celý.
+const RESERVE: u64 = 200 << 20;
 
 /// Čo okno potrebuje od Windows a zo siete.
 pub trait Source {
@@ -103,20 +105,7 @@ impl Drop for Downloads {
 impl<'a> Shop<'a> {
     /// Prečo sa program inštalovať nemá; `None`, keď sa má.
     pub fn judge(&self, program: &Program) -> Option<ProgramReport> {
-        let found = match self.inventory.find(&program.installed) {
-            Ok(found) => found,
-            Err(reason) => return Some(ProgramReport::Failed(reason)),
-        };
-        let age = program.age(self.today);
-        if program.presence(found.as_ref()) != Presence::Missing {
-            Some(ProgramReport::Present(
-                found.and_then(|found| found.version),
-            ))
-        } else if age.refuses() {
-            Some(ProgramReport::Skipped(age.to_string()))
-        } else {
-            None
-        }
+        judge(self.inventory, program, self.today)
     }
 
     /// Pripraví programy jeden po druhom. Čo sa pripraviť nedá alebo netreba, ohlási; ostatným to
@@ -195,15 +184,15 @@ impl<'a> Shop<'a> {
         let mut file = fs::create_dir_all(folder)
             .and_then(|()| File::create(&path))
             .map_err(|error| failed(format!("súbor sa nemá kam stiahnuť: {error}")))?;
-        let needed = 3 * program.size + RESERVE;
+        let needed = TIMES * program.size + RESERVE;
         if self
             .source
             .free_space(folder)
             .is_some_and(|free| free < needed)
         {
             let reason = format!(
-                "na disku je málo miesta, treba aspoň {} GB",
-                needed.div_ceil(1 << 30)
+                "na disku je málo miesta, treba aspoň {} MB",
+                needed.div_ceil(1 << 20)
             );
             return Err(failed(reason));
         }

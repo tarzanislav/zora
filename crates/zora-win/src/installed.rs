@@ -72,6 +72,7 @@ fn read(key: &Key, entry: Option<Entry>) -> Found {
         entry,
         version: text(key, "DisplayVersion"),
         uninstall: text(key, "UninstallString"),
+        location: text(key, "InstallLocation"),
         msi: msi == Some(RegistryData::Dword(1)),
     }
 }

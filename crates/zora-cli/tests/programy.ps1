@@ -71,6 +71,7 @@ function Prichystaj([string[]] $mena) { foreach ($meno in $mena) { Copy-Item "$p
 
 function Chranene { @(Get-ChildItem $pf -Directory | Where-Object Name -Match '^Zora-[0-9a-f]{32}$') }
 function Procesy([string] $vzor) { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like $vzor }) }
+function SkryteCasti { @(Get-CimInstance Win32_Process -Filter "Name='zora-cli.exe'" | Where-Object { $_.CommandLine -like '*--skryta-cast*' }) }
 function JeV([string] $priecinok) { (Test-Path "$zoznam\$priecinok") -and (Test-Path "$pf\$priecinok\program.exe") }
 function Zaznam([string] $meno) { (Get-ItemProperty "$zaznamy\program.$meno" -ErrorAction SilentlyContinue).Zaznam }
 function Cisto {
@@ -79,6 +80,33 @@ function Cisto {
     Over (-not (Procesy "$pf\Zora-*")) 'beží niečo z chráneného priečinka'
     Over (-not (Test-Path "$env:LOCALAPPDATA\Zora\programy")) 'ostali stiahnuté súbory'
 }
+
+# Čo má skrytá časť počas okienka načítané. Smie to byť iba zo systému.
+function Kniznice([int] $id) {
+    $kniznice = (Get-Process -Id $id).Modules.FileName
+    $cudzie = $kniznice | Where-Object { $_ -notlike "$env:SystemRoot\System32\*" -and $_ -notlike "$env:SystemRoot\WinSxS\*" -and $_ -ne "$program\zora-cli.exe" }
+    Over ($kniznice.Count -gt 5 -and -not $cudzie) "pri okienku je načítané: $($cudzie -join ', ')"
+    $kniznice
+}
+
+# Premenné bežiaceho programu prečítané z jeho pamäte. Miesta v nej platia pre 64-bitový Windows.
+Add-Type -Namespace Zora -Name Premenne -UsingNamespace System.Text -MemberDefinition @'
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr proces, int druh, [Out] IntPtr[] udaje, int dlzka, IntPtr treba);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadProcessMemory(IntPtr proces, IntPtr odkial, byte[] kam, IntPtr kolko, IntPtr precitane);
+    static byte[] Citaj(IntPtr proces, long odkial, int kolko) {
+        var kam = new byte[kolko];
+        if (!ReadProcessMemory(proces, (IntPtr) odkial, kam, (IntPtr) kolko, IntPtr.Zero)) throw new Exception("pamäť sa nedá prečítať: " + Marshal.GetLastWin32Error());
+        return kam;
+    }
+    public static string[] Vsetky(IntPtr proces) {
+        var udaje = new IntPtr[6];
+        NtQueryInformationProcess(proces, 0, udaje, 48, IntPtr.Zero);
+        long parametre = BitConverter.ToInt64(Citaj(proces, (long) udaje[1] + 0x20, 8), 0);
+        long premenne = BitConverter.ToInt64(Citaj(proces, parametre + 0x80, 8), 0);
+        int dlzka = BitConverter.ToInt32(Citaj(proces, parametre + 0x3F0, 8), 0);
+        return Encoding.Unicode.GetString(Citaj(proces, premenne, dlzka)).Split('\0', StringSplitOptions.RemoveEmptyEntries);
+    }
+'@
 
 # Vydáva sa za okno: hovorí so skrytou časťou jej rečou. Na výzvu pošle, čo vráti $obsah; $null znamená,
 # že sa odpojí. Vráti správy a kód skrytej časti.
@@ -205,17 +233,39 @@ Pokus 'okienko: program bez práv správcu naň neklikne, Nie neurobí nič' {
     Obsahuje $klik 'S-1-16-8192'
     Over ((NajdiOkienko) -eq $okienko) "okienko po pokusoch bez práv zmizlo: $klik"
     Over ($klik -match 'klik False chyba 5' -and $klik -notmatch 'citacka klikla') "pokusy: $klik"
-    # Čo si okienko načítalo do programu s právami správcu.
-    $skryta = Get-CimInstance Win32_Process -Filter "Name='zora-cli.exe'" | Where-Object { $_.CommandLine -like '*--skryta-cast*' }
-    $kniznice = (Get-Process -Id $skryta.ProcessId).Modules.FileName
-    $cudzie = $kniznice | Where-Object { $_ -notlike "$env:SystemRoot\System32\*" -and $_ -notlike "$env:SystemRoot\WinSxS\*" -and $_ -ne "$program\zora-cli.exe" }
-    Over ($kniznice.Count -gt 5 -and -not $cudzie) "pri okienku je načítané: $($cudzie -join ', ')"
+    $kniznice = Kniznice (SkryteCasti)[0].ProcessId
     Klikni $okienko 7
     $vystup = Dokonci $proces 'beh'
     Obsahuje $vystup 'nikto nepotvrdil'
     Over (-not (JeV 'Skuska dlha') -and -not (Zaznam dlhy)) 'nainštalovalo sa aj bez súhlasu'
     Cisto
     "$(($klik.Trim() -split '\r?\n') -join ', '); knižníc $($kniznice.Count), z WinSxS: $(($kniznice -like '*\WinSxS\*' | Split-Path -Leaf) -join ', ')"
+}
+
+Pokus 'skrytá časť zahodí premenné konta aj s podvrhnutým SystemRoot, okienko načíta iba systémové knižnice' {
+    Prichystaj dlhy
+    $podvrh = "$praca\podvrh"
+    $docasne = 'HKCU:\Volatile Environment'
+    $mena = 'SystemRoot', 'windir', 'TEMP', 'ZORA_PODVRH'
+    New-Item -ItemType Directory $podvrh -Force | Out-Null
+    try {
+        foreach ($meno in $mena) { Set-ItemProperty $docasne $meno $podvrh }
+        # Kontrola skúšky: iný program s právami správcu podvrhnuté premenné naozaj dostane.
+        $null = AkoKonto (Prihlaseny) "Start-Process $env:SystemRoot\System32\cmd.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList '/d /c set > $praca\premenne.txt'"
+        $iny = Get-Content "$praca\premenne.txt"
+        Over ($iny -contains "ZORA_PODVRH=$podvrh") "podvrh nefunguje, skúška nič neskúša: $($iny -join '; ')"
+        $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.dlhy --naozaj" 'beh'
+        $okienko = CakajNaOkienko $proces
+        $skryta = (SkryteCasti)[0].ProcessId
+        $premenne = [Zora.Premenne]::Vsetky((Get-Process -Id $skryta).Handle)
+        $kniznice = Kniznice $skryta
+        Klikni $okienko 7
+        Obsahuje (Dokonci $proces 'beh') 'nikto nepotvrdil'
+    } finally { Remove-ItemProperty $docasne $mena -ErrorAction SilentlyContinue }
+    Over ($premenne.Count -eq 23 -and $premenne -contains "SystemRoot=$env:SystemRoot" -and $premenne -contains "TEMP=$env:SystemRoot\System32") "premenné skrytej časti: $($premenne -join '; ')"
+    Over (-not ($premenne -match 'podvrh|ZORA_|USERNAME')) "do skrytej časti sa dostalo konto: $($premenne -join '; ')"
+    Cisto
+    "iný program dostal $(($iny -match '^(SystemRoot|windir)=') -join ', '); knižnice skrytej časti: $(($kniznice | Split-Path -Leaf | Sort-Object) -join ' ')"
 }
 
 # ---- útoky cez kanál ----
@@ -279,18 +329,40 @@ Pokus 'odinštalovanie: iba programy od ZORY a iba ich vlastným odinštalátoro
     Set-ItemProperty "$zoznam\Cudzi program" DisplayName 'Cudzi program 1.0'
     Set-ItemProperty "$zoznam\Cudzi program" UninstallString "$praca\instalator.exe"
     $pravy = (Get-ItemProperty "$zoznam\Skuska dobra").UninstallString
+    # Priečinok sedí, odinštalátor je inde.
     Set-ItemProperty "$zoznam\Skuska dobra" UninstallString "$praca\instalator.exe"
+    Set-ItemProperty "$zoznam\Skuska dobra" InstallLocation "$pf\Skuska dobra"
     $vystup = Beh 'odinstaluj'
     foreach ($cast in 'Skuska dobra', 'Skuska dlha', 'Skuska presmerovana') { Obsahuje $script:text $cast }
     Over (-not $script:text.Contains('Cudzi')) "okienko: $script:text"
     Obsahuje $vystup 'odinštalátor nie je v priečinku programu'
     Over ((JeV 'Skuska dobra') -and [bool] (Zaznam dobry)) 'program s podvrhnutým odinštalátorom zmizol'
     foreach ($priecinok in 'Skuska dlha', 'Skuska presmerovana') { Over (-not (Test-Path "$zoznam\$priecinok") -and -not (Test-Path "$pf\$priecinok")) "ostal $priecinok" }
+    # Program toho istého mena, ktorý je inde a pod iným kľúčom, si nainštaloval človek.
+    Rename-Item "$zoznam\Skuska dobra" 'Skuska dobra inde'
+    Set-ItemProperty "$zoznam\Skuska dobra inde" InstallLocation "$praca\inde"
+    $vystup = Beh 'odinstaluj'
+    Obsahuje $vystup 'ZORA program nenašla'
+    Over ((Test-Path "$zoznam\Skuska dobra inde") -and (Test-Path "$pf\Skuska dobra\program.exe") -and [bool] (Zaznam dobry)) 'odinštaloval sa program človeka alebo zmizol záznam'
+    Rename-Item "$zoznam\Skuska dobra inde" 'Skuska dobra'
+    Remove-ItemProperty "$zoznam\Skuska dobra" InstallLocation
     Set-ItemProperty "$zoznam\Skuska dobra" UninstallString $pravy
     $vystup = Beh 'odinstaluj'
     Obsahuje $vystup 'kod 0'
     Over (-not (Test-Path "$pf\Skuska dobra") -and -not (Test-Path $zaznamy)) "ostalo: $vystup"
     Over (Test-Path "$zoznam\Cudzi program") 'zmizol cudzí program'
+    Cisto
+}
+Pokus 'stará ZORA po novšej nič nenainštaluje' {
+    Prichystaj dobry
+    $hlavny = 'HKLM:\SOFTWARE\Zora'
+    Over ((Get-ItemProperty $hlavny).ZoznamProgramov -eq 1) 'skrytá časť si číslo zoznamu nezapamätala'
+    try {
+        Set-ItemProperty $hlavny ZoznamProgramov 2 -Type DWord
+        # Bez okienka: keby sa ukázalo, beh by naň čakal.
+        Obsahuje (AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.dobry --naozaj") 'novšia ZORA'
+    } finally { Set-ItemProperty $hlavny ZoznamProgramov 1 -Type DWord }
+    Over (-not (JeV 'Skuska dobra') -and -not (Zaznam dobry)) 'nainštalovala'
     Cisto
 }
 Pokus 'dva behy naraz: druhý sa odmietne; po páde skrytej časti ďalší beh uprace' {
@@ -300,7 +372,7 @@ Pokus 'dva behy naraz: druhý sa odmietne; po páde skrytej časti ďalší beh 
     # Iné konto má vlastné okno, zámok okien ho preto nezastaví.
     $odpoved = Utok dobry { throw 'obsah sa nemal pýtať' }
     Over ($odpoved.Text -match 'iná ZORA' -and $odpoved.Text -notmatch 'confirming') $odpoved.Text
-    $skryte = @(Get-CimInstance Win32_Process -Filter "Name='zora-cli.exe'" | Where-Object { $_.CommandLine -like '*--skryta-cast*' })
+    $skryte = SkryteCasti
     Over ($skryte.Count -eq 1) "skrytých častí: $($skryte.Count)"
     Stop-Process -Id $skryte[0].ProcessId -Force
     $vystup = Dokonci $proces 'beh'
@@ -324,9 +396,10 @@ Pokus 'chyba inštalátora a limit: povie sa to, násilím sa nekončí, ďalš�
     Obsahuje $vystup 'predošlá inštalácia ešte neskončila'
     Over ([bool] (Procesy "$pf\Zora-*\zaseknuty-1.0.exe")) 'inštalátor sa ukončil násilím'
     Over (-not (JeV 'Skuska dobra')) 'ďalší program sa začal'
-    # Kým beží, jeho dočasné súbory ostanú aj pri ďalšom behu.
-    $null = Utok dobry { $null }
-    Over ((Chranene).Count -ge 1) 'priečinok bežiaceho inštalátora zmizol'
+    # Kým beží, ďalší beh nezačne nič, povie prečo a jeho dočasné súbory nechá tak.
+    Obsahuje (AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.dobry --naozaj") 'ešte neskončil'
+    Over ((Chranene).Count -eq 1 -and [bool] (Procesy "$pf\Zora-*\zaseknuty-1.0.exe")) 'priečinok bežiaceho inštalátora zmizol alebo už nebežal'
+    Over (-not (JeV 'Skuska dobra')) 'popri bežiacom inštalátore sa začal ďalší'
     Vyprsi 'inštalátor skončí' 90 { -not (Procesy "$pf\Zora-*") }
     $null = Beh 'odinstaluj'
     Over (-not (Test-Path "$pf\Skuska zaseknuta")) 'ostal program'

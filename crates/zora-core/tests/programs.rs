@@ -154,10 +154,11 @@ fn every_kind_must_be_silent_and_name_its_target() {
             );
         load("vzor.json", &file(&text)).map(|list| list.programs[0].clone())
     };
-    let good = format!(r#"{inno} /SP- /DIR=\"{{target}}\""#);
+    let install = format!("{inno} /ALLUSERS /RESTARTEXITCODE=3010");
+    let good = format!(r#"{install} /SP- /DIR=\"{{target}}\""#);
     let made = kind("inno", &good, Some(inno)).unwrap();
     let target = r"C:\Program Files\Vzor";
-    let expected = format!(r#"{inno} /SP- /DIR="{target}""#);
+    let expected = format!(r#"{install} /SP- /DIR="{target}""#);
     assert_eq!(made.parameters(target), expected);
     let made = kind("msi", r#"A=1 INSTALLDIR=\"{target}\""#, None).unwrap();
     assert_eq!(
@@ -167,6 +168,14 @@ fn every_kind_must_be_silent_and_name_its_target() {
     assert_eq!(made.file_name(), "vzor-26.1.msi");
     assert_eq!(program().file_name(), "vzor-26.1.exe");
     assert!(kind("exe", "-s -d {target}", Some("-s")).is_ok());
+    for part in ["/ALLUSERS ", "/RESTARTEXITCODE=3010 "] {
+        for wrong in [
+            good.replace(part, ""),
+            good.replace(part, &part.replace(' ', "x ")),
+        ] {
+            assert!(kind("inno", &wrong, Some(inno)).is_err(), "{wrong}");
+        }
+    }
 
     for (name, parameters, uninstall) in [
         ("nullsoft", "/D={target}", Some("/S")),
@@ -309,6 +318,40 @@ fn uninstaller_must_lie_in_the_folder_of_the_program() {
 }
 
 #[test]
+fn place_of_a_program_is_its_own_folder() {
+    let roots = [r"C:\Program Files".to_owned()];
+    let is_in = |uninstall: Option<&str>, location: Option<&str>| {
+        let found = Found {
+            entry: None,
+            version: None,
+            uninstall: uninstall.map(ToOwned::to_owned),
+            location: location.map(ToOwned::to_owned),
+            msi: false,
+        };
+        found.is_in(&roots, "Vzor")
+    };
+    assert!(is_in(Some(r"C:\Program Files\Vzor\un.exe"), None));
+    for place in [
+        r"C:\Program Files\Vzor",
+        r"C:\Program Files\Vzor\",
+        r"c:\program files\VZOR\bin",
+        r#""C:\Program Files\Vzor\""#,
+    ] {
+        assert!(is_in(Some("MsiExec.exe /X{0}"), Some(place)), "{place}");
+    }
+    assert!(!is_in(None, None));
+    for place in [
+        "",
+        r"C:\Program Files",
+        r"C:\Program Files\Vzor 2",
+        r"C:\Program Files\Vzor\..\Iny",
+        r"C:\Inde\Vzor",
+    ] {
+        assert!(!is_in(Some(r"C:\Inde\Vzor\un.exe"), Some(place)), "{place}");
+    }
+}
+
+#[test]
 fn package_code_is_taken_only_from_an_installer_key() {
     let found = |key: &str, msi| Found {
         entry: Some(Entry {
@@ -317,6 +360,7 @@ fn package_code_is_taken_only_from_an_installer_key() {
         }),
         version: None,
         uninstall: None,
+        location: None,
         msi,
     };
     let code = "0A1B2C3D-0000-1111-2222-333344445555";

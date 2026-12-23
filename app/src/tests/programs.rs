@@ -202,6 +202,12 @@ fn uninstall_is_separate_from_undo() {
         .state()
         .installed
         .retain(|(name, _)| name != "Druhy");
+    // Kým po ňom v Program Files niečo je, okno povie, čo s tým, a nič samo nezahodí.
+    let plan = removal(&bench.host().shop).unwrap();
+    let reason = plan.rows[0].reason.clone().unwrap();
+    assert!(plan.rows[0].kind == Kind::Unknown && reason.contains("priečinok Druhy"));
+    let folder = |folder: &String| folder != "Druhy";
+    bench.store.state().folders.retain(folder);
     bench.store.put("Cudzi", "1.0");
     let plan = removal(&bench.host().shop).unwrap();
     let rows: Vec<_> = plan

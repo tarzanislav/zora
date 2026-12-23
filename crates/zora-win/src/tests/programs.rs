@@ -3,20 +3,24 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_ProgramData, FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesCommonX86,
+    FOLDERID_Public,
+};
 use zora_core::catalog::Hive;
 use zora_core::programs::Identity;
 
 use crate::files::free_space;
 use crate::hash::sha256;
 use crate::installed::{entry, find};
-use crate::launch::run;
+use crate::launch::{replace_environment, run};
 use crate::process::system_folder;
-use crate::records::ProgramRecords;
+use crate::records::{ComputerRecords, ProgramRecords};
 use crate::registry::Key;
-use crate::security::describe;
+use crate::security::{describe, known_folder};
 use crate::tests::permitted;
 use crate::vault::{Turn, Vault, program_files, program_files_32};
 
@@ -48,10 +52,22 @@ const FOOLED: &str = "ZORA_PODVRHNUTE_PREMENNE";
 
 #[test]
 fn program_folders_do_not_come_from_the_environment() {
-    let right = [program_files().unwrap(), program_files_32().unwrap()];
+    let right = [
+        program_files().unwrap(),
+        program_files_32().unwrap(),
+        known_folder(&FOLDERID_ProgramFilesCommon).unwrap(),
+        known_folder(&FOLDERID_ProgramFilesCommonX86).unwrap(),
+        known_folder(&FOLDERID_ProgramData).unwrap(),
+        known_folder(&FOLDERID_Public).unwrap(),
+    ];
     if std::env::var_os(FOOLED).is_some() {
         for folder in right {
             println!("PRIECINOK {}", folder.display());
+        }
+        // Takto si skrytá časť premenné konta vymení za vlastné.
+        replace_environment().unwrap();
+        for (name, value) in std::env::vars() {
+            println!("PREMENNA {name}={value}");
         }
         return;
     }
@@ -76,11 +92,23 @@ fn program_folders_do_not_come_from_the_environment() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
-    let seen = text
-        .lines()
-        .filter_map(|line| line.split_once("PRIECINOK "));
-    let seen: Vec<PathBuf> = seen.map(|(_, folder)| folder.trim().into()).collect();
+    let after = |mark: &str| -> Vec<String> {
+        let lines = text.lines().filter_map(|line| line.split_once(mark));
+        lines.map(|(_, rest)| rest.trim().to_owned()).collect()
+    };
+    let seen: Vec<PathBuf> = after("PRIECINOK ").into_iter().map(Into::into).collect();
     assert_eq!(seen, right, "{text}");
+    let variables = after("PREMENNA ");
+    let system = system_folder().unwrap();
+    let windows = system.parent().unwrap().display();
+    assert_eq!(variables.len(), 23, "{text}");
+    for expected in [
+        format!("SystemRoot={windows}"),
+        format!("windir={windows}"),
+        format!("TEMP={}", system.display()),
+    ] {
+        assert!(variables.contains(&expected), "{expected}: {text}");
+    }
 }
 
 #[test]
@@ -113,8 +141,9 @@ fn vaults() -> Vec<PathBuf> {
 #[ignore = "zakladá priečinky v Program Files"]
 fn vault_is_closed_to_others_and_disappears() {
     let _permitted = permitted();
-    let turn = Turn::take().unwrap().expect("nikto iný neinštaluje");
-    assert!(Turn::take().unwrap().is_none());
+    let refused = || Turn::take().unwrap_err().to_string();
+    let turn = Turn::take().unwrap();
+    assert!(refused().contains("iná ZORA"));
     let mut vault = Vault::create().unwrap();
     let folder = vault.folder().to_owned();
     let access = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
@@ -145,17 +174,29 @@ fn vault_is_closed_to_others_and_disappears() {
             .contains("(A;ID;FA;;;BA)")
     );
 
-    // Zvyšok po páde uprace ďalší beh, cudzí priečinok s podobným názvom nie.
+    // Kým je v priečinku z minula čokoľvek otvorené, nezmaže sa z neho nič a ďalší sa nezačne.
     drop(turn);
-    std::mem::forget(vault);
+    fs::write(folder.join("a.tmp"), "docasny").unwrap();
+    assert!(refused().contains("ešte neskončil"));
+    assert!(folder.join("a.tmp").is_file() && path.is_file());
+    // To isté, keď v ňom program iba pracuje a žiadny súbor nedrží.
+    vault.keep();
+    drop(vault);
+    let mut child = Command::new(system_folder().unwrap().join("ping.exe"))
+        .args(["-n", "60", "127.0.0.1"])
+        .current_dir(&folder)
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(refused().contains("ešte neskončil"));
+    assert!(folder.join("a.tmp").is_file() && path.is_file());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // Potom ho ďalší beh uprace, cudzí priečinok s podobným názvom nie.
     let foreign = program_files().unwrap().join("Zora-cudzi");
     fs::create_dir(&foreign).unwrap();
-    let turn = Turn::take().unwrap().unwrap();
-    assert!(
-        folder.is_dir(),
-        "súbor je stále otvorený, priečinok má ostať"
-    );
-    drop(turn);
+    drop(Turn::take().unwrap());
+    assert!(!folder.exists() && foreign.is_dir());
     let left = Vault::create().unwrap();
     let left_folder = left.folder().to_owned();
     fs::create_dir_all(left_folder.join(r"docasne\hlbsie")).unwrap();
@@ -249,5 +290,11 @@ fn program_records_are_apart_from_settings() {
     records.write("program.b", None).unwrap();
     assert_eq!(records.all(), Ok(Vec::new()));
     assert_eq!(Key::exists(Hive::LocalMachine, records.key), Ok(false));
+    let computer = ComputerRecords {
+        key: r"SOFTWARE\ZoraSkuska",
+    };
+    assert_eq!(computer.newest_list(), Ok(0));
+    computer.remember_list(7).unwrap();
+    assert_eq!(computer.newest_list(), Ok(7));
     crate::registry::delete_key(Hive::LocalMachine, r"SOFTWARE\ZoraSkuska").unwrap();
 }

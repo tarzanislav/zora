@@ -149,7 +149,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 
 1. Okno zistí, čo v počítači už je. Nainštalovaný program sa nechá tak, aj keď je starší; ZORA to iba povie.
 2. Súbor hľadá v priečinku `Zora-programy` vedľa programu, inak ho stiahne od vydavateľa. Overí dĺžku aj odtlačok a drží ho proti zmene. Až keď je hotové všetko, opýta sa Windows na povolenie.
-3. Skrytá časť znova overí označenia, vek údajov aj to, čo je nainštalované, a **sama sa opýta človeka** vo vlastnom okienku na názvy, verzie a vydavateľov. Bez „Áno“ si žiadny obsah nevypýta.
+3. Skrytá časť znova overí označenia, vek údajov, číslo zoznamu aj to, čo je nainštalované, a **sama sa opýta človeka** vo vlastnom okienku na názvy, verzie a vydavateľov. Bez „Áno“ si žiadny obsah nevypýta.
 4. Založí v `Program Files` nový priečinok s náhodným názvom, kam majú prístup iba SYSTEM a Administrators. Prevezme doň presne toľko bajtov, koľko určuje jej zoznam.
 5. Súbor zavrie, otvorí ho tak, že ho už nikto nezmení, a z disku spočíta odtlačok. Keď nesedí, nespustí sa.
 6. Zapíše „začaté“, spustí inštalátor a počká. Úspech je návratový kód a zároveň program v zozname nainštalovaných v správnej verzii.
@@ -159,28 +159,28 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 |---|---|
 | Podvrhne server, presmeruje inam alebo vymení súbor v priečinku `Zora-programy` | Rozhoduje dĺžka a odtlačok v programe. Presmerovať sa dá iba na https, spojenie s nedôveryhodným certifikátom sa odmietne. |
 | Ovládne okno a pošle iný obsah, kratší, dlhší alebo zmenený až uprostred | Skrytá časť počíta odtlačok z vlastnej kópie. Kratší obsah ukončí spojenie, bajt navyše sa do súboru nedostane. |
-| Ovládne okno a vypýta si iné programy, než človek vybral | V okienku skrytej časti vidno, čo sa naozaj ide inštalovať. Patrí programu s právami správcu, preto naň program bez nich kliknúť nemôže; na okienko, ktoré kreslí systém sám, by mohol. Predvolené je „Nie“ a po štyroch minútach platí tiež. |
+| Ovládne okno a vypýta si iné programy, než človek vybral | V okienku skrytej časti vidno, čo sa naozaj ide inštalovať. Patrí programu s právami správcu, preto naň Windows program bez nich nepustí kliknúť ani písať; na okienko, ktoré kreslí systém sám, by ho pustil. Výnimku majú podpísané programy na uľahčenie prístupu (UIAccess) a prekryť sa dá, pozri nižšie. Predvolené je „Nie“ a po štyroch minútach platí tiež. |
 | Vymení súbor medzi overením a spustením alebo k nemu pridá knižnicu | Do priečinka sa bežné konto nedostane a súbor je od overenia do konca otvorený tak, že sa zmeniť nedá. |
-| Nastraží knižnicu v `TEMP`, zmení premenné prostredia alebo profil konta | Inštalátor dostane krátke prostredie zložené z ciest, ktoré určí Windows. `TEMP`, `TMP` aj priečinky profilu smerujú do chráneného priečinka. |
+| Nastraží knižnicu v `TEMP`, zmení premenné prostredia alebo profil konta | Inštalátor dostane krátke prostredie zložené z ciest, ktoré určí Windows. `TEMP`, `TMP` aj priečinky profilu smerujú do chráneného priečinka. Rovnaké prostredie si hneď na začiatku nastaví aj skrytá časť, takže ani podvrhnutý `SystemRoot` sa k jej okienku nedostane. |
 | Zapíše do registra konta starý cieľ inštalácie | Cieľ v `Program Files` sa zadá vždy; zoznam bez neho neprejde kontrolou. |
 | Kliká na okná inštalátora s právami správcu, napríklad aby z nich otvoril prehliadač | Inštalátor beží na oddelenej ploche, ktorú nevidí človek ani programy jeho konta. |
 | Nechá po inštalátore bežať program s právami správcu | Inštalátor je v úlohe Windows, z ktorej jeho potomkovia nevedia odísť. Čo po ňom pol minúty beží ďalej, sa ukončí. Službu ani naplánovanú úlohu to nezastaví; čo program pridáva, vypíše skúška zoznamu. |
-| Spustí naraz dve inštalácie | Druhá ZORA sa odmietne, zámok v `Program Files` bežné konto nevytvorí. |
-| Podvrhne odinštalátor | Záznam aj zoznam nainštalovaných sú v `HKLM`. Spustí sa iba `.exe` v priečinku toho programu v `Program Files` s parametrami, ktoré si ZORA zapísala, alebo balík MSI podľa jeho kódu. |
-| Spustí starú pravú ZORU so starým zoznamom | Program, ktorý niekto naposledy overil pred viac než 180 dňami, sa nenainštaluje; ak sa sám neaktualizuje, stačí 120 dní. Kontroluje to aj skrytá časť. Pri hodinách posunutých pred deň overenia tiež nie. |
+| Spustí naraz dve inštalácie | Druhá ZORA sa odmietne, zámok v `Program Files` bežné konto nevytvorí. Odmietne sa aj vtedy, keď ešte pracuje inštalátor z minula. |
+| Podvrhne odinštalátor | Záznam aj zoznam nainštalovaných sú v `HKLM`. Spustí sa iba `.exe` v priečinku toho programu v `Program Files` s parametrami, ktoré si ZORA zapísala, alebo balík MSI podľa jeho kódu. Rovnaký program v inom priečinku patrí človeku a ZORA sa ho nedotkne. |
+| Spustí starú pravú ZORU so starým zoznamom | Program, ktorý niekto naposledy overil pred viac než 180 dňami, sa nenainštaluje; ak sa sám neaktualizuje, stačí 120 dní. Kontroluje to aj skrytá časť. Pri hodinách posunutých pred deň overenia tiež nie. Najvyššie číslo zoznamu, s akým sa inštalovalo, si skrytá časť pamätá v `HKLM\SOFTWARE\Zora` a s nižším už nenainštaluje nič. |
 
-**Nehody.** Keď zmizne okno, rozbehnutá inštalácia sa dokončí a zapíše, ďalšia sa nezačne. Inštalátor, ktorý neskončí do limitu, sa násilím neukončí; ZORA to povie a ďalšie programy vynechá. Po páde skrytej časti ostane záznam „začaté“ a chránený priečinok, ktorý uprace ďalší beh. Priečinok bežiaceho inštalátora nezmaže.
+**Nehody.** Keď zmizne okno, rozbehnutá inštalácia sa dokončí a zapíše, ďalšia sa nezačne. Inštalátor, ktorý neskončí do limitu, sa násilím neukončí; ZORA to povie, ďalšie programy vynechá a kým pracuje, nezačne nič ani nabudúce. Po páde skrytej časti ostane záznam „začaté“ a chránený priečinok. Ďalší beh ho uprace, ale najprv zistí, či v ňom niečo nebeží alebo nie je otvorené; ak áno, nezmaže z neho nič. Program z prerušenej inštalácie sa dá nainštalovať znova a potom odinštalovať, záznam o ňom sa dovtedy nestratí.
 
-**Odinštalovanie** je oddelené od „Vrátiť zmeny“. Ponúkne iba programy so záznamom, že ich pridala ZORA, a tiež ho treba potvrdiť v okienku. Súbory človeka a nastavenia programov ZORA nemaže.
+**Odinštalovanie** je oddelené od „Vrátiť zmeny“. Ponúkne iba programy so záznamom, že ich pridala ZORA, a tiež ho treba potvrdiť v okienku. Program nájde podľa kľúča zo záznamu, podľa názvu iba v priečinku, kam ho dala. Keď tam ostali súbory bez programu v zozname, povie to a záznam nechá. Súbory človeka a nastavenia programov ZORA nemaže.
 
 **Bez otázok** sa programy neinštalujú, okienko by nemal kto potvrdiť.
 
 **Čo sa zaručiť nedá**
 
-- Že je program od vydavateľa bez chýb a že jeho server nenapadli skôr, než sme odtlačok zapísali. Pred zápisom sa porovná súbor od vydavateľa s verejným zoznamom wingetu a program sa skúšobne nainštaluje.
+- Že je program od vydavateľa bez chýb a že jeho server nenapadli skôr, než sme odtlačok zapísali. Kontrola na GitHube overí, že súbor od vydavateľa je stále ten zo zoznamu, a skúšobne ho nainštaluje. S iným zdrojom, napríklad so zoznamom wingetu, treba odtlačok porovnať ručne, keď sa program pridáva; nestráži to nič.
 - Čo inštalátor urobí po spustení. Má práva správcu a číta aj register konta, pod ktorým beží. Preto do zoznamu nepatrí program, ktorý pridáva ovládač, a služba musí byť v popise.
-- Balík MSI vykonáva služba Windows Installer. Tá naše prostredie, plochu ani úlohu nemá, zato nezávisí ani od konta.
-- Že okienko niečo neprekryje. Program konta naň klikať nemôže, ale môže nad ním nakresliť vlastné okno a človeka zmiasť.
+- Balík MSI vykonáva služba Windows Installer. Tá naše prostredie, plochu ani úlohu nemá. Či balík nečíta niečo z konta, treba posúdiť pri jeho pridaní, skúška to neoveruje.
+- Že okienko niečo neprekryje. Program konta môže nad ním nakresliť vlastné okno a človeka zmiasť, podpísaný program s UIAccess by naň vedel aj kliknúť. Získali by tým iba inštaláciu programu zo zoznamu. Okienko na vlastnej ploche, ako ju má otázka Windows, by tomu zabránilo, ale čítačka obrazovky spustená pod kontom by ho neprečítala a nevidiaci človek by ostal pred tichou obrazovkou. Preto ho ZORA zatiaľ nemá.
 - Podpis vydavateľa sa v počítači nekontroluje. Odtlačok je prísnejší; podpis a meno v ňom overuje kontrola zoznamu na GitHube.
 
 Defender aj ostatné ochrany ostávajú zapnuté. Keď niektorá inštalátor zastaví, ZORA to povie a nič neobchádza.

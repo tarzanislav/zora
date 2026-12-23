@@ -15,6 +15,9 @@ const MAX_MINUTES: u32 = 60;
 
 /// S čím sa musia začínať tiché parametre Inno Setup: bez otázok a bez reštartu.
 const INNO: &str = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+/// Čo musí pri Inno Setup dostať inštalácia navyše: pre všetky kontá, a keď treba reštart, má to
+/// povedať kódom.
+const INNO_INSTALL: [&str; 2] = ["/ALLUSERS", "/RESTARTEXITCODE=3010"];
 
 pub(super) fn validate(file: &str, list: &Programs) -> Vec<Problem> {
     let mut problems = Vec::new();
@@ -135,8 +138,12 @@ fn check_parameters(program: &Program, require: &mut dyn FnMut(bool, &str)) {
         Kind::Inno => require(
             parameters.starts_with(INNO)
                 && uninstall.starts_with(INNO)
+                && INNO_INSTALL
+                    .iter()
+                    .all(|part| parameters.split(' ').any(|own| own == *part))
                 && parameters.contains("/DIR=\"{target}\""),
-            "Inno Setup má mať tiché parametre bez reštartu a cieľ v tvare /DIR=\"{target}\"",
+            "Inno Setup má mať tiché parametre bez reštartu, /ALLUSERS, /RESTARTEXITCODE=3010 a cieľ \
+             v tvare /DIR=\"{target}\"",
         ),
         // Cieľ musí byť posledný a bez úvodzoviek, inak ho Nullsoft neprečíta.
         Kind::Nullsoft => require(

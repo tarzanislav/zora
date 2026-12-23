@@ -6,11 +6,14 @@ use std::fs;
 use std::path::Path;
 
 use zora_core::catalog::{EMBEDDED, Problem, load};
-use zora_core::programs::{self, EMBEDDED as PROGRAMS};
+use zora_core::programs::{self, Age, Day, EMBEDDED as PROGRAMS, Program};
 use zora_core::templates::{self, EMBEDDED as TEMPLATES};
 
 use crate::Outcome;
-use crate::report::Finding;
+use crate::report::{Finding, notice};
+
+/// O koľko dní skôr než človeku v okne sa starnúci údaj o programe ukáže tu.
+const AHEAD: u32 = 30;
 
 /// Overí priečinok `catalog/`.
 pub fn check(root: &Path) -> Result<Outcome, String> {
@@ -34,7 +37,12 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
         Err(found) => problems.extend(found),
     }
     match programs::load(PROGRAMS.0, text(PROGRAMS.0)) {
-        Ok(list) => programs = list.programs.len(),
+        Ok(list) => {
+            programs = list.programs.len();
+            for text in aging(&list.programs, Day::today()) {
+                notice(&text);
+            }
+        }
         Err(found) => problems.extend(found),
     }
     findings.extend(problems.into_iter().map(|problem| finding(problem, &files)));
@@ -45,6 +53,22 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
             files.len()
         ),
     })
+}
+
+/// Programy, ktoré treba znova overiť. Je to upozornenie, nie chyba: samo plynutie času nesmie zastaviť
+/// opravu niečoho iného.
+fn aging(programs: &[Program], today: Day) -> Vec<String> {
+    let later = Day(today.0.saturating_add(AHEAD));
+    let old = programs.iter().filter(|p| p.age(later) != Age::Fresh);
+    let text = |program: &Program| {
+        let days = today.0.saturating_sub(program.verified.0);
+        format!(
+            "[{}] verzia {} je overená pred {days} dňami; over ju znova alebo vymeň za novšiu, inak ju \
+             ZORA prestane inštalovať",
+            program.id, program.version
+        )
+    };
+    old.map(text).collect()
 }
 
 fn finding(problem: Problem, files: &BTreeMap<String, String>) -> Finding {
@@ -113,6 +137,18 @@ mod tests {
     fn real_catalog_passes() {
         let outcome = check(&crate::repository_root()).unwrap();
         assert_eq!(outcome.findings, []);
+    }
+
+    #[test]
+    fn aging_program_is_told_before_the_window_tells_it() {
+        let programs = programs::embedded().unwrap().programs;
+        let first = &programs[0];
+        let after = |days: u32| aging(&programs[..1], Day(first.verified.0 + days));
+        assert!(!first.updates_itself && after(30).is_empty());
+        for days in [31, 60, 121] {
+            let told = after(days);
+            assert!(told[0].contains(&format!("pred {days} dňami")), "{told:?}");
+        }
     }
 
     #[test]

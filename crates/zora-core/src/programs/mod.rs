@@ -2,7 +2,8 @@
 //!
 //! Zoznam sú údaje. Povie, čo stiahnuť a s akými pevnými parametrami spustiť, a je zabudovaný
 //! v programe. Čítanie ([`load`]) je od zabudovania oddelené, aby sa dal zoznam neskôr vydávať aj
-//! zvlášť podpísaný; na to má číslo, ktoré nesmie klesnúť.
+//! zvlášť podpísaný. Zoznam má aj číslo: s nižším, než aké už v počítači bolo, skrytá časť nič
+//! nenainštaluje.
 
 mod age;
 mod installed;

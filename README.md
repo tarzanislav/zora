@@ -65,8 +65,8 @@ Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky o
 
 ## Nový program v zozname
 
-1. Doplň ho do `catalog/programy.json`: presná verzia, adresa od vydavateľa, dĺžka, SHA-256, tiché parametre s cieľom `{target}` a ako ho spoznať medzi nainštalovanými. Zvýš číslo zoznamu (`number`).
-2. `cargo xtask catalog` overí tvar. Kontrola „Programy zo zoznamu“ na GitHube súbor stiahne, porovná odtlačok a podpis, nainštaluje ho, vypíše, čo v počítači zmenil, a odinštaluje.
+1. Doplň ho do `catalog/programy.json`: presná verzia, adresa od vydavateľa, dĺžka, SHA-256, tiché parametre s cieľom `{target}` a ako ho spoznať medzi nainštalovanými. Odtlačok porovnaj aj s iným zdrojom, napríklad so zoznamom wingetu. Zvýš číslo zoznamu (`number`): s nižším, než aké už v počítači bolo, ZORA nič nenainštaluje.
+2. `cargo xtask catalog` overí tvar. Kontrola „Programy zo zoznamu“ na GitHube súbor stiahne, porovná odtlačok a podpis, nainštaluje ho, vypíše, čo v počítači zmenil, a odinštaluje. `cargo xtask catalog` tiež upozorní, keď dátum overenia (`verified`) starne.
 3. Do zoznamu nepatrí program, ktorý pridáva ovládač, ponúka niečo navyše alebo sa nevie potichu nainštalovať pre všetky kontá do zvoleného priečinka.
 
 ## Licencia

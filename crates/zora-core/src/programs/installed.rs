@@ -13,7 +13,7 @@ use crate::state::required;
 const RECORD: u32 = 1;
 
 /// Ako program spoznať medzi nainštalovanými.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
     /// Názov kľúča v zozname, ak je pri všetkých verziách rovnaký.
@@ -42,6 +42,8 @@ pub struct Found {
     pub version: Option<String>,
     /// Príkaz na odinštalovanie, ako ho zapísal inštalátor.
     pub uninstall: Option<String>,
+    /// Kde program leží, ak to inštalátor zapísal.
+    pub location: Option<String>,
     /// Či ho inštalovala služba Windows Installer.
     pub msi: bool,
 }
@@ -75,6 +77,8 @@ pub struct Added {
     /// Parametre tichého odinštalovania; pri MSI chýbajú.
     #[serde(deserialize_with = "required")]
     pub uninstall: Option<String>,
+    /// Ako ho spoznať. Novšia ZORA ho v zozname už mať nemusí.
+    pub installed: Identity,
     /// Kde v zozname nainštalovaných je. `None` znamená, že sa inštalácia iba začala.
     #[serde(deserialize_with = "required")]
     pub entry: Option<Entry>,
@@ -162,6 +166,7 @@ impl Program {
             version: self.version.clone(),
             folder: self.folder.clone(),
             uninstall: self.uninstall.clone(),
+            installed: self.installed.clone(),
             entry,
         }
     }
@@ -185,6 +190,14 @@ impl Added {
 }
 
 impl Found {
+    /// Či program podľa zápisu v zozname leží v priečinku `folder` niektorého z koreňov `roots`.
+    pub fn is_in(&self, roots: &[String], folder: &str) -> bool {
+        let command = self.uninstall.as_deref().unwrap_or_default();
+        let location = self.location.as_deref().map(|path| path.trim_matches('"'));
+        let location = location.and_then(|path| inside(path.trim_end_matches('\\'), roots, folder));
+        location.is_some() || uninstaller(command, roots, folder).is_some()
+    }
+
     /// Kód balíka MSI bez zátvoriek, ak ho inštalovala služba Windows Installer.
     pub fn msi_code(&self) -> Option<&str> {
         let key = self.entry.as_ref().filter(|_| self.msi)?.key.as_str();
@@ -209,19 +222,26 @@ pub fn uninstaller(command: &str, roots: &[String], folder: &str) -> Option<Stri
             command.get(..end)?
         }
     };
-    let inside = roots.iter().find_map(|root| {
+    let is_program = path.to_ascii_lowercase().ends_with(".exe");
+    let deep = inside(path, roots, folder)? > 1;
+    (is_program && deep).then(|| path.to_owned())
+}
+
+/// Koľko častí má cesta od priečinka `folder` v niektorom z koreňov, vrátane neho. `None`, keď vedie
+/// inam alebo sa dá čítať dvojako.
+fn inside(path: &str, roots: &[String], folder: &str) -> Option<usize> {
+    let rest = roots.iter().find_map(|root| {
         let start = path.get(..root.len())?;
         let rest = path.get(root.len()..)?.strip_prefix('\\')?;
         start.eq_ignore_ascii_case(root).then_some(rest)
     })?;
-    let parts: Vec<&str> = inside.split('\\').collect();
+    let parts: Vec<&str> = rest.split('\\').collect();
     let clean = |part: &&str| {
         !part.is_empty()
             && !part.ends_with(['.', ' '])
             && !part.contains(['/', ':', '*', '?', '<', '>', '|', '"'])
             && !part.contains(char::is_control)
     };
-    let is_program = path.to_ascii_lowercase().ends_with(".exe");
-    let own = parts.len() > 1 && parts[0].eq_ignore_ascii_case(folder);
-    (is_program && own && parts.iter().all(clean)).then(|| path.to_owned())
+    let own = parts[0].eq_ignore_ascii_case(folder);
+    (own && parts.iter().all(clean)).then_some(parts.len())
 }

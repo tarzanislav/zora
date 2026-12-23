@@ -14,7 +14,7 @@ use zora_core::system::{Reading, System, SystemError, Windows};
 pub use zora_helper::Wire;
 use zora_helper::{Folder, Helper};
 
-use super::store::{Store, list};
+use super::store::{Store, whole_list};
 
 /// Voľby počítača, ktoré menia iba register.
 pub const EDGE: &str = "pocitac.edge-na-pozadi";
@@ -176,7 +176,7 @@ pub fn start_with(
             system: &mut computer,
             catalog: &catalog(),
             records: &Folder::new(folder),
-            programs: &list(),
+            programs: whole_list(),
             workshop: &mut store,
         };
         zora_helper::serve(&mut link, helper)

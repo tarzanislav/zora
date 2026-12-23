@@ -120,6 +120,22 @@ impl Inventory for Installed {
         let read = |(id, text): (String, String)| Ok((id, Added::from_json(&text)?));
         all.into_iter().map(read).collect()
     }
+
+    fn roots(&self) -> Result<Vec<String>, String> {
+        let roots = [program_files(), program_files_32()];
+        let text = |root: Result<PathBuf, SystemError>| {
+            root.map(|root| root.display().to_string()).map_err(text)
+        };
+        roots.into_iter().map(text).collect()
+    }
+
+    fn is_used(&self, folder: &str) -> Result<bool, String> {
+        match fs::read_dir(program_files().map_err(text)?.join(folder)) {
+            Ok(mut inside) => Ok(inside.next().is_some()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(format!("priečinok {folder} v Program Files: {error}")),
+        }
+    }
 }
 
 fn unlisted(error: SystemError) -> String {
@@ -144,6 +160,14 @@ impl Inventory for ThisWorkshop {
     fn added(&self) -> Result<Vec<(String, Added)>, String> {
         self.installed.added()
     }
+
+    fn roots(&self) -> Result<Vec<String>, String> {
+        self.installed.roots()
+    }
+
+    fn is_used(&self, folder: &str) -> Result<bool, String> {
+        self.installed.is_used(folder)
+    }
 }
 
 impl Workshop for ThisWorkshop {
@@ -157,27 +181,17 @@ impl Workshop for ThisWorkshop {
     }
 
     fn open(&mut self) -> Result<(), String> {
-        self.turn = Turn::take().map_err(text)?;
-        match self.turn {
-            Some(_) => Ok(()),
-            None => Err("programy práve mení iná ZORA; skús to, keď skončí".to_owned()),
-        }
+        self.turn = Some(Turn::take().map_err(text)?);
+        Ok(())
     }
 
-    fn roots(&self) -> Result<Vec<String>, String> {
-        let roots = [program_files(), program_files_32()];
-        let text = |root: Result<PathBuf, SystemError>| {
-            root.map(|root| root.display().to_string()).map_err(text)
-        };
-        roots.into_iter().map(text).collect()
+    fn newest_list(&self) -> Result<u32, String> {
+        ComputerRecords::default().newest_list().map_err(unusable)
     }
 
-    fn is_used(&self, folder: &str) -> Result<bool, String> {
-        match fs::read_dir(program_files().map_err(text)?.join(folder)) {
-            Ok(mut inside) => Ok(inside.next().is_some()),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(format!("priečinok {folder} v Program Files: {error}")),
-        }
+    fn remember_list(&mut self, number: u32) -> Result<(), String> {
+        let records = ComputerRecords::default();
+        records.remember_list(number).map_err(unusable)
     }
 
     fn note(&mut self, id: &str, added: Option<&Added>) -> Result<(), String> {
@@ -262,7 +276,7 @@ fn serve_computer(link: &mut dyn Link) -> Result<(), String> {
         system: &mut ThisComputer,
         catalog: &catalog.settings,
         records: &ComputerRecords::default(),
-        programs: &programs.programs,
+        programs: &programs,
         workshop: &mut ThisWorkshop {
             installed: Installed { account: false },
             turn: None,
@@ -283,7 +297,8 @@ pub enum Start {
 /// Volá sa ako úplne prvé v `main`, skôr než sa načíta okno.
 pub fn start() -> Result<Start, String> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let program = prepare();
+    let is_helper = args.first().is_some_and(|first| first == SWITCH);
+    let program = prepare(is_helper);
     match &args[..] {
         [first, rest @ ..] if first == SWITCH => {
             let done = program.and_then(|_| run_helper(rest));
@@ -298,9 +313,12 @@ pub fn start() -> Result<Start, String> {
     }
 }
 
-/// Ochrany spoločné pre obe časti. Vráti cestu, ktorou bol program spustený.
-fn prepare() -> Result<PathBuf, String> {
+/// Ochrany pri štarte. Vráti cestu, ktorou bol program spustený.
+fn prepare(is_helper: bool) -> Result<PathBuf, String> {
     process::harden().map_err(text)?;
+    if is_helper {
+        launch::replace_environment().map_err(text)?;
+    }
     let program = std::env::current_exe().map_err(text)?;
     refuse_redirection(&program)?;
     Ok(program)

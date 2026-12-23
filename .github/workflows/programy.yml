@@ -43,6 +43,10 @@ jobs:
           persist-credentials: false
       - name: Rust
         run: rustup toolchain install
+      # Upozorní na programy, ktorým starne dátum overenia.
+      - name: Vek zoznamu
+        if: matrix.stroj == 'windows-latest'
+        run: cargo xtask catalog
       - name: Zostavenie
         run: cargo build -p zora-cli --locked 2>&1 | sed -E -f .github/anotacie.sed
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.

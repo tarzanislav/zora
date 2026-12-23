@@ -34,6 +34,12 @@ pub trait Inventory {
 
     /// Programy, ktoré pridala ZORA: označenie a záznam.
     fn added(&self) -> Result<Vec<(String, Added)>, String>;
+
+    /// Priečinky, v ktorých smie program ležať: `Program Files` a ten pre 32-bitové programy.
+    fn roots(&self) -> Result<Vec<String>, String>;
+
+    /// Či v `Program Files` taký priečinok už je a nie je prázdny.
+    fn is_used(&self, folder: &str) -> Result<bool, String>;
 }
 
 /// Čo skrytá časť na inštaláciu potrebuje od Windows.
@@ -44,14 +50,15 @@ pub trait Workshop: Inventory {
     /// Ukáže okienko s textom a počká na odpoveď. Kto neodpovie, nesúhlasil.
     fn confirm(&mut self, text: &str) -> Result<bool, String>;
 
-    /// Obsadí inštalovanie iba pre túto ZORU a uprace, čo ostalo po páde predošlej.
+    /// Obsadí inštalovanie iba pre túto ZORU a uprace, čo ostalo po páde predošlej. Kým z minula ešte
+    /// pracuje inštalátor, je to chyba.
     fn open(&mut self) -> Result<(), String>;
 
-    /// Priečinky, v ktorých smie ležať odinštalátor: `Program Files` a ten pre 32-bitové programy.
-    fn roots(&self) -> Result<Vec<String>, String>;
+    /// Najvyššie číslo zoznamu, s akým sa v počítači inštalovalo; nula, keď ešte s nijakým.
+    fn newest_list(&self) -> Result<u32, String>;
 
-    /// Či v `Program Files` taký priečinok už je a nie je prázdny.
-    fn is_used(&self, folder: &str) -> Result<bool, String>;
+    /// Zapamätá si číslo zoznamu.
+    fn remember_list(&mut self, number: u32) -> Result<(), String>;
 
     /// Zapíše záznam o programe alebo ho zmaže.
     fn note(&mut self, id: &str, added: Option<&Added>) -> Result<(), String>;
@@ -188,12 +195,13 @@ pub(crate) fn install(
     link: &mut dyn Link,
     patience: Duration,
     workshop: &mut dyn Workshop,
+    number: u32,
     programs: &[&Program],
 ) -> io::Result<()> {
     let mut window = Window { link, patience };
     let mut chosen = Vec::new();
     for program in programs {
-        match judge(workshop, program) {
+        match judge(workshop, program, workshop.today()) {
             None => chosen.push(*program),
             Some(report) => window.report(&program.id, report)?,
         }
@@ -208,7 +216,14 @@ pub(crate) fn install(
         "ZORA nainštaluje pre všetky kontá v počítači:\n\n{}\n\nSedí to s tým, čo si vybral?",
         lines.collect::<Vec<_>>().join("\n")
     );
-    if let Err(reason) = agree(&mut window, workshop, &question)? {
+    let agreed = match newer_than_before(workshop, number) {
+        Err(reason) => Err(reason),
+        Ok(newer) => match agree(&mut window, workshop, &question)? {
+            Ok(()) if newer => workshop.remember_list(number),
+            agreed => agreed,
+        },
+    };
+    if let Err(reason) = agreed {
         for program in chosen {
             window.report(&program.id, ProgramReport::Skipped(reason.clone()))?;
         }
@@ -222,7 +237,7 @@ pub(crate) fn install(
             continue;
         }
         // Kým človek odpovedal, mohla program nainštalovať iná ZORA alebo on sám.
-        if let Some(report) = judge(workshop, program) {
+        if let Some(report) = judge(workshop, program, workshop.today()) {
             window.report(&program.id, report)?;
             continue;
         }
@@ -252,31 +267,43 @@ pub(crate) fn install(
     Ok(())
 }
 
-/// Prečo sa program inštalovať nemá; `None`, keď sa má.
-fn judge(workshop: &dyn Workshop, program: &Program) -> Option<ProgramReport> {
-    let age = program.age(workshop.today());
-    if age.refuses() {
-        return Some(ProgramReport::Skipped(age.to_string()));
-    }
+/// Prečo sa program inštalovať nemá; `None`, keď sa má. Okno aj skrytá časť to posúdia rovnako.
+pub fn judge(inventory: &dyn Inventory, program: &Program, today: Day) -> Option<ProgramReport> {
     let look = || {
-        let found = workshop.find(&program.installed)?;
+        let found = inventory.find(&program.installed)?;
         if program.presence(found.as_ref()) != Presence::Missing {
             let version = found.and_then(|found| found.version);
             return Ok(Some(ProgramReport::Present(version)));
         }
+        let age = program.age(today);
+        if age.refuses() {
+            return Ok(Some(ProgramReport::Skipped(age.to_string())));
+        }
         // Do priečinka po prerušenej inštalácii ZORY sa dá inštalovať znova, do cudzieho nie.
-        let added = workshop.added()?;
+        let added = inventory.added()?;
         let own = added.iter().any(|(id, _)| *id == program.id);
-        if !own && workshop.is_used(&program.folder)? {
+        if !own && inventory.is_used(&program.folder)? {
             return Ok(Some(ProgramReport::Skipped(format!(
                 "v Program Files už je priečinok {}, ale medzi nainštalovanými program nie je; ZORA \
-                 cudzie súbory neprepisuje",
+                 cudzie súbory neprepisuje. Ak v ňom nič nepotrebuješ, zmaž ho",
                 program.folder
             ))));
         }
         Ok(None)
     };
     look().unwrap_or_else(|reason: String| Some(ProgramReport::Failed(reason)))
+}
+
+/// Či je tento zoznam novší než všetky, s ktorými sa v počítači inštalovalo. Starší je chyba: stará
+/// ZORA by inak do vypršania ponúkala verzie, ktoré už novšia nahradila.
+fn newer_than_before(workshop: &dyn Workshop, number: u32) -> Result<bool, String> {
+    let newest = workshop.newest_list()?;
+    if newest > number {
+        return Err(
+            "v tomto počítači už programy inštalovala novšia ZORA; použi radšej tú".to_owned(),
+        );
+    }
+    Ok(newest < number)
 }
 
 /// Obsadí inštalovanie a opýta sa človeka. Vnútorná chyba je dôvod, prečo sa nič neurobí.
@@ -357,7 +384,6 @@ pub(crate) fn uninstall(
     link: &mut dyn Link,
     patience: Duration,
     workshop: &mut dyn Workshop,
-    programs: &[Program],
     ids: &[String],
 ) -> io::Result<()> {
     let mut window = Window { link, patience };
@@ -393,9 +419,7 @@ pub(crate) fn uninstall(
             }
             Ok(()) => {
                 window.send(&Reply::Started(id.clone()))?;
-                let known = programs.iter().find(|program| program.id == *id);
-                remove(workshop, id, added, known, &mut blocked)
-                    .unwrap_or_else(ProgramReport::Failed)
+                remove(workshop, id, added, &mut blocked).unwrap_or_else(ProgramReport::Failed)
             }
         };
         window.report(id, report)?;
@@ -403,33 +427,63 @@ pub(crate) fn uninstall(
     Ok(())
 }
 
-/// Nájde program zo záznamu medzi nainštalovanými. Program, ktorý sa medzitým sám aktualizoval, môže
-/// mať iný kľúč, preto sa skúsi aj podľa zoznamu; zoznam ho nemusí poznať.
-pub fn resolve(
-    inventory: &dyn Inventory,
-    added: &Added,
-    known: Option<&Program>,
-) -> Result<Option<Found>, String> {
+/// Čo z programu, ktorý ZORA pridala, v počítači je.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Place {
+    /// Je medzi nainštalovanými.
+    Listed(Found),
+    /// Medzi nainštalovanými zo svojho priečinka nie je, ale priečinok prázdny nie je.
+    Files,
+    /// Nič.
+    Gone,
+}
+
+/// Nájde program zo záznamu: podľa kľúča, a keď pod ním nie je (inštalácia sa prerušila alebo sa program
+/// sám aktualizoval), podľa názvu. Prijme sa iba v priečinku zo záznamu: rovnaký program inde si
+/// nainštaloval človek a ten sa odinštalovať nesmie.
+pub fn resolve(inventory: &dyn Inventory, added: &Added) -> Result<Place, String> {
+    let roots = inventory.roots()?;
+    let own = |found: &Found| found.is_in(&roots, &added.folder);
     let entry = added.entry.as_ref();
     let found = entry.map_or(Ok(None), |entry| inventory.entry(entry))?;
-    let found = match (found, known) {
-        (None, Some(known)) => inventory.find(&known.installed)?,
-        (found, _) => found,
+    // Balík MSI určuje presne jeho kód a priečinok Windows k nemu zapíše iba niekedy.
+    let found = match found.filter(|found| found.msi_code().is_some() || own(found)) {
+        // Program iba pre jedno konto ZORA nepridala.
+        None => {
+            (inventory.find(&added.installed)?).filter(|found| found.entry.is_some() && own(found))
+        }
+        found => found,
     };
-    // Program iba pre jedno konto ZORA nepridala.
-    Ok(found.filter(|found| found.entry.is_some()))
+    Ok(match found {
+        Some(found) => Place::Listed(found),
+        None if inventory.is_used(&added.folder)? => Place::Files,
+        None => Place::Gone,
+    })
+}
+
+/// Čo má človek urobiť, keď z programu ostali iba súbory. Záznam o ňom ostáva.
+pub fn only_files(added: &Added) -> String {
+    format!(
+        "v Program Files je priečinok {}, ale medzi nainštalovanými z neho ZORA program nenašla. Skús \
+         ho nainštalovať znova a potom odinštalovať, alebo ho odinštaluj v Nastaveniach Windows \
+         a priečinok zmaž",
+        added.folder
+    )
 }
 
 fn remove(
     workshop: &mut dyn Workshop,
     id: &str,
     added: &Added,
-    known: Option<&Program>,
     blocked: &mut bool,
 ) -> Result<ProgramReport, String> {
-    let Some(found) = resolve(workshop, added, known)? else {
-        workshop.note(id, None)?;
-        return Ok(ProgramReport::Gone);
+    let found = match resolve(workshop, added)? {
+        Place::Listed(found) => found,
+        Place::Files => return Err(only_files(added)),
+        Place::Gone => {
+            workshop.note(id, None)?;
+            return Ok(ProgramReport::Gone);
+        }
     };
     let launch = match (found.msi_code(), &added.uninstall) {
         (Some(code), _) => Launch::RemovePackage(code.to_owned()),
@@ -448,7 +502,7 @@ fn remove(
     let ended = workshop.vault()?.run(&launch, limit)?;
     *blocked = ended == Ended::Running;
     let restart = ended.judge("odinštalátor")?;
-    if resolve(workshop, added, known)?.is_some() {
+    if matches!(resolve(workshop, added)?, Place::Listed(_)) {
         return Err(
             "odinštalátor chybu neohlásil, ale program medzi nainštalovanými ostal; zavri ho \
                     a skús to znova"

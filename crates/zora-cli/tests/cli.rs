@@ -20,7 +20,7 @@ use zora_helper::{Folder, Helper, Link, Session, serve};
 #[allow(dead_code)]
 mod store;
 
-use store::{FIRST, Server, Store, list};
+use store::{FIRST, Server, Store, list, whole_list};
 
 const EDGE: &str = "pocitac.edge-na-pozadi";
 
@@ -130,7 +130,7 @@ fn start_helper(system: &Registry, folder: &Path) -> Box<dyn Link> {
             system: &mut system,
             catalog: &embedded().unwrap().settings,
             records: &Folder::new(folder),
-            programs: &list(),
+            programs: whole_list(),
             workshop: &mut store,
         };
         serve(&mut link, helper)

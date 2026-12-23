@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-use zora_core::programs::{Added, Day, Entry, Found, Identity, Kind, Program, load};
+use zora_core::programs::{Added, Day, Entry, Found, Identity, Kind, Program, Programs, load};
 use zora_helper::programs::{Ended, Inventory, Launch, Vault, Workshop};
 use zora_helper::supply::{Shop, Source};
 
@@ -39,11 +39,18 @@ pub fn digest(content: &[u8]) -> String {
 
 /// Zoznam programov na skúšky, overený v deň [`TODAY`].
 pub fn list() -> Vec<Program> {
-    static LIST: LazyLock<Vec<Program>> = LazyLock::new(make_list);
-    LIST.clone()
+    whole_list().programs.clone()
 }
 
-fn make_list() -> Vec<Program> {
+/// To isté aj s číslom zoznamu [`NUMBER`].
+pub fn whole_list() -> &'static Programs {
+    static LIST: LazyLock<Programs> = LazyLock::new(make_list);
+    &LIST
+}
+
+pub const NUMBER: u32 = 5;
+
+fn make_list() -> Programs {
     let program = |id: &str, name: &str, kind: &str, parameters: &str, uninstall: &str| {
         let content = content(id);
         format!(
@@ -60,11 +67,11 @@ fn make_list() -> Vec<Program> {
     };
     let target = r#"INSTALLDIR=\"{target}\""#;
     let text = format!(
-        r#"{{ "format": 1, "number": 1, "programs": [{}, {}] }}"#,
+        r#"{{ "format": 1, "number": {NUMBER}, "programs": [{}, {}] }}"#,
         program(FIRST, "Prvy", "nullsoft", "/S /D={target}", r#""/S""#),
         program(SECOND, "Druhy", "msi", target, "null")
     );
-    load("skuska.json", &text).unwrap().programs
+    load("skuska.json", &text).unwrap()
 }
 
 pub const TODAY: Day = Day(20810);
@@ -82,6 +89,8 @@ pub struct State {
     pub answer: Result<bool, String>,
     /// Či práve inštaluje iná ZORA.
     pub busy: bool,
+    /// Najvyššie číslo zoznamu, s akým sa už inštalovalo.
+    pub newest_list: Result<u32, String>,
     /// Spustené programy a ich príkazové riadky.
     pub launched: Vec<String>,
     /// Ako sa spustený program skončí a ktorú verziu nainštaluje; prázdna je tá zo zoznamu.
@@ -106,6 +115,7 @@ impl Default for Store {
             questions: Vec::new(),
             answer: Ok(true),
             busy: false,
+            newest_list: Ok(0),
             launched: Vec::new(),
             ended: Ended::Code(0),
             version: Some("26.1.0".to_owned()),
@@ -124,6 +134,7 @@ pub fn found(key: &str, version: Option<&str>, uninstall: &str) -> Found {
         }),
         version: version.map(ToOwned::to_owned),
         uninstall: Some(uninstall.to_owned()),
+        location: None,
         msi: key.starts_with('{'),
     }
 }
@@ -168,6 +179,17 @@ impl Inventory for Store {
         let added = self.state().added.clone();
         Ok(added.into_iter().collect())
     }
+
+    fn roots(&self) -> Result<Vec<String>, String> {
+        Ok(vec![
+            r"C:\Program Files".to_owned(),
+            r"C:\Program Files (x86)".to_owned(),
+        ])
+    }
+
+    fn is_used(&self, folder: &str) -> Result<bool, String> {
+        Ok(self.state().folders.iter().any(|used| used == folder))
+    }
 }
 
 impl Workshop for Store {
@@ -188,15 +210,13 @@ impl Workshop for Store {
         Ok(())
     }
 
-    fn roots(&self) -> Result<Vec<String>, String> {
-        Ok(vec![
-            r"C:\Program Files".to_owned(),
-            r"C:\Program Files (x86)".to_owned(),
-        ])
+    fn newest_list(&self) -> Result<u32, String> {
+        self.state().newest_list.clone()
     }
 
-    fn is_used(&self, folder: &str) -> Result<bool, String> {
-        Ok(self.state().folders.iter().any(|used| used == folder))
+    fn remember_list(&mut self, number: u32) -> Result<(), String> {
+        self.state().newest_list = Ok(number);
+        Ok(())
     }
 
     fn note(&mut self, id: &str, added: Option<&Added>) -> Result<(), String> {
@@ -279,11 +299,16 @@ impl Vault for Folder {
                 state
                     .installed
                     .retain(|(_, found)| found.msi_code() != Some(code));
+                state.folders.retain(|folder| folder != "Druhy");
             }
-            Launch::Remove { path, .. } => state.installed.retain(|(_, found)| {
-                let command = found.uninstall.as_deref().unwrap_or_default();
-                !command.contains(path.as_str())
-            }),
+            Launch::Remove { path, .. } => {
+                state.installed.retain(|(_, found)| {
+                    let command = found.uninstall.as_deref().unwrap_or_default();
+                    !command.contains(path.as_str())
+                });
+                let parts: Vec<&str> = path.split('\\').collect();
+                state.folders.retain(|folder| folder != parts[2]);
+            }
         }
         Ok(ended)
     }
@@ -293,6 +318,8 @@ impl Vault for Folder {
 #[derive(Default)]
 pub struct Server {
     pub sends: BTreeMap<String, Vec<u8>>,
+    /// Voľné miesto na disku.
+    pub free: Option<u64>,
     pub asked: Mutex<Vec<String>>,
 }
 
@@ -330,6 +357,6 @@ impl Source for Server {
     }
 
     fn free_space(&self, _: &Path) -> Option<u64> {
-        None
+        self.free
     }
 }

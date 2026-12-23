@@ -6,11 +6,12 @@ use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{ERROR_SHARING_VIOLATION, GENERIC_WRITE};
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateDirectoryW, DELETE, FILE_FLAG_DELETE_ON_CLOSE,
+    CreateDirectoryW, DELETE, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_DELETE_ON_CLOSE,
+    FILE_FLAG_OPEN_REPARSE_POINT,
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86};
 use zora_core::system::SystemError;
@@ -30,7 +31,7 @@ const LOCK: &str = "Zora.lock";
 /// Vlastní ho skupina Administrators, práva nededí a majú ich iba správcovia a systém.
 const ACCESS: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 
-/// Ako dlho sa skúša zmazať priečinok, ktorý ešte kontroluje antivírus.
+/// Ako dlho sa skúša zmazať priečinok, v ktorom niečo ešte kontroluje antivírus.
 const PATIENCE: Duration = Duration::from_secs(5);
 
 /// `Program Files`. Od premenných prostredia ani od konta nezávisí.
@@ -48,8 +49,9 @@ pub fn program_files_32() -> Result<PathBuf, SystemError> {
 pub struct Turn(#[allow(dead_code)] File);
 
 impl Turn {
-    /// Získa právo a uprace priečinky, ktoré ostali po páde. `None`, keď práve inštaluje niekto iný.
-    pub fn take() -> Result<Option<Self>, SystemError> {
+    /// Získa právo a uprace priečinky, ktoré ostali po páde. Chyba je aj to, že práve inštaluje iná
+    /// ZORA alebo že v niektorom z nich ešte pracuje inštalátor z minula: dva naraz by si prekážali.
+    pub fn take() -> Result<Self, SystemError> {
         let root = program_files()?;
         let lock = OpenOptions::new()
             .write(true)
@@ -59,20 +61,31 @@ impl Turn {
             .custom_flags(FILE_FLAG_DELETE_ON_CLOSE)
             .open(root.join(LOCK));
         let lock = match lock {
-            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed()) => {
-                return Ok(None);
+            Err(error) if is_held(&error) => {
+                let reason = "programy práve mení iná ZORA; skús to, keď skončí";
+                return Err(SystemError::Other(reason.to_owned()));
             }
             result => result.map_err(other)?,
         };
         for folder in fs::read_dir(&root).map_err(other)?.flatten() {
             let ours = folder.file_name().to_str().is_some_and(is_ours);
             // Odkaz priečinkom nie je, `file_type` ho nesleduje.
-            if ours && folder.file_type().is_ok_and(|kind| kind.is_dir()) {
-                let _ = remove(&folder.path());
+            if ours
+                && folder.file_type().is_ok_and(|kind| kind.is_dir())
+                && remove(&folder.path()).is_err_and(|error| is_held(&error))
+            {
+                let reason = "inštalátor, ktorý ZORA spustila predtým, ešte neskončil; počkaj naň \
+                              alebo reštartuj počítač a skús to znova";
+                return Err(SystemError::Other(reason.to_owned()));
             }
         }
-        Ok(Some(Self(lock)))
+        Ok(Self(lock))
     }
+}
+
+/// Či je chyba v tom, že súbor alebo priečinok práve drží iný program.
+fn is_held(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed())
 }
 
 fn other(error: io::Error) -> SystemError {
@@ -89,15 +102,41 @@ fn is_ours(name: &str) -> bool {
     })
 }
 
-/// Zmaže chránený priečinok. Najprv súbor inštalátora: kým beží, zmazať sa nedá a priečinok vtedy
-/// ostane celý, aby sa mu nestratili dočasné súbory.
+/// Zmaže chránený priečinok, chvíľu to skúša. Kým v ňom čokoľvek beží alebo je otvorené, nezmaže nič:
+/// inštalátor by prišiel o dočasné súbory uprostred práce.
 fn remove(folder: &Path) -> io::Result<()> {
-    for file in fs::read_dir(folder)?.flatten() {
-        if file.file_type()?.is_file() {
-            fs::remove_file(file.path())?;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let done = check_free(folder).and_then(|()| fs::remove_dir_all(folder));
+        if done.is_ok() || Instant::now() >= end {
+            return done;
+        }
+        sleep(Duration::from_millis(250));
+    }
+}
+
+/// Vráti chybu, keď priečinok alebo niečo v ňom drží iný program. Bežiaci program sa nedá otvoriť na
+/// zápis a jeho pracovný priečinok na zmazanie.
+fn check_free(path: &Path) -> io::Result<()> {
+    let is_folder = fs::symlink_metadata(path)?.is_dir();
+    let mut options = OpenOptions::new();
+    if is_folder {
+        options.access_mode(DELETE);
+    } else {
+        options.write(true).share_mode(0);
+    }
+    options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    if let Err(error) = options.open(path)
+        && is_held(&error)
+    {
+        return Err(error);
+    }
+    if is_folder {
+        for inside in fs::read_dir(path)? {
+            check_free(&inside?.path())?;
         }
     }
-    fs::remove_dir_all(folder)
+    Ok(())
 }
 
 /// Chránený priečinok s jediným súborom. S hodnotou zanikne aj on, ak sa nepovie [`Vault::keep`].
@@ -179,12 +218,7 @@ impl Drop for Vault {
         if self.kept {
             return;
         }
-        let step = Duration::from_millis(250);
-        let mut waited = Duration::ZERO;
         // Čo sa nepodarí teraz, uprace ďalší beh.
-        while remove(&self.folder).is_err() && waited < PATIENCE {
-            sleep(step);
-            waited += step;
-        }
+        let _ = remove(&self.folder);
     }
 }

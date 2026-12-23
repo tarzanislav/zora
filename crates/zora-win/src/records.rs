@@ -22,6 +22,9 @@ const MAX_RECORD: u32 = 1024 * 1024;
 /// Hodnota priamo v hlavnom kľúči: ako dopadol posledný beh bez otázok s právami správcu.
 const LAST_RUN: &str = "PoslednyBeh";
 
+/// Hodnota tamtiež: najvyššie číslo zoznamu programov, s akým sa v počítači inštalovalo.
+const NEWEST_LIST: &str = "ZoznamProgramov";
+
 /// Najdlhší výsledok behu v znakoch. Je to krátky text pre človeka, nie záznam.
 const MAX_LAST_RUN: usize = 4000;
 
@@ -92,6 +95,21 @@ impl ComputerRecords {
         let (kind, bytes) = encode(&RegistryData::String(text))?;
         let (key, _) = Key::create(Hive::LocalMachine, self.key)?;
         key.set(LAST_RUN, kind, &bytes)
+    }
+
+    /// Najvyššie číslo zoznamu programov, s akým sa inštalovalo; nula, keď ešte s nijakým.
+    pub fn newest_list(&self) -> Result<u32, SystemError> {
+        match registry::read(Hive::LocalMachine, self.key, NEWEST_LIST)? {
+            None => Ok(0),
+            Some(RegistryData::Dword(number)) => Ok(number),
+            Some(_) => Err(SystemError::UnexpectedType),
+        }
+    }
+
+    /// Zapíše číslo zoznamu programov.
+    pub fn remember_list(&self, number: u32) -> Result<(), SystemError> {
+        let number = RegistryData::Dword(number);
+        registry::write(Hive::LocalMachine, self.key, NEWEST_LIST, Some(&number))
     }
 
     fn open(&self, number: u64, access: u32) -> Result<Key, SystemError> {

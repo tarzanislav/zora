@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
 use zora_core::choice::{Choice, choose};
-use zora_core::programs::{Program, separate};
+use zora_core::programs::{Programs, separate};
 use zora_core::system::System;
 
 use crate::part::{self, Run};
@@ -32,7 +32,7 @@ pub struct Helper<'a> {
     /// Záznamy počítača.
     pub records: &'a dyn Records,
     /// Zabudovaný zoznam programov.
-    pub programs: &'a [Program],
+    pub programs: &'a Programs,
     /// Inštalovanie programov.
     pub workshop: &'a mut dyn Workshop,
 }
@@ -49,7 +49,7 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
     send(link, PATIENCE, &Reply::Ready)?;
     match receive(link, PATIENCE, MAX_REQUEST)? {
         Request::Set(choices) => {
-            let separated = separate(programs, choices);
+            let separated = separate(&programs.programs, choices);
             let (wanted, choices) = separated.map_err(|_| ErrorKind::InvalidData)?;
             if wanted.is_empty() || !choices.is_empty() {
                 let settings = permitted(system, catalog, &choices)?;
@@ -61,14 +61,14 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
                 }
                 run.set(system, Scope::Computer, &settings, &mut sink)?;
             }
-            install(link, PATIENCE, workshop, &wanted)?;
+            install(link, PATIENCE, workshop, programs.number, &wanted)?;
         }
         Request::Undo { record, close } => {
             if let Err(reason) = undo(link, system, catalog, records, record, close) {
                 return send(link, PATIENCE, &Reply::Refused(reason));
             }
         }
-        Request::Uninstall(ids) => uninstall(link, PATIENCE, workshop, programs, &ids)?,
+        Request::Uninstall(ids) => uninstall(link, PATIENCE, workshop, &ids)?,
     }
     send(link, PATIENCE, &Reply::Finished)
 }
