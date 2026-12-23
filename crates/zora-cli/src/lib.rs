@@ -56,8 +56,8 @@ pub struct Goods<'a> {
     pub shop: Shop<'a>,
     /// Priečinok s programom ZORA.
     pub beside: Option<PathBuf>,
-    /// Priečinok ZORY v profile konta.
-    pub data: PathBuf,
+    /// Priečinok ZORY v profile konta, alebo prečo sa nedá zistiť. Treba ho iba na sťahovanie.
+    pub data: Result<PathBuf, String>,
 }
 
 /// Vykoná príkaz a vráti, či sa všetko podarilo.
@@ -339,7 +339,7 @@ fn set(
     let mut ok = true;
     let mut changed = false;
     let mut done = Vec::new();
-    let downloads = Downloads::new(&goods.data);
+    let downloads = goods.data.as_deref().map(Downloads::new);
     let mut supply = |note: &mut dyn FnMut(&Reply)| {
         let mut step = |program: &Program, step| {
             if let Step::Done(report) = step {
@@ -347,10 +347,22 @@ fn set(
                 note(&Reply::Program(ProgramResult { program, report }));
             }
         };
+        let downloads = match &downloads {
+            Ok(downloads) => downloads,
+            Err(reason) => {
+                for program in programs {
+                    step(
+                        program,
+                        Step::Done(ProgramReport::Failed(reason.to_string())),
+                    );
+                }
+                return Vec::new();
+            }
+        };
         let (beside, stop) = (goods.beside.as_deref(), AtomicBool::new(false));
         goods
             .shop
-            .prepare(programs, beside, &downloads, &stop, &mut step)
+            .prepare(programs, beside, downloads, &stop, &mut step)
     };
     let results = session.set(settings, &mut supply, &mut |reply| {
         if let Reply::Program(result) = reply {

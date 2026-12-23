@@ -186,7 +186,7 @@ fn run_with(
     let goods = zora_cli::Goods {
         shop: store.shop(&programs, &server),
         beside: None,
-        data: folder.join("data"),
+        data: Ok(folder.join("data")),
     };
     let ok = zora_cli::run(&args, &mut session, &mut network, &goods, &mut out)?;
     Ok((ok, String::from_utf8(out).unwrap()))

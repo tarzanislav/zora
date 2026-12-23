@@ -44,11 +44,6 @@ jobs:
       - name: Katalóg
         if: ${{ !cancelled() }}
         run: cargo xtask catalog
-      - name: Pravý súbor vydavateľa (dočasné)
-        if: ${{ !cancelled() }}
-        run: |
-          curl -sSfL --proto '=https' -o "$RUNNER_TEMP/subor" "https://www.7-zip.org/a/7z2606-x64.exe"
-          echo "::notice::7-zip.org $(sha256sum "$RUNNER_TEMP/subor" | cut -d' ' -f1) $(stat -c %s "$RUNNER_TEMP/subor") bajtov"
       - name: Úprava kódu
         if: ${{ !cancelled() }}
         run: cargo fmt --all --check 2>&1 | sed -E -f .github/anotacie.sed
@@ -223,8 +218,21 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/profil.ps1 -Zora target/release/Zora.exe
-      # Posledná: na chvíľu zabuduje do zora-cli vlastný zoznam programov.
-      - name: Inštalácia programov očami útočníka
+
+  # Zvlášť a na čistom stroji: na chvíľu zabuduje do zora-cli vlastný zoznam programov a verí vlastnému
+  # certifikátu.
+  programy:
+    name: Inštalácia programov na Windows 11 (ARM)
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
+      - name: Celá cesta programu aj očami útočníka
         shell: pwsh
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"

@@ -56,7 +56,7 @@ fn run() -> Result<ExitCode, String> {
             today: Day::today(),
         },
         beside: window.program_folder().map(ToOwned::to_owned),
-        data: data_folder()?,
+        data: data_folder(),
     };
     let out = &mut std::io::stdout();
     let ok = zora_cli::run(&args, &mut session, &mut network, &goods, out)?;
