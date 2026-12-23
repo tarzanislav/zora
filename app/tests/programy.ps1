@@ -18,7 +18,8 @@ Add-Type -Namespace Zora -Name Okienko -MemberDefinition @'
 
 $praca = "$env:SystemDrive\zora-okno-programy"
 $vedla = "$praca\program"
-$jeden = (Get-Content "$PSScriptRoot/../../catalog/programy.json" -Raw | ConvertFrom-Json).programs[0]
+# Najmenší, aby sa zbytočne nesťahovalo. Kontrola zoznamu ho pred touto skúškou vždy odinštalovala.
+$jeden = ((Get-Content "$PSScriptRoot/../../catalog/programy.json" -Raw | ConvertFrom-Json).programs | Sort-Object size)[0]
 $ciel = "$env:ProgramFiles\$($jeden.folder)"
 
 # Okienko skrytej časti nie je súčasťou okna ZORY. Áno má číslo 6.

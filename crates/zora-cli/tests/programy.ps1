@@ -30,33 +30,54 @@ $odtlacok = (Get-FileHash "$praca\instalator.exe").Hash.ToLower()
 
 $balik = "$praca\balik.msi"
 $kodBalika = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A41}'
-& (Get-Command pwsh).Source -NoProfile -NonInteractive -File "$PSScriptRoot\balik.ps1" $balik $kodBalika
-Over ($LASTEXITCODE -eq 0) 'balík MSI sa nevyrobil'
+# Novšia verzia toho istého balíka: iný kód aj názov, spoločný je iba kód rodiny.
+$novsi = "$praca\novsi.msi"
+$kodNovsieho = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A51}'
+foreach ($udaje in @($balik, $kodBalika), @($novsi, $kodNovsieho, 'Ten isty program inak', '2.0.0')) {
+    & (Get-Command pwsh).Source -NoProfile -NonInteractive -File "$PSScriptRoot\balik.ps1" @udaje
+    Over ($LASTEXITCODE -eq 0) 'balík MSI sa nevyrobil'
+}
+
+# Veľký súbor: ten istý inštalátor, za ktorým je 400 MB, ktoré Windows pri spustení nečíta.
+$velky = "$praca\velky.exe"
+Copy-Item "$praca\instalator.exe" $velky
+$prud = [IO.File]::OpenWrite($velky); $prud.SetLength(400MB); $prud.Dispose()
 
 # Označenie, priečinok, čo má inštalátor navyše urobiť a limit v minútach.
 $programy = @(
     @('dobry', 'Skuska dobra', '/POTOMOK ', 5), @('dlhy', 'Skuska dlha', '/CAKAJ=12 ', 5),
     @('chybny', 'Skuska chybna', '/NEHLAS /KOD=5 ', 5), @('zaseknuty', 'Skuska zaseknuta', '/CAKAJ=100 ', 1),
     @('presmerovany', 'Skuska presmerovana', '', 5), @('http', 'Skuska http', '', 5), @('iny', 'Skuska ina', '', 5),
-    @('dlhsi', 'Skuska dlhsia', '', 5), @('kratsi', 'Skuska kratsia', '', 5), @('chyba', 'Skuska 404', '', 5)
+    @('dlhsi', 'Skuska dlhsia', '', 5), @('kratsi', 'Skuska kratsia', '', 5), @('chyba', 'Skuska 404', '', 5),
+    @('preruseny', 'Skuska prerusena', '', 5), @('umrznuty', 'Skuska umrznuta', '', 5), @('velky', 'Skuska velka', '/CAKAJ=12 ', 5)
 ) | ForEach-Object {
     [ordered]@{
-        id = "program.$($_[0])"; name = $_[1]; publisher = "Vydavateľ $($_[0])"; license = 'Apache-2.0'
+        id = "program.$($_[0])"; name = $_[1]; section = 'Skúška'; publisher = "Vydavateľ $($_[0])"; license = 'Apache-2.0'
         website = 'https://localhost/'; description = 'Iba na skúšku.'; side_effect = 'Žiadny.'; version = '1.0'
-        verified = [DateTime]::UtcNow.ToString('yyyy-MM-dd'); url = "https://localhost/$($_[0])"; size = $velkost; sha256 = $odtlacok
+        verified = [DateTime]::UtcNow.ToString('yyyy-MM-dd'); url = "https://localhost/$($_[0])"; size = $velkost; disk = 2; sha256 = $odtlacok
         kind = 'nullsoft'; parameters = "/S $($_[2])/D={target}"; uninstall = '/S'; folder = $_[1]
         installed = [ordered]@{ key = $_[1]; name = $_[1] }; updates_itself = $false; minutes = $_[3]; signer = $null
     }
 }
-$msi = [ordered]@{}
-foreach ($pole in $programy[0].Keys) { $msi[$pole] = $programy[0][$pole] }
+$programy[-1].size = (Get-Item $velky).Length; $programy[-1].sha256 = (Get-FileHash $velky).Hash.ToLower()
+function Kopia { $nova = [ordered]@{}; foreach ($pole in $programy[0].Keys) { $nova[$pole] = $programy[0][$pole] }; $nova }
+$msi = Kopia
 $msi.id = 'program.balik'; $msi.name = $msi.folder = 'Skuska balika'; $msi.publisher = 'Vydavateľ balika'
 $msi.kind = 'msi'; $msi.parameters = 'INSTALLDIR="{target}"'; $msi.uninstall = $null; $msi.url = 'https://localhost/balik'
-$msi.installed = [ordered]@{ key = $null; name = 'Skuska balika' }
+$msi.installed = [ordered]@{ key = $kodBalika; upgrade_code = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A43}'; name = 'Skuska balika' }
 $msi.size = (Get-Item $balik).Length; $msi.sha256 = (Get-FileHash $balik).Hash.ToLower()
 $programy += $msi
 $subor = "$koren\catalog\programy.json"
 $povodny = [IO.File]::ReadAllText($subor)
+# Celý pravý zoznam s vlastným inštalátorom: rovnaké názvy, verzie aj vydavatelia.
+$vsetky = @(foreach ($pravy in ($povodny | ConvertFrom-Json).programs) {
+    $jeden = Kopia
+    $jeden.id = $pravy.id -replace '^program\.', 'program.ako-'
+    $jeden.name = "$($pravy.name) $($pravy.version)"; $jeden.publisher = $pravy.publisher; $jeden.folder = "Skuska $($pravy.id -replace '^program\.')"
+    $jeden.parameters = '/S /D={target}'; $jeden.installed = [ordered]@{ key = $jeden.folder; name = $jeden.folder }
+    $jeden
+})
+$programy += $vsetky
 try {
     [IO.File]::WriteAllText($subor, ([ordered]@{ format = 1; number = 1; programs = $programy } | ConvertTo-Json -Depth 5))
     cargo build -p zora-cli --locked
@@ -64,6 +85,15 @@ try {
     Copy-Item "$koren\target\debug\zora-cli.exe" $program
     Copy-Item "$koren\app\zora.manifest" "$program\zora-cli.exe.manifest"
 } finally { [IO.File]::WriteAllText($subor, $povodny) }
+
+# Premenné počítača, ktoré si konto prepíše samo. Čisté prostredie skrytej časti k službe Windows
+# Installer neprejde.
+$podvrhnute = @{ ProgramData = "$praca\cudzie\data"; PUBLIC = "$praca\cudzie\verejne" }
+function MsiPriamo([string] $co) {
+    $beh = Start-Process "$env:SystemRoot\System32\msiexec.exe" "$co /qn /norestart ALLUSERS=1" -PassThru -Wait
+    Over ($beh.ExitCode -eq 0) "msiexec $co skončil s chybou $($beh.ExitCode)"
+}
+function SpolocneMsi { (Get-ItemProperty HKLM:\SOFTWARE\ZoraSkuskaMsi).Spolocne }
 
 function Prichystaj([string[]] $mena) { foreach ($meno in $mena) { Copy-Item "$praca\instalator.exe" "$vedla\$meno-1.0.exe" -Force } }
 
@@ -426,6 +456,61 @@ Pokus 'balík MSI: nainštaluje ho Windows Installer do určeného priečinka a 
     Over (-not $ostalo) "ostalo: $($ostalo -join ', ')"
     Cisto
 }
+Pokus 'balík MSI a premenné konta: odmietne sa pred súhlasom, po ňom aj pri odinštalovaní' {
+    Prichystaj dobry
+    Copy-Item $balik "$vedla\balik-1.0.msi" -Force
+    $jeBalik = { (Test-Path "$zoznam\$kodBalika") -and [bool] (Zaznam balik) }
+    MsiPriamo "/i `"$balik`""
+    $bez = SpolocneMsi
+    MsiPriamo "/x $kodBalika"
+    # Kontrola skúšky: služba Windows Installer si podvrhnuté premenné konta naozaj vezme.
+    New-Item -ItemType Directory $podvrhnute.ProgramData, $podvrhnute.PUBLIC -Force | Out-Null
+    $s = SPremennymi $podvrhnute { MsiPriamo "/i `"$balik`""; SpolocneMsi; MsiPriamo "/x $kodBalika" }
+    Over ($s.Contains($podvrhnute.ProgramData) -and -not $bez.Contains($praca)) "podvrh nefunguje, skúška nič neskúša: <$s>, bez neho <$bez>"
+    # To isté cez dočasné premenné prihlásenia.
+    $docasne = 'HKCU:\Volatile Environment'
+    try {
+        foreach ($meno in $podvrhnute.Keys) { Set-ItemProperty $docasne $meno $podvrhnute[$meno] }
+        MsiPriamo "/i `"$balik`""
+        $dalsie = SpolocneMsi
+        MsiPriamo "/x $kodBalika"
+        $odmietnuteDocasne = AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.balik --naozaj"
+    } finally { Remove-ItemProperty $docasne @($podvrhnute.Keys) -ErrorAction SilentlyContinue }
+    Obsahuje $odmietnuteDocasne 'prepísanú systémovú premennú'
+    Get-ChildItem $podvrhnute.ProgramData, $podvrhnute.PUBLIC -Force | Remove-Item -Recurse -Force
+
+    # Odmietne sa iba balík, program s vlastným inštalátorom nie.
+    $vystup = SPremennymi $podvrhnute { Beh 'nastav program.dobry program.balik' }
+    foreach ($cast in 'nainštalovaný a overený', 'prepísanú systémovú premennú', 'ProgramData', 'PUBLIC', 'premenné prostredia') { Obsahuje $vystup $cast }
+    Over (-not $script:text.Contains('Skuska balika') -and -not (& $jeBalik)) "balík s podvrhom: $script:text"
+    # Premenné sa zmenia, až keď človek číta okienko.
+    $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.balik --naozaj" 'beh'
+    $okienko = CakajNaOkienko $proces
+    $vystup = SPremennymi $podvrhnute { Klikni $okienko 6; Dokonci $proces 'beh' }
+    Obsahuje $vystup 'prepísanú systémovú premennú'
+    Over (-not (& $jeBalik)) 'balík sa nainštaloval aj s podvrhom'
+
+    Obsahuje (Beh 'nastav program.balik') 'nainštalovaný a overený'
+    Over ((SpolocneMsi) -eq $bez) "spoločné priečinky: $(SpolocneMsi)"
+    $vystup = SPremennymi $podvrhnute { Beh 'odinstaluj' }
+    foreach ($cast in 'odinštalovaný', 'prepísanú systémovú premennú') { Obsahuje $vystup $cast }
+    Over (& $jeBalik) 'balík sa odinštaloval aj s podvrhom'
+    Obsahuje (Beh 'odinstaluj') 'odinštalovaný'
+    Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Test-Path $zaznamy)) 'balík ostal'
+    Over (-not (Get-ChildItem $podvrhnute.ProgramData, $podvrhnute.PUBLIC -Force)) 'na podvrhnutom mieste niečo vzniklo'
+    Cisto
+    "Windows Installer: $bez; s premennými konta: $s; s dočasnými: $dalsie"
+}
+Pokus 'novšia verzia balíka MSI pod iným názvom je už v počítači' {
+    MsiPriamo "/i `"$novsi`""
+    try {
+        foreach ($prikaz in 'ukaz', 'nastav --naozaj') {
+            $casti = $prikaz -split ' '
+            Obsahuje (AkoKonto (Prihlaseny) "& $program\zora-cli.exe $($casti[0]) program.balik $($casti[1])") 'novšia verzia 2.0.0'
+        }
+        Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Zaznam balik)) 'nainštalovala sa staršia verzia'
+    } finally { MsiPriamo "/x $kodNovsieho" }
+}
 Pokus 'povolenie od iného konta správcu: okienko, oddelená plocha aj odinštalovanie' {
     net localgroup Administrators zora-skuska3 /add | Out-Null
     Prichystaj dobry
@@ -445,38 +530,94 @@ Pokus 'povolenie od iného konta správcu: okienko, oddelená plocha aj odinšta
     Cisto
 }
 
+# ---- viac programov naraz ----
+
+Pokus 'celý zoznam naraz: jedno povolenie, jedno čitateľné okienko, poradie zoznamu, súhrn po každom' {
+    Remove-Item "$vedla\*" -ErrorAction SilentlyContinue
+    Prichystaj ($vsetky.id -replace '^program\.')
+    $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav $($vsetky.id -join ' ') --naozaj; 'kod ' + `$LASTEXITCODE" 'beh'
+    $okienko = CakajNaOkienko $proces
+    $miesto = MiestoOkienka $okienko
+    # Okno 911 × 472 je to, čo z malej obrazovky 1366 × 768 ostane pri zväčšení na 150 %.
+    Over ($miesto.CelyText -and $miesto.Sirka -le 911 -and $miesto.Vyska -le 472) "okienko: $($miesto | ConvertTo-Json -Compress)"
+    $predtym = -1
+    foreach ($jeden in $vsetky) {
+        $kde = $script:text.IndexOf("$($jeden.name) 1.0 – $($jeden.publisher)")
+        Over ($kde -gt $predtym) "$($jeden.name) v okienku chýba alebo nie je v poradí: $script:text"
+        $predtym = $kde
+    }
+    Klikni $okienko 6
+    $vystup = Dokonci $proces 'beh' 10
+    Obsahuje $vystup 'kod 0'
+    Over ([regex]::Matches($vystup, 'nainštalovaný a overený').Count -eq $vsetky.Count) $vystup
+    $casy = $vsetky | ForEach-Object { (Get-Item "$pf\$($_.folder)\sprava.txt").LastWriteTimeUtc.Ticks }
+    Over (-not (Compare-Object $casy ($casy | Sort-Object) -SyncWindow 0)) 'inštalovalo sa v inom poradí, než je zoznam'
+    Cisto
+    $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe odinstaluj --naozaj" 'beh'
+    $okienko = CakajNaOkienko $proces
+    $druhe = MiestoOkienka $okienko
+    Klikni $okienko 6
+    $vystup = Dokonci $proces 'beh' 10
+    Over (-not (Test-Path $zaznamy) -and -not (Test-Path "$pf\Skuska *")) "ostalo: $vystup"
+    "programov $($vsetky.Count), okienko $($miesto.Sirka) × $($miesto.Vyska), pri odinštalovaní $($druhe.Sirka) × $($druhe.Vyska), obrazovka $($miesto.Obrazovka)"
+}
+
 # ---- sťahovanie ----
 
 Remove-Item "$vedla\*" -ErrorAction SilentlyContinue
 Pokus 'sťahovanie: iba dôveryhodné https, presná dĺžka a obsah' {
     $certifikat = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My
-    $server = Start-Process (Get-Command pwsh).Source -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$PSScriptRoot\server.ps1", $certifikat.Thumbprint, "$praca\instalator.exe", $praca
+    # Beží aj pre ďalšiu skúšku.
+    $script:server = Start-Process (Get-Command pwsh).Source -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$PSScriptRoot\server.ps1", $certifikat.Thumbprint, "$praca\instalator.exe", $praca
+    Vyprsi 'server' 30 { Test-Path "$praca\server.txt" }
+    $prikaz = "& $program\zora-cli.exe nastav program.dobry --naozaj; 'kod ' + `$LASTEXITCODE"
+    $vystup = AkoKonto (Prihlaseny) $prikaz
+    Obsahuje $vystup 'nepreukázal dôveryhodným certifikátom'
+    $dovera = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+    $dovera.Open('ReadWrite'); $dovera.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($certifikat.RawData)); $dovera.Close()
+    # Súbor v priečinku vedľa programu je podvrh, stiahne sa pravý.
+    Set-Content "$vedla\dobry-1.0.exe" podvrh
+    $vystup = Beh 'nastav program.preruseny program.umrznuty program.dobry program.presmerovany program.http program.iny program.dlhsi program.kratsi program.chyba'
+    $cakane = [ordered]@{
+        dobry = 'nainštalovaný'; presmerovany = 'nainštalovaný'; http = 'presmeroval inam'; iny = 'nie je ten'; dlhsi = 'inej dĺžky'
+        kratsi = 'skôr, než prišiel celý'; chyba = 'odpoveď 404'; preruseny = 'spojenie'; umrznuty = 'server neodpovedá'
+    }
+    foreach ($meno in $cakane.Keys) {
+        $cast = [regex]::Match($vystup, "\[program\.$meno\]\r?\n(.*)").Groups[1].Value
+        Over $cast.Contains($cakane[$meno]) "${meno}: <$cast>; server: $(Get-Content "$praca\chyby-servera.txt" -Raw -ErrorAction SilentlyContinue)"
+    }
+    Over (-not (Test-Path "$praca\http.txt")) 'ZORA išla na nezabezpečenú adresu'
+    foreach ($cast in 'Skuska http', 'Skuska ina') { Over (-not $script:text.Contains($cast)) "okienko sa pýta na nestiahnuté: $script:text" }
+    $ziadosti = Get-Content "$praca\ziadosti.txt" -Raw
+    Over ($ziadosti -match 'User-Agent: ZORA' -and $ziadosti -notmatch 'Authorization|Cookie' -and -not $ziadosti.Contains($env:USERNAME)) $ziadosti
+    Cisto
+    $null = Beh 'odinstaluj'
+    ($vystup -split "`n" | Where-Object { $_ -match 'nepodarilo' } | ForEach-Object Trim) -join ' | '
+}
+Pokus 'veľký súbor: ani okno, ani skrytá časť ho nemá celý v pamäti' {
     try {
-        Vyprsi 'server' 30 { Test-Path "$praca\server.txt" }
-        $prikaz = "& $program\zora-cli.exe nastav program.dobry --naozaj; 'kod ' + `$LASTEXITCODE"
-        $vystup = AkoKonto (Prihlaseny) $prikaz
-        Obsahuje $vystup 'nepreukázal dôveryhodným certifikátom'
-        $dovera = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
-        $dovera.Open('ReadWrite'); $dovera.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($certifikat.RawData)); $dovera.Close()
-        # Súbor v priečinku vedľa programu je podvrh, stiahne sa pravý.
-        Set-Content "$vedla\dobry-1.0.exe" podvrh
-        $vystup = Beh 'nastav program.dobry program.presmerovany program.http program.iny program.dlhsi program.kratsi program.chyba'
-        $cakane = [ordered]@{
-            dobry = 'nainštalovaný'; presmerovany = 'nainštalovaný'; http = 'presmeroval inam'; iny = 'nie je ten'; dlhsi = 'inej dĺžky'
-            kratsi = 'skôr, než prišiel celý'; chyba = 'odpoveď 404'
-        }
-        foreach ($meno in $cakane.Keys) {
-            $cast = [regex]::Match($vystup, "\[program\.$meno\]\r?\n(.*)").Groups[1].Value
-            Over $cast.Contains($cakane[$meno]) "${meno}: <$cast>; server: $(Get-Content "$praca\chyby-servera.txt" -Raw -ErrorAction SilentlyContinue)"
-        }
-        Over (-not (Test-Path "$praca\http.txt")) 'ZORA išla na nezabezpečenú adresu'
-        foreach ($cast in 'Skuska http', 'Skuska ina') { Over (-not $script:text.Contains($cast)) "okienko sa pýta na nestiahnuté: $script:text" }
-        $ziadosti = Get-Content "$praca\ziadosti.txt" -Raw
-        Over ($ziadosti -match 'User-Agent: ZORA' -and $ziadosti -notmatch 'Authorization|Cookie' -and -not $ziadosti.Contains($env:USERNAME)) $ziadosti
+        $hodiny = [Diagnostics.Stopwatch]::StartNew()
+        $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.velky --naozaj; 'kod ' + `$LASTEXITCODE" 'beh'
+        $okienko = CakajNaOkienko $proces 5
+        $stiahnute = $hodiny.Elapsed.TotalSeconds
+        # Najväčšia pamäť od spustenia: okno už súbor stiahlo a overilo.
+        $pamat = { param($id) $p = Get-Process -Id $id; '{0:n0}/{1:n0}' -f ($p.PeakPagedMemorySize64 / 1MB), ($p.PeakWorkingSet64 / 1MB); Over ($p.PeakPagedMemorySize64 -lt 40MB -and $p.PeakWorkingSet64 -lt 80MB) "pamäť $($p.PeakPagedMemorySize64) a $($p.PeakWorkingSet64) bajtov" }
+        $okno = @(Get-CimInstance Win32_Process -Filter "Name='zora-cli.exe'" | Where-Object { $_.CommandLine -notlike '*--skryta-cast*' })[0].ProcessId
+        $skryta = (SkryteCasti)[0].ProcessId
+        $oknoPred = & $pamat $okno
+        $hodiny.Restart()
+        Klikni $okienko 6
+        Vyprsi 'inštalátor beží' 120 { Procesy "$pf\Zora-*\velky-1.0.exe" }
+        $prenesene = $hodiny.Elapsed.TotalSeconds
+        $oknoPo = & $pamat $okno
+        $skrytaPo = & $pamat $skryta
+        $vystup = Dokonci $proces 'beh'
+        Obsahuje $vystup 'nainštalovaný a overený'
+        Obsahuje $vystup 'kod 0'
         Cisto
         $null = Beh 'odinstaluj'
-        ($vystup -split "`n" | Where-Object { $_ -match 'nepodarilo' } | ForEach-Object Trim) -join ' | '
-    } finally { Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue }
+        "$((Get-Item $velky).Length / 1MB) MB; stiahnuté a overené za $([Math]::Round($stiahnute)) s, prenesené a znova overené za $([Math]::Round($prenesene)) s; pamäť v MB (vlastná/celá, najviac): okno po stiahnutí $oknoPred, po prenose $oknoPo, skrytá časť $skrytaPo"
+    } finally { if ($script:server) { Stop-Process -Id $script:server.Id -Force -ErrorAction SilentlyContinue } }
 }
 
 net user zora-skuska3 /delete | Out-Null

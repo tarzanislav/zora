@@ -30,8 +30,8 @@ function SpustiAkoKonto([pscredential] $konto, [string] $prikazy, [string] $meno
         -LoadUserProfile -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$praca\$meno.ps1"
 }
 
-function Dokonci($proces, [string] $meno = 'konto') {
-    Over $proces.WaitForExit(180000) 'program iného konta neskončil'
+function Dokonci($proces, [string] $meno = 'konto', [int] $minut = 5) {
+    Over $proces.WaitForExit($minut * 60000) 'program iného konta neskončil'
     Get-Content "$praca\$meno.txt" -Raw
 }
 
@@ -82,11 +82,13 @@ Add-Type -Namespace Zora -Name Okienka -MemberDefinition @'
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr okno, IntPtr po, string druh, string nazov);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int InternalGetWindowText(IntPtr okno, System.Text.StringBuilder text, int dlzka);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr okno, uint sprava, IntPtr a, IntPtr b);
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr okno, [Out] int[] miesto);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(int co, int dlzka, [Out] int[] miesto, int zapis);
 '@
 function NajdiOkienko { [Zora.Okienka]::FindWindowW([NullString]::Value, 'ZORA') }
 
-function CakajNaOkienko($proces) {
-    for ($i = 0; $i -lt 240 -and (NajdiOkienko) -eq [IntPtr]::Zero; $i++) {
+function CakajNaOkienko($proces, [int] $minut = 2) {
+    for ($i = 0; $i -lt 240 * $minut -and (NajdiOkienko) -eq [IntPtr]::Zero; $i++) {
         Over (-not $proces.HasExited) "okienko sa neukázalo a okno skončilo: $(Get-Content "$praca\beh.txt" -Raw -ErrorAction SilentlyContinue)"
         Start-Sleep -Milliseconds 250
     }
@@ -102,6 +104,22 @@ function CakajNaOkienko($proces) {
     }
     $script:text = $text
     $okienko
+}
+
+# Aké veľké je okienko v bodoch a či je v ňom vidno celý text: celé je na obrazovke a každý riadok má
+# aspoň 14 bodov, písmo okienok Windows ich má pri nezväčšenej obrazovke 15.
+function MiestoOkienka([IntPtr] $okienko) {
+    $ram = [int[]]::new(4); $obrazovka = [int[]]::new(4); $text = [int[]]::new(4)
+    $null = [Zora.Okienka]::GetWindowRect($okienko, $ram)
+    $null = [Zora.Okienka]::SystemParametersInfoW(0x30, 0, $obrazovka, 0)
+    $cast = [IntPtr]::Zero; $vyska = 0
+    while (($cast = [Zora.Okienka]::FindWindowExW($okienko, $cast, 'Static', [NullString]::Value)) -ne [IntPtr]::Zero) {
+        $null = [Zora.Okienka]::GetWindowRect($cast, $text)
+        $vyska = [Math]::Max($vyska, $text[3] - $text[1])
+    }
+    $riadkov = $script:text.Split("`n").Count
+    $cely = $ram[0] -ge $obrazovka[0] -and $ram[1] -ge $obrazovka[1] -and $ram[2] -le $obrazovka[2] -and $ram[3] -le $obrazovka[3] -and $vyska -ge 14 * $riadkov
+    [pscustomobject]@{ Sirka = $ram[2] - $ram[0]; Vyska = $ram[3] - $ram[1]; Text = $vyska; Riadkov = $riadkov; Obrazovka = "$($obrazovka[2]) × $($obrazovka[3])"; CelyText = $cely }
 }
 
 # 6 je Áno, 7 je Nie.
@@ -124,7 +142,12 @@ function Vyprsi([string] $naco, [int] $sekund, [scriptblock] $kym) {
     throw "nedočkal som sa: $naco"
 }
 
+# Jedna poznámka behu má najviac 4096 bajtov, dlhší výsledok sa rozdelí.
 function Sprava([string] $druh, [string] $nazov, $riadky) {
-    $text = ($riadky -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
-    Write-Output "::$druh title=${nazov}::$text"
+    $casti = [Collections.Generic.List[string]]::new()
+    foreach ($riadok in $riadky) {
+        $riadok = "$riadok".Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+        if ($casti.Count -and [Text.Encoding]::UTF8.GetByteCount($casti[-1] + $riadok) -lt 3900) { $casti[-1] += "%0A$riadok" } else { $casti.Add($riadok) }
+    }
+    for ($i = 0; $i -lt $casti.Count; $i++) { Write-Output "::$druh title=$nazov$(if ($i) { " – $($i + 1). časť" })::$($casti[$i])" }
 }

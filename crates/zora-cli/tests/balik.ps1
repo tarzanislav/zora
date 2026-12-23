@@ -1,6 +1,7 @@
-# Vyrobí pre programy.ps1 balík MSI bez súborov: založí cieľový priečinok a do registra zapíše, kde je.
-# Skladá ho sám Windows. Beží ako samostatný proces, lebo súbor pustí až s jeho koncom.
-param([Parameter(Mandatory)] [string] $Balik, [Parameter(Mandatory)] [string] $Kod)
+# Vyrobí pre programy.ps1 balík MSI bez súborov: založí cieľový priečinok a do registra zapíše, kde je
+# a kde podľa služby Windows Installer ležia spoločné priečinky. Skladá ho sám Windows. Beží ako
+# samostatný proces, lebo súbor pustí až s jeho koncom.
+param([Parameter(Mandatory)] [string] $Balik, [Parameter(Mandatory)] [string] $Kod, [string] $Nazov = 'Skuska balika', [string] $Verzia = '1.0.0')
 $ErrorActionPreference = 'Stop'
 $msi = New-Object -ComObject WindowsInstaller.Installer
 function Volaj($co, [string] $ako, [string] $meno, [object[]] $udaje) { $co.GetType().InvokeMember($meno, $ako, $null, $co, $udaje) }
@@ -25,9 +26,10 @@ $prikazy = @(
     "INSERT INTO ``FeatureComponents`` (``Feature_``, ``Component_``) VALUES ('Vsetko', 'Jeden')"
     "INSERT INTO ``Media`` (``DiskId``, ``LastSequence``) VALUES (1, 0)"
     "INSERT INTO ``Registry`` (``Registry``, ``Root``, ``Key``, ``Name``, ``Value``, ``Component_``) VALUES ('Kde', 2, 'SOFTWARE\ZoraSkuskaMsi', 'Kde', '[INSTALLDIR]', 'Jeden')"
+    "INSERT INTO ``Registry`` (``Registry``, ``Root``, ``Key``, ``Name``, ``Value``, ``Component_``) VALUES ('Spolocne', 2, 'SOFTWARE\ZoraSkuskaMsi', 'Spolocne', '[CommonAppDataFolder]|[ProgramMenuFolder]|[DesktopFolder]|[WindowsFolder]|[TempFolder]', 'Jeden')"
     "INSERT INTO ``CreateFolder`` (``Directory_``, ``Component_``) VALUES ('INSTALLDIR', 'Jeden')"
 )
-$vlastnosti = [ordered]@{ ProductCode = $Kod; UpgradeCode = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A43}'; ProductName = 'Skuska balika'; ProductVersion = '1.0.0'; ProductLanguage = '1033'; Manufacturer = 'ZORA' }
+$vlastnosti = [ordered]@{ ProductCode = $Kod; UpgradeCode = '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A43}'; ProductName = $Nazov; ProductVersion = $Verzia; ProductLanguage = '1033'; Manufacturer = 'ZORA' }
 $prikazy += $vlastnosti.Keys | ForEach-Object { "INSERT INTO ``Property`` (``Property``, ``Value``) VALUES ('$_', '$($vlastnosti[$_])')" }
 $kroky = [ordered]@{
     CostInitialize = 800; FileCost = 900; CostFinalize = 1000; InstallValidate = 1400; InstallInitialize = 1500; ProcessComponents = 1600; UnpublishFeatures = 1800
