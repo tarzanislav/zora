@@ -31,6 +31,7 @@ function Baliky {
 }
 function Jedna($stav, $aplikacia) { $stav.aplikacie | Where-Object id -EQ $aplikacia.id }
 function Ostatne($stav) { ($stav.rodiny | Where-Object { $_ -notin $hra.family, $pocasie.family }) -join ' ' }
+function RozdielOstatnych($pred, $po) { (Compare-Object ((Ostatne $pred) -split ' ') ((Ostatne $po) -split ' ') | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join ', ' }
 function Opis($stav) { ($stav.aplikacie | ForEach-Object { "$($_.id): $(if ($_.konto) { $_.konto } else { 'nie je v konte' }); iné kontá $(@($_.ine -split ' ' | Where-Object { $_ }).Count), nové $($_.nove), súbory $($_.priecinok), údaje $($_.udaje)" }) -join "`n" }
 
 # Vykoná príkazy pod iným kontom, vždy bez práv správcu.
@@ -95,6 +96,10 @@ try {
     if (Test-Path $profil) { Remove-Item $profil -Recurse -Force }
     New-Item -ItemType Directory $vedla | Out-Null
     Copy-Item $Zora "$vedla\Zora.exe"
+    # Obchod na čistom stroji sám aktualizuje a dopĺňa aplikácie. Porovnávať sa má iba to, čo robí ZORA.
+    New-Item HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore -Force | Out-Null
+    Set-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\WindowsStore AutoDownload 2 -Type DWord
+    Stop-Service InstallService -Force -ErrorAction SilentlyContinue
     $zaciatok = Baliky
     foreach ($a in $hra, $pocasie) { Over ([bool] (Jedna $zaciatok $a).konto) "$($a.name) v konte nie je, niet čo skúšať:`n$(Opis $zaciatok)" }
 
@@ -150,7 +155,7 @@ try {
         Over (-not $je.konto) "$($a.name) v konte ostala: $($je.konto)"
         Over ($je.ine -eq $bolo.ine -and $je.nove -eq $bolo.nove -and $je.priecinok) "$($a.name) sa zmenila aj inde:`n$(Opis $po)"
     }
-    Over ((Ostatne $po) -eq (Ostatne $pred)) "zmenili sa aj iné balíky: $(Ostatne $pred) → $(Ostatne $po)"
+    Over ((Ostatne $po) -eq (Ostatne $pred)) "zmenili sa aj iné balíky: $(RozdielOstatnych $pred $po)"
     Over (-not (Test-Path "$udaje\zora-skuska.txt")) 'údaje aplikácie ostali, ZORA však hovorí, že sa zmažú'
     Over (((Get-Content $zaznam -Raw | ConvertFrom-Json).removed.family -join ' ') -eq "$($hra.family) $($pocasie.family)") 'záznam o odobratých nesedí'
     Over (-not (Get-ChildItem "$profil\*.json" -Exclude aplikacie.json) -and -not (Get-ChildItem HKLM:\SOFTWARE\Zora -ErrorAction SilentlyContinue)) 'vznikol aj záznam o nastaveniach'
@@ -177,7 +182,7 @@ try {
     Siet $true
     $vratene = Baliky
     foreach ($a in $hra, $pocasie) { Over ((Jedna $vratene $a).konto -eq (Jedna $pred $a).konto -and (Jedna $vratene $a).ine -eq (Jedna $pred $a).ine) "$($a.name) nie je ako predtým:`n$(Opis $vratene)" }
-    Over ((Ostatne $vratene) -eq (Ostatne $pred)) 'vrátenie zmenilo iné balíky'
+    Over ((Ostatne $vratene) -eq (Ostatne $pred)) "vrátenie zmenilo iné balíky: $(RozdielOstatnych $pred $vratene)"
     Over (-not (Test-Path $zaznam)) 'záznam po vrátení ostal'
     NaVyber
     Stlac (Tlacidlo '^Vrátiť aplikácie$')
