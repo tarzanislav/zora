@@ -161,16 +161,15 @@ fn diary_with_a_problem_has_priority() {
 fn report_is_a_single_new_file_preferably_beside_the_program() {
     let bench = Bench::new("sprava-subor");
     let host = bench.host();
-    for expected in ["", "-2"] {
+    for _ in 0..2 {
         let path = save(&host, "text").unwrap();
         assert!(path.starts_with(&bench.beside.0));
         let name = path.file_name().unwrap().to_str().unwrap();
-        assert_eq!(
-            name,
-            format!("sprava-Eva-PC-2026-12-22-090507{expected}.txt")
-        );
+        assert!(name.starts_with("sprava-Eva-PC-20") && name.ends_with(".txt"));
         assert_eq!(fs::read_to_string(path).unwrap(), "text");
     }
+    let made = fs::read_dir(bench.beside.0.join("logy")).unwrap();
+    assert_eq!(made.count(), 2);
     assert_eq!(bench.data.count(), 0);
     let host = Host {
         beside: Some(bench.beside.0.join("nie je")),

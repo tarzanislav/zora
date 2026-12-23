@@ -36,7 +36,10 @@ function Precitaj([string] $cesta) {
 
 function BezMien([string] $text, [string] $kde) {
     foreach ($tajne in $env:USERNAME, $env:COMPUTERNAME, ('\' * 2), 'TAJNA-SKUP') {
-        Over (-not $text.Contains($tajne, 'OrdinalIgnoreCase')) "v súbore $kde je, čo tam nepatrí: $(($text -split "`r`n" | Where-Object { $_.Contains($tajne, 'OrdinalIgnoreCase') } | Select-Object -First 3).Replace($tajne, '<TU>', 'OrdinalIgnoreCase') -join ' | ')"
+        if ($text.Contains($tajne, 'OrdinalIgnoreCase')) {
+            $riadky = $text -split "`r`n" | Where-Object { $_.Contains($tajne, 'OrdinalIgnoreCase') } | Select-Object -First 3
+            throw "v súbore $kde je, čo tam nepatrí: $(($riadky -join ' | ').Replace($tajne, '<TU>', 'OrdinalIgnoreCase'))"
+        }
     }
     $text
 }
