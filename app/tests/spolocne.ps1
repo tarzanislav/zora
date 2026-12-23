@@ -4,7 +4,8 @@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 $stavyProgramov = 'Nie je v počítači', 'Už v počítači', 'Staršia verzia', 'Novšia verzia'
-$stavy = @('Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané') + $stavyProgramov
+$stavyAplikacii = 'Je v konte', 'Nie je v konte'
+$stavy = @('Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané') + $stavyProgramov + $stavyAplikacii
 
 $uia = [Windows.Automation.AutomationElement]
 $druhy = [Windows.Automation.ControlType]

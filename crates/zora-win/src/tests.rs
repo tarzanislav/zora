@@ -37,6 +37,7 @@ use crate::registry::Key;
 mod computer;
 mod connection;
 mod drive;
+mod packages;
 mod programs;
 
 const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";

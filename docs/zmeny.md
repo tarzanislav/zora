@@ -84,3 +84,8 @@
 - Údaje o programe starnú: po čase ZORA upozorní a potom ho prestane inštalovať, kým nevyjde novšia ZORA. Po novšej ZORE už staršia nenainštaluje nič. Programy sa dajú uložiť do profilu; bez otázok sa neinštalujú.
 - Zoznam programov kontroluje GitHub: pri každej zmene a raz týždenne stiahne pravé súbory od vydavateľov, porovná odtlačok aj podpis, nainštaluje ich a odinštaluje.
 - `zora-cli` pozná programy v príkazoch `ukaz` a `nastav` a má príkaz `odinstaluj`.
+- Upratovanie Windows, úroveň Lite: ZORA odoberie prihlásenému kontu hry a aplikácie, ktoré si si nevybral: Solitaire, Počasie, Správy, Clipchamp a Centrum pripomienok. Pri každej povie, čo tým stratíš, nič nezaškrtne sama a práva správcu nepotrebuje.
+- Tlačidlo „Vrátiť aplikácie“ ich vráti bez internetu, lebo ich súbory v počítači ostávajú; údaje aplikácií sa vrátiť nedajú. Záznam o nich je oddelený od „Vrátiť zmeny“.
+- Miesto na disku sa odobratím pre jedno konto neuvoľní a počítač nie je rýchlejší. ZORA to povie.
+- Obchod, zabezpečenie, Edge, kodeky a nástroje na bežnú prácu sa odobrať nedajú, stráži to kontrola zoznamu.
+- Bežiacu aplikáciu ZORA nezatvorí. Bez otázok sa upratovanie vynechá, návrh pre tento počítač ho iba spomenie.

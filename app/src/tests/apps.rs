@@ -212,8 +212,10 @@ fn package_that_vanished_is_told_and_the_rest_returns() {
     assert_eq!(*bench.account.own.borrow(), [WEATHER]);
     assert!(bench.planned().rows.is_empty());
 
-    // Keď už niet čo vrátiť, človek na to vie ZORE povedať, nech zabudne.
+    // Keď už niet čo vrátiť, človek na to vie ZORE povedať, nech zabudne. Samotné odobratie nezaloží
+    // záznam o nastaveniach, takže nezakryje skorší beh.
     bench.clean(&bench.host(), &[], &[FORECAST]);
+    assert!(bench.session().last().time().is_none());
     bench.account.computer.borrow_mut().clear();
     let planned = bench.planned();
     assert_eq!(planned.confirm, Some("Zabudnúť na ne"));
