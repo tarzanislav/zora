@@ -58,7 +58,7 @@ Add-Type -Namespace Zora -Name Register -UsingNamespace Microsoft.Win32, System.
     }
 '@
 # Čo si v konte zapisuje sám Windows, kým skúška beží.
-$sum = '\\(CloudStore|ContentDeliveryManager|Search|SearchSettings|PushNotifications|Notifications|Diagnostics|AppHost|Authentication|WindowsUpdate|UFH|SessionInfo|FeatureUsage|UserAssist|FileExts|StartPage|TypedPaths|RecentDocs|SystemCertificates|InputPersonalization|IdentityCRL|OneDrive|EdgeUpdate|CTF|Bags|BagMRU|DWM|Local Settings|MuiCache|BackgroundAccessApplications|CapabilityAccessManager|Volatile Environment)(\\| |$)'
+$sum = '\\(CloudStore|ContentDeliveryManager|Search|SearchSettings|PushNotifications|Notifications|Diagnostics|AppHost|Authentication|WindowsUpdate|UFH|SessionInfo|FeatureUsage|UserAssist|FileExts|StartPage|TypedPaths|RecentDocs|SystemCertificates|Input|InputPersonalization|IdentityCRL|OneDrive|EdgeUpdate|CTF|Bags|BagMRU|DWM|Local Settings|MuiCache|BackgroundAccessApplications|CapabilityAccessManager|Volatile Environment)(\\| |$)'
 
 # Miesta, kam by program mohol pridať niečo, čo sa samo spúšťa alebo o čom človek nevie.
 function Stav {
@@ -125,6 +125,8 @@ foreach ($jeden in $programy) {
             else { Start-Process ([regex]::Match($uz.UninstallString, '^"?(.+?\.exe)"?').Groups[1].Value) $jeden.uninstall -Wait }
             Vyprsi 'odinštalovanie pôvodného programu' 60 { -not (Test-Path $uz.PSPath) }
             Vyprsi 'zmazanie pôvodného programu' 60 { Remove-Item "$pf\$($jeden.folder)" -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path "$pf\$($jeden.folder)") }
+            # Zoznam a priečinok zmiznú skôr než to, čo k programu patrilo inde.
+            Start-Sleep 10
         }
         $ciel = "$pf\$($jeden.folder)"
         $meno = "$($jeden.id -replace '^program\.')-$($jeden.version).$(if ($jeden.kind -eq 'msi') { 'msi' } else { 'exe' })"
