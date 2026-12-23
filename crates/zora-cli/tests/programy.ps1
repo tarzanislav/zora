@@ -342,7 +342,8 @@ Pokus 'balík MSI: nainštaluje ho Windows Installer do určeného priečinka a 
     Cisto
     $vystup = Beh 'odinstaluj'
     Obsahuje $vystup 'odinštalovaný'
-    Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Test-Path $kde) -and -not (Zaznam balik)) "ostalo: $vystup"
+    $ostalo = @("$zoznam\$kodBalika", $kde, "$zaznamy\program.balik" | Where-Object { Test-Path $_ })
+    Over (-not $ostalo) "ostalo: $($ostalo -join ', ')"
     Cisto
 }
 Pokus 'povolenie od iného konta správcu: okienko, oddelená plocha aj odinštalovanie' {

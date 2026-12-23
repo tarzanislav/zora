@@ -19,7 +19,8 @@ $prikazy = @(
     "INSERT INTO ``Directory`` (``Directory``, ``DefaultDir``) VALUES ('TARGETDIR', 'SourceDir')"
     "INSERT INTO ``Directory`` (``Directory``, ``Directory_Parent``, ``DefaultDir``) VALUES ('ProgramFiles64Folder', 'TARGETDIR', '.')"
     "INSERT INTO ``Directory`` (``Directory``, ``Directory_Parent``, ``DefaultDir``) VALUES ('INSTALLDIR', 'ProgramFiles64Folder', 'Inde')"
-    "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``, ``KeyPath``) VALUES ('Jeden', '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A42}', 'INSTALLDIR', 260, 'Kde')"
+    # Súčasť bez KeyPath je sám priečinok. Iba tak Windows pri odinštalovaní vie, kam ho naozaj dal.
+    "INSERT INTO ``Component`` (``Component``, ``ComponentId``, ``Directory_``, ``Attributes``) VALUES ('Jeden', '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A42}', 'INSTALLDIR', 256)"
     "INSERT INTO ``Feature`` (``Feature``, ``Display``, ``Level``, ``Attributes``) VALUES ('Vsetko', 1, 1, 0)"
     "INSERT INTO ``FeatureComponents`` (``Feature_``, ``Component_``) VALUES ('Vsetko', 'Jeden')"
     "INSERT INTO ``Media`` (``DiskId``, ``LastSequence``) VALUES (1, 0)"
