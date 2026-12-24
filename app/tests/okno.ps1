@@ -35,6 +35,8 @@ function Zoznam([switch] $Naraz) {
         Over ($skupiny.Count -eq $(if ($Naraz) { 0 } else { $pocetSkupin })) "tlačidiel skupín je $($skupiny.Count)"
         if (-not $Naraz) { Stlac $skupiny[$skupina] }
         Start-Sleep -Milliseconds 300
+        # Pri SMB 1 odpovedá Windows dlhšie, okno ho preto doplní až po ostatných.
+        $null = Pockaj 'zistený stav volieb' { (Texty) -notcontains 'Zisťuje sa…' }
         # stav voľby nasleduje v riadku za jej políčkom
         $volba = $null
         foreach ($cast in Obsah) {
