@@ -184,6 +184,8 @@ try {
     Spusti
     Nastav
     $skryta = Pockaj 'skrytá časť' { Get-Process Zora -ErrorAction SilentlyContinue | Where-Object Id -NE $proces.Id | Select-Object -First 1 } 30
+    # Skôr, než okno vie, že beží, by sa skúšal iba neúspešný štart.
+    $null = Pockaj 'spustená skrytá časť v denníku' { (Dennik $false).Contains('skrytá časť: spustená') } 30
     Stop-Process -Id $skryta.Id -Force -ErrorAction SilentlyContinue
     $null = Pockaj 'súhrn' { MaText '^(Hotovo iba čiastočne|Nepodarilo sa|Hotovo)$' } 120
     Start-Sleep 1

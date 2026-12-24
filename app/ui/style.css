@@ -594,6 +594,15 @@ th {
   font-weight: 600;
 }
 
+/* Aj dlhé číslo novej verzie sa zmestí celé. */
+#about thead th:first-child {
+  width: 47%;
+}
+
+#about td:last-child {
+  padding: 0;
+}
+
 /* ---- hárok ---- */
 
 #sheet {
