@@ -20,8 +20,9 @@ use crate::diagnostics::has_event;
 use crate::drive;
 use crate::error::wide;
 use crate::library::{Function, function};
-use crate::process::is_administrator;
+use crate::process::{is_administrator, system_folder};
 use crate::registry::Key;
+use crate::security::wide_path;
 use crate::wmi;
 
 /// Windows, ktorý práve beží, nie obraz na disku.
@@ -31,7 +32,8 @@ const UNKNOWN_FEATURE: HRESULT = 0x800F_080C_u32.cast_signed();
 /// Zmena je hotová, platiť však bude až po reštarte.
 const RESTART: HRESULT = (0x8007_0000 | ERROR_SUCCESS_REBOOT_REQUIRED).cast_signed();
 
-const SERVICES: &str = r"SYSTEM\CurrentControlSet\Services";
+/// Priečinky a tlačiarne, ktoré počítač zdieľa; za každú je tu jedna hodnota.
+const SHARES: &str = r"SYSTEM\CurrentControlSet\Services\LanmanServer\Shares";
 /// Udalosť klienta: iné zariadenie chcelo SMB 1.
 const CLIENT_LOG: PCWSTR = w!("Microsoft-Windows-SmbClient/Security");
 const CLIENT_EVENT: PCWSTR = w!("*[System[(EventID=32002)]]");
@@ -91,14 +93,18 @@ fn check(code: HRESULT) -> Result<bool, SystemError> {
 }
 
 /// Otvorené spojenie s DISM; zatvorí sa samo.
-struct Session(u32);
+pub(crate) struct Session(u32);
 
 impl Session {
-    fn open() -> Result<Self, SystemError> {
+    pub(crate) fn open() -> Result<Self, SystemError> {
         // SAFETY: DismInitialize má podľa Microsoftu presne tento typ.
         let initialize = unsafe { transmute::<Function, Initialize>(dism(s!("DismInitialize"))?) };
-        // SAFETY: nula znamená, že sa zapisujú iba chyby; nulové ukazovatele sú predvolené miesta.
-        check(unsafe { initialize(0, ptr::null(), ptr::null()) })?;
+        // DISM si do dočasného priečinka skopíruje program, ktorý beží s právami správcu. V tom, ktorý
+        // určuje konto, by mu mohlo niečo podstrčiť knižnicu; do System32 zapíše iba správca.
+        let folder = wide_path(system_folder()?.as_os_str())?;
+        // SAFETY: nula znamená, že sa zapisujú iba chyby, nulový ukazovateľ je predvolené miesto na ne
+        // a `folder` je ukončený nulou.
+        check(unsafe { initialize(0, ptr::null(), folder.as_ptr()) })?;
         // SAFETY: DismOpenSession má podľa Microsoftu presne tento typ.
         let open = unsafe { transmute::<Function, Open>(dism(s!("DismOpenSession"))?) };
         let mut session = 0;
@@ -263,10 +269,6 @@ pub(crate) fn write(wanted: &Smb1) -> Result<(), SystemError> {
 
 /// Čo ešte môže SMB 1 používať. Nič nájdené nie je dôkaz, že ho nepoužíva nikto.
 pub(crate) fn traces() -> Result<Vec<&'static str>, SystemError> {
-    let has_values = |key: &str| -> Result<bool, SystemError> {
-        let key = Key::open(Hive::LocalMachine, key, KEY_QUERY_VALUE)?;
-        key.map_or(Ok(false), |key| Ok(!key.value_names()?.is_empty()))
-    };
     let mut found = Vec::new();
     // SAFETY: oba texty sú stále a ukončené nulou.
     if unsafe { has_event(CLIENT_LOG, CLIENT_EVENT) }? {
@@ -275,7 +277,10 @@ pub(crate) fn traces() -> Result<Vec<&'static str>, SystemError> {
     if drive::has_connection() {
         found.push("je pripojený sieťový disk, priečinok alebo tlačiareň");
     }
-    if has_values(&format!(r"{SERVICES}\LanmanServer\Shares"))? {
+    let shares = Key::open(Hive::LocalMachine, SHARES, KEY_QUERY_VALUE)?;
+    if shares.map_or(Ok(false), |key| {
+        key.value_names().map(|all| !all.is_empty())
+    })? {
         found.push("počítač zdieľa priečinok alebo tlačiareň");
     }
     Ok(found)
@@ -295,11 +300,7 @@ pub(crate) fn remark() -> Option<String> {
     })
 }
 
-/// Pre návrh: či ho ešte niečo môže používať. Kde nie je, nepoužíva ho nič a ďalej sa nehľadá.
+/// Pre návrh: či vidno nejakú stopu. Či je protokol zapnutý, sa tu nepýta, trvalo by to dlhšie.
 pub(crate) fn is_used() -> Option<bool> {
-    let client = Key::exists(Hive::LocalMachine, &format!(r"{SERVICES}\mrxsmb10")).ok()?;
-    if !client {
-        return Some(false);
-    }
     traces().ok().map(|found| !found.is_empty())
 }

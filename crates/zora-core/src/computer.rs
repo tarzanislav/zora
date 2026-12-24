@@ -57,7 +57,8 @@ pub struct Computer {
     pub basic_graphics: Option<bool>,
     /// Či má počítač Wi-Fi.
     pub wifi: Option<bool>,
-    /// Či ešte niečo môže používať starý protokol SMB 1. Kde protokol nie je, nepoužíva ho nič.
+    /// Či vidno stopy, že by niečo mohlo používať starý protokol SMB 1. Či je zapnutý, hovorí až stav
+    /// jeho voľby.
     pub smb1_used: Option<bool>,
     /// Programy, ktoré sa spúšťajú po prihlásení.
     pub startup: Option<Vec<String>>,

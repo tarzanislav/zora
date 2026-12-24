@@ -24,7 +24,7 @@ use windows::core::{BSTR, Error, IUnknown, PCWSTR, Param};
 use zora_core::system::SystemError;
 
 use crate::error::wide;
-use crate::security::Descriptor;
+use crate::security::{Absolute, Descriptor};
 
 /// Najdlhšie čakanie na jeden riadok odpovede, v milisekundách.
 const PATIENCE: i32 = 60_000;
@@ -90,7 +90,7 @@ pub(crate) fn with_callbacks<T: Send>(
     work: impl FnOnce() -> Result<T, SystemError> + Send,
 ) -> Result<T, SystemError> {
     apart(|| {
-        let callers = Descriptor::new(CALLERS)?;
+        let callers = Absolute::new(&Descriptor::new(CALLERS)?)?;
         // SAFETY: `callers` volanie prežije; ostatné nulové údaje znamenajú predvolené služby.
         let set = unsafe {
             CoInitializeSecurity(

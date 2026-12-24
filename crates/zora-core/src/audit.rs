@@ -166,7 +166,9 @@ pub fn audit(computer: &Computer, items: &[PlanItem<'_>], templates: &Templates)
             if !setting.is_blank() {
                 proposal.picks.push((setting.id.clone(), take && known));
             }
-            if take && item.status == Status::AlreadySet {
+            // Pri tom, čo už platí, sa o počítači rozhodovať netreba.
+            let settled = take || verdict == Some(Verdict::ByComputer);
+            if settled && item.status == Status::AlreadySet {
                 proposal.done += 1;
                 continue;
             }

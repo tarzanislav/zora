@@ -252,6 +252,10 @@ fn power_and_the_old_protocol_are_decided_by_the_computer() {
     assert_eq!(picks(&used(None)), [true, true, false]);
     let audit = nothing_set(&used(Some(true)));
     assert!(why(&own(&audit).leave, "SMB 1").contains("môže používať"));
+    // Kde už protokol nie je, stopy na iné zariadenia nič neznamenajú.
+    let audit = suggest(&used(Some(true)), |_| Status::AlreadySet);
+    let leave = own(&audit).leave.iter();
+    assert!(leave.clone().all(|advice| !advice.what.contains("SMB 1")));
 }
 
 #[test]

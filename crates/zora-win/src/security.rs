@@ -19,7 +19,7 @@ use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
 };
 use windows_sys::Win32::Security::{
-    DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
+    DACL_SECURITY_INFORMATION, MakeAbsoluteSD, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR,
     SECURITY_ATTRIBUTES,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
@@ -92,6 +92,42 @@ impl Descriptor {
             lpSecurityDescriptor: self.as_ptr(),
             bInheritHandle: 0,
         }
+    }
+}
+
+/// To isté zabezpečenie, zložené z ukazovateľov na jednotlivé časti. COM iný tvar neprijme. Časti sú
+/// v ňom samom, preto sa z miesta nehýbe.
+pub(crate) struct Absolute(Box<[[u64; 64]; 4]>);
+
+impl Absolute {
+    pub(crate) fn new(descriptor: &Descriptor) -> Result<Self, SystemError> {
+        let mut parts = Box::new([[0; 64]; 4]);
+        let [whole, access, owner, group] = &mut *parts;
+        let size = || size_of::<[u64; 64]>() as u32;
+        let (mut sizes, mut none) = ([size(), size(), size(), size()], 0);
+        let [whole_size, access_size, owner_size, group_size] = &mut sizes;
+        // SAFETY: `descriptor` je platný, každé miesto na výsledok je zarovnané a má uvedenú dĺžku. Zoznam
+        // na sledovanie prístupov v ňom nie je, preto má nulové miesto aj dĺžku.
+        check_bool(unsafe {
+            MakeAbsoluteSD(
+                descriptor.as_ptr(),
+                whole.as_mut_ptr().cast(),
+                whole_size,
+                access.as_mut_ptr().cast(),
+                access_size,
+                ptr::null_mut(),
+                &mut none,
+                owner.as_mut_ptr().cast(),
+                owner_size,
+                group.as_mut_ptr().cast(),
+                group_size,
+            )
+        })?;
+        Ok(Self(parts))
+    }
+
+    pub(crate) fn as_ptr(&self) -> PSECURITY_DESCRIPTOR {
+        self.0.as_ptr().cast_mut().cast()
     }
 }
 

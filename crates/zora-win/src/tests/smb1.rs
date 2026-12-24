@@ -9,7 +9,7 @@ use zora_core::system::System;
 
 use super::{found, message, permitted, powershell};
 use crate::ThisComputer;
-use crate::smb1::{listed, remark, traces, write};
+use crate::smb1::{Session, listed, remark, traces, write};
 
 /// Stav podľa dism.exe a WMI, a čo pribudlo medzi službami.
 fn independent() -> String {
@@ -24,6 +24,19 @@ $sluzby = foreach ($s in 'mrxsmb10', 'srv', 'bowser', 'Browser') { "$s=$(Test-Pa
 
 fn parts(parts: &[Part]) -> Smb1 {
     Smb1(parts.iter().copied().collect())
+}
+
+/// Program, ktorý si DISM pri práci spustí s právami správcu, nesmie bežať odtiaľ, kam zapíše konto.
+#[test]
+#[ignore = "spúšťa DISM"]
+fn dism_works_only_in_a_folder_of_administrators() {
+    let _one = permitted();
+    let _session = Session::open().unwrap();
+    let command = "(Get-CimInstance Win32_Process -Filter \"Name='DismHost.exe'\").ExecutablePath; \"docasny $env:TEMP\"";
+    let text = powershell(&["-Command", command]);
+    message("notice", "DismHost", std::slice::from_ref(&text));
+    let host = text.lines().next().unwrap().to_lowercase();
+    assert!(host.starts_with(r"c:\windows\system32\"), "{text}");
 }
 
 #[test]

@@ -81,6 +81,8 @@ pub struct SettingView {
     pub suggested: Option<bool>,
     /// Či ju robí Windows sám a môže to trvať aj minúty.
     pub slow: bool,
+    /// Či aj jej stav zisťuje Windows dlhšie než ostatné.
+    pub late: bool,
     /// Vlastné slová pre niektoré stavy v zozname.
     pub labels: Vec<(Kind, &'static str)>,
 }
@@ -264,6 +266,7 @@ pub fn setting_view(setting: &Setting) -> SettingView {
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
         slow: (setting.operations.iter()).any(|own| matches!(own, Operation::Special(_))),
+        late: (setting.operations.iter()).any(|own| own.place() == Some(Place::Smb1)),
         ..SettingView::default()
     }
 }

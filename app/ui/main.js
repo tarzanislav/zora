@@ -727,8 +727,17 @@ async function inspect(ids) {
   busy = true;
   problem = "";
   refresh();
+  const choices = ids.map((id) => choiceOf(settings.get(id)));
+  // Stav, ktorý Windows zisťuje dlho, nezdrží ostatné. Posúdiť spolu treba iba výber.
+  const isLate = ({ id }) => ids.length === settings.size && settings.get(id).view.late;
   try {
-    await look(ids.map((id) => choiceOf(settings.get(id))));
+    await look(choices.filter((choice) => !isLate(choice)));
+    const late = choices.filter(isLate);
+    if (late.length) {
+      refresh();
+      drawAbout();
+      await look(late);
+    }
   } catch (error) {
     problem = `Stav sa nepodarilo zistiť. ${error}`;
   }
