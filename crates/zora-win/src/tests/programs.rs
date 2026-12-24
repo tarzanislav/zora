@@ -2,10 +2,15 @@
 //! s inštalátorom skúša `crates/zora-cli/tests/programy.ps1`.
 
 use std::fs::{self, File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Security::SE_BACKUP_NAME;
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_LIST_DIRECTORY,
+};
 use windows_sys::Win32::UI::Shell::{
     FOLDERID_ProgramData, FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesCommonX86,
     FOLDERID_Public,
@@ -17,6 +22,7 @@ use crate::files::free_space;
 use crate::hash::sha256;
 use crate::installed::{entry, find};
 use crate::launch::{replace_environment, run};
+use crate::privilege::Privilege;
 use crate::process::system_folder;
 use crate::records::{ComputerRecords, ProgramRecords};
 use crate::registry::Key;
@@ -121,6 +127,7 @@ fn installed_program_is_found_with_its_version() {
     // Edge je súčasťou Windows a zapisuje sa do zoznamu 32-bitových programov.
     let edge = Identity {
         key: None,
+        upgrade_code: None,
         name: "Microsoft Edge".to_owned(),
     };
     let found = find(&edge, true).unwrap().expect("Edge");
@@ -129,6 +136,7 @@ fn installed_program_is_found_with_its_version() {
     assert_eq!(entry(&place).unwrap(), Some(found));
     let missing = Identity {
         key: Some("ZoraNeexistuje".to_owned()),
+        upgrade_code: Some("{0A1B2C3D-0000-1111-2222-333344446666}".to_owned()),
         name: "ZORA, ktorá neexistuje".to_owned(),
     };
     assert_eq!(find(&missing, true), Ok(None));
@@ -208,9 +216,35 @@ fn vault_is_closed_to_others_and_disappears() {
     let left_folder = left.folder().to_owned();
     fs::create_dir_all(left_folder.join(r"docasne\hlbsie")).unwrap();
     fs::write(left_folder.join(r"docasne\hlbsie\x"), "x").unwrap();
+    // Odkaz na iný priečinok, ktorý sa nesmie čítať, a veci iba na čítanie: také si v novom profile
+    // zakladá sám Windows, keď ich inštalátor potrebuje.
+    fs::write(foreign.join("cudzie.txt"), "x").unwrap();
+    let link = left_folder.join(r"docasne\Content.IE5");
+    let system = |program: &str, args: &[&str], paths: &[&PathBuf], rest: &[&str]| {
+        let mut command = Command::new(system_folder().unwrap().join(program));
+        let output = command.args(args).args(paths).args(rest).output().unwrap();
+        assert!(output.status.success(), "{program}: {output:?}");
+    };
+    let mklink = ["/d", "/c", "mklink", "/J"];
+    system("cmd.exe", &mklink, &[&link, &foreign], &[]);
+    let deny = ["/deny", "*S-1-1-0:(RD)", "/L"];
+    system("icacls.exe", &[], &[&link], &deny);
+    for read_only in [r"docasne\hlbsie", r"docasne\hlbsie\x"] {
+        let path = left_folder.join(read_only);
+        let mut attributes = fs::metadata(&path).unwrap().permissions();
+        attributes.set_readonly(true);
+        fs::set_permissions(&path, attributes).unwrap();
+    }
+    // Kontrola skúšky: samotný odkaz neprečíta ani správca. Skúšky na GitHube spúšťa bash, a ten zapína
+    // právo na zálohovanie, ktoré sa na zákaz nepozerá; skrytá časť ho zapnuté nemá.
+    let _backup = Privilege::set(SE_BACKUP_NAME, 0).unwrap();
+    let mut itself = OpenOptions::new();
+    let itself = itself.access_mode(FILE_LIST_DIRECTORY);
+    let itself = itself.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    assert!(itself.open(&link).is_err());
     drop(left);
     assert!(!left_folder.exists());
-    assert!(foreign.is_dir());
+    fs::remove_file(foreign.join("cudzie.txt")).expect("zmazalo sa aj to, čo je za odkazom");
     fs::remove_dir(foreign).unwrap();
 }
 

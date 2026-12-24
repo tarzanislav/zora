@@ -238,6 +238,24 @@
     color: var(--on-tint);
   }
 
+  #settings .part {
+    grid-column: 1 / -1;
+    min-height: 0;
+    padding: 2px 0 0;
+    border: 0;
+    background: none;
+  }
+
+  .under {
+    grid-column: 2;
+    padding: 0;
+  }
+
+  .name small {
+    display: block;
+    padding: 0;
+  }
+
   /* Tejto sa počítač netýka, nie je teda ani farebná, ani prázdna. */
   #settings li:has(.not-applicable) {
     border: 2px solid var(--line);
@@ -280,6 +298,11 @@
     line-height: 1.2;
   }
 
+  /* Dlhší stav programu by sa so značkou prekryl. */
+  #settings li:has(small) > :checked::after {
+    bottom: 24px;
+  }
+
   #settings .name {
     flex: none;
     font-weight: 600;
@@ -291,7 +314,7 @@
     text-align: left;
   }
 
-  li:has(> :checked) :is(.state, .today, .help, .quiet) {
+  li:has(> :checked) :is(small, .state, .today, .help, .quiet) {
     color: inherit;
   }
 

@@ -16,9 +16,13 @@ const RECORD: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
-    /// Názov kľúča v zozname, ak je pri všetkých verziách rovnaký.
+    /// Názov kľúča v zozname, ak je pri všetkých verziách rovnaký. Pri balíku MSI je to kód presne
+    /// tejto verzie.
     #[serde(deserialize_with = "required")]
     pub key: Option<String>,
+    /// Kód, ktorý majú spoločný všetky verzie balíka MSI (`UpgradeCode`). Iné programy ho nemajú.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_code: Option<String>,
     /// Zobrazovaný názov bez verzie. Môže za ním nasledovať iba číslo verzie alebo zátvorka.
     pub name: String,
 }
@@ -87,16 +91,18 @@ pub struct Added {
 impl Identity {
     /// Či kľúč s týmto názvom patrí programu. Podobne nazvaný program (`7-Zip ZS`) to nie je.
     pub fn matches(&self, key: &str, name: Option<&str>) -> bool {
-        let same_key = self
-            .key
-            .as_deref()
-            .is_some_and(|k| k.eq_ignore_ascii_case(key));
         let rest = name.and_then(|name| name.strip_prefix(self.name.as_str()));
         let same_name = rest.is_some_and(|rest| {
             let next = rest.strip_prefix(' ').and_then(|rest| rest.chars().next());
             rest.is_empty() || next.is_some_and(|c| c.is_ascii_digit() || c == '(')
         });
-        same_key || same_name
+        self.is_key(key) || same_name
+    }
+
+    /// Či je to presne kľúč zo zoznamu programov.
+    pub fn is_key(&self, key: &str) -> bool {
+        let own = self.key.as_deref();
+        own.is_some_and(|own| own.eq_ignore_ascii_case(key))
     }
 }
 
@@ -200,10 +206,14 @@ impl Found {
 
     /// Kód balíka MSI bez zátvoriek, ak ho inštalovala služba Windows Installer.
     pub fn msi_code(&self) -> Option<&str> {
-        let key = self.entry.as_ref().filter(|_| self.msi)?.key.as_str();
-        let code = key.strip_prefix('{')?.strip_suffix('}')?;
-        is_guid(&code.to_ascii_lowercase()).then_some(code)
+        package_code(&self.entry.as_ref().filter(|_| self.msi)?.key)
     }
+}
+
+/// Kód `{…}` z kľúča balíka MSI, bez zátvoriek.
+pub(super) fn package_code(key: &str) -> Option<&str> {
+    let code = key.strip_prefix('{')?.strip_suffix('}')?;
+    is_guid(&code.to_ascii_lowercase()).then_some(code)
 }
 
 /// Cesta k odinštalátoru z príkazu v zozname nainštalovaných. Prijme sa iba program `.exe`

@@ -1,15 +1,16 @@
 //! Inštalácia programov: skrytá časť očami útočníka, ktorý ovládol okno, a celá cesta oboch častí.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use zora_core::programs::Day;
+use zora_core::programs::{Day, Program};
 use zora_helper::programs::Ended;
 use zora_helper::protocol::{MAX_REPLY, ProgramReport, Reply, Request, SetReport, receive, send};
-use zora_helper::supply::{BESIDE, Downloads, Step};
+use zora_helper::supply::{BESIDE, Downloads, Source, Step};
 use zora_helper::{Folder, Session};
 
 use crate::store::{CODE, FIRST, NUMBER, SECOND, Server, Store, content, found, list};
@@ -683,14 +684,163 @@ fn window_judges_like_the_helper_and_downloads_only_with_room() {
     assert!(skipped(&done[FIRST], "cudzie súbory"), "{done:?}");
     assert_eq!(*bench.server.asked.lock().unwrap(), [SECOND]);
 
-    // Malému inštalátoru stačí málo miesta, celkom bez neho sa nezačne.
-    for (free, enough) in [(150 << 20, false), (250 << 20, true)] {
-        bench.server.free = Some(free);
-        bench.store = Store::default();
-        let (done, _) = bench.run(None);
-        for report in done.values() {
-            assert_eq!(*report == INSTALLED, enough, "{report:?}");
-            assert_eq!(failed(report, "aspoň 201 MB"), !enough, "{report:?}");
+    // Miesto sa počíta aj s tým, čo zaberú programy pripravené pred ním. Súbor vedľa programu na tom
+    // nič nemení.
+    for beside in [false, true] {
+        if beside {
+            bench.put(FIRST, &content(FIRST));
         }
+        for (megabytes, first, second) in
+            [(150, false, false), (208, true, false), (215, true, true)]
+        {
+            bench.server.free = Some(megabytes << 20);
+            bench.store = Store::default();
+            let (done, _) = bench.run(None);
+            for (id, enough, needed) in [(FIRST, first, "207 MB"), (SECOND, second, "MB voľných")]
+            {
+                assert_eq!(done[id] == INSTALLED, enough, "{megabytes}: {done:?}");
+                assert_eq!(failed(&done[id], needed), !enough, "{megabytes}: {done:?}");
+            }
+        }
+    }
+}
+
+/// Sieť vypadne uprostred: súbor je neúplný a server hlási chybu.
+struct Broken(Server);
+
+impl Source for Broken {
+    fn download(
+        &self,
+        program: &Program,
+        file: &mut File,
+        progress: &mut dyn FnMut(u64) -> bool,
+    ) -> Result<(), String> {
+        if program.id == FIRST {
+            file.write_all(&content(FIRST)[..70_000]).unwrap();
+            assert!(progress(70_000));
+            return Err("server neodpovedá".to_owned());
+        }
+        // Po nedokončenom súbore neostalo na disku nič.
+        let folder = self.0.asked.lock().unwrap().remove(0);
+        assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
+        self.0.download(program, file, progress)
+    }
+
+    fn hold(&self, path: &Path) -> io::Result<File> {
+        self.0.hold(path)
+    }
+
+    fn sha256(&self, file: &mut File) -> io::Result<String> {
+        self.0.sha256(file)
+    }
+
+    fn free_space(&self, folder: &Path) -> Option<u64> {
+        self.0.free_space(folder)
+    }
+}
+
+#[test]
+fn broken_connection_leaves_the_other_programs() {
+    let (store, programs) = (Store::default(), list());
+    let data = TestFolder::new("vypadok");
+    let server = Server::default();
+    let folder = data.0.join("programy").display().to_string();
+    server.asked.lock().unwrap().push(folder);
+    let source = Broken(server);
+    let shop = store.shop(&programs, &source);
+    let downloads = Downloads::new(&data.0);
+    let mut reports = Vec::new();
+    let ready = shop.prepare(
+        &programs.iter().collect::<Vec<_>>(),
+        None,
+        &downloads,
+        &AtomicBool::new(false),
+        &mut |_, step| {
+            if let Step::Done(report) = step {
+                reports.push(report);
+            }
+        },
+    );
+    assert!(failed(
+        &reports[0],
+        "nepodarilo stiahnuť: server neodpovedá"
+    ));
+    assert!(reports.len() == 1 && ready.len() == 1 && ready[0].program.id == SECOND);
+}
+
+#[test]
+fn package_waits_until_the_account_has_no_computer_variables() {
+    let names = vec!["ProgramData".to_owned(), "PUBLIC".to_owned()];
+    // Hneď na začiatku sa o balíku nikto nepýta, ostatné programy sa nainštalujú. Keď sa premenná
+    // objaví až po súhlase alebo po prenose, nespustí sa tiež.
+    for (after, questions, sent) in [(0, 1, 1), (1, 1, 1), (2, 1, 2)] {
+        let store = Store::default();
+        store.state().overridden = (after, names.clone());
+        let (replies, ok) = exchange(&store, &install(&[FIRST, SECOND]), &right);
+        assert!(ok);
+        let mut all = reports(&replies);
+        all.sort_by_key(|(id, _)| *id == SECOND);
+        assert_eq!(all[0], (FIRST, &INSTALLED), "{replies:?}");
+        for part in ["ProgramData, PUBLIC", "premenné prostredia"] {
+            assert!(skipped(all[1].1, part), "{replies:?}");
+        }
+        let contents = replies.iter().filter(|r| matches!(r, Reply::Content(_)));
+        assert_eq!(contents.count(), sent);
+        let state = store.state();
+        assert_eq!(state.questions.len(), questions);
+        assert_eq!(state.questions[0].contains("Druhy"), after > 0);
+        assert!(state.launched.len() == 1 && !state.added.contains_key(SECOND));
+        assert_eq!(state.vaults, 0);
+    }
+    // Odinštalovanie balíka vykonáva tá istá služba. Program so svojím odinštalátorom to nezastaví.
+    let store = Store::default();
+    exchange(&store, &install(&[FIRST, SECOND]), &right);
+    store.state().overridden = (0, names);
+    store.state().launched.clear();
+    let ids = [FIRST, SECOND].map(ToOwned::to_owned).to_vec();
+    let (replies, _) = exchange(&store, &Request::Uninstall(ids), &right);
+    let all = reports(&replies);
+    assert_eq!(all[0].1, &ProgramReport::Removed { restart: false });
+    assert!(failed(all[1].1, "ProgramData"), "{replies:?}");
+    let state = store.state();
+    assert!(state.launched.len() == 1 && state.added.contains_key(SECOND));
+}
+
+#[test]
+fn newer_package_of_the_same_family_is_present() {
+    let code = "{9A1B2C3D-0000-1111-2222-333344445555}";
+    let family = |store: &Store, name: &str, version: &str| {
+        let found = found(code, Some(version), "");
+        let mut state = store.state();
+        state.installed.push((name.to_owned(), found));
+        state.related.push(code.to_owned());
+    };
+    // Názov s inou verziou by program neprezradil.
+    let store = Store::default();
+    family(&store, "Druhy balík 27", "27.0");
+    let (replies, _) = exchange(&store, &install(&[SECOND]), &right);
+    let present = ProgramReport::Present(Some("27.0".to_owned()));
+    assert_eq!(reports(&replies), [(SECOND, &present)]);
+    assert!(store.state().questions.is_empty());
+
+    // Rodinu balíka vie v konte podvrhnúť hociktorý program. Do záznamu sa cudzí balík nedostane, ani
+    // keď inštalácia zlyhá, preto ho ZORA nikdy neodinštaluje.
+    for ended in [Ended::Code(1603), Ended::Code(0)] {
+        let store = Store::default();
+        let sends = |id: &str| {
+            family(&store, "Cudzi", "9.0");
+            right(id)
+        };
+        store.state().ended = ended;
+        let (replies, _) = exchange(&store, &install(&[SECOND]), &sends);
+        let good = ended == Ended::Code(0);
+        assert_eq!(reports(&replies)[0].1 == &INSTALLED, good, "{replies:?}");
+        let state = store.state();
+        let recorded = state
+            .added
+            .get(SECOND)
+            .and_then(|added| added.entry.clone());
+        let recorded = recorded.map(|entry| entry.key);
+        assert_eq!(recorded.as_deref(), good.then_some(CODE));
     }
 }

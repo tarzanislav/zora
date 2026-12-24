@@ -19,10 +19,7 @@ pub const BESIDE: &str = "Zora-programy";
 /// Priečinok na stiahnuté súbory v priečinku ZORY v konte. Po práci sa zmaže.
 const DOWNLOADS: &str = "programy";
 
-/// Koľkokrát väčší než súbor má byť voľný disk: stiahnutá kópia, chránená kópia a rozbalený program.
-const TIMES: u64 = 5;
-
-/// Koľko má k tomu ostať voľné, aby Windows disk nezaplnil celý.
+/// Koľko má na disku ostať voľné, aby ho programy nezaplnili celý.
 const RESERVE: u64 = 200 << 20;
 
 /// Čo okno potrebuje od Windows a zo siete.
@@ -102,6 +99,17 @@ impl Drop for Downloads {
     }
 }
 
+/// Koľko miesta treba na ďalší program, keď sú tieto pred ním už pripravené.
+fn needed_space(program: &Program, ready: &[Ready<'_>]) -> u64 {
+    let installed = |program: &Program| u64::from(program.disk) << 20;
+    // Stiahnutá a chránená kópia, program a najviac raz toľko dočasne pri rozbaľovaní.
+    let own = 2 * (program.size + installed(program));
+    // Pripravený súbor na disku už je. Pribudne program a Windows Installer si nechá kópiu balíka.
+    let before = ready.iter().map(|ready| ready.program);
+    let before: u64 = before.map(|other| other.size + installed(other)).sum();
+    own + before + RESERVE
+}
+
 impl<'a> Shop<'a> {
     /// Prečo sa program inštalovať nemá; `None`, keď sa má.
     pub fn judge(&self, program: &Program) -> Option<ProgramReport> {
@@ -118,10 +126,25 @@ impl<'a> Shop<'a> {
         stop: &AtomicBool,
         note: &mut dyn FnMut(&Program, Step),
     ) -> Vec<Ready<'a>> {
-        let mut ready = Vec::new();
+        let mut ready: Vec<Ready<'a>> = Vec::new();
         for program in chosen {
             if let Some(report) = self.judge(program) {
                 note(program, Step::Done(report));
+                continue;
+            }
+            let needed = needed_space(program, &ready);
+            // Priečinok na stiahnuté súbory ešte byť nemusí, ten nad ním áno.
+            let disk = downloads.0.parent().unwrap_or(&downloads.0);
+            if self
+                .source
+                .free_space(disk)
+                .is_some_and(|free| free < needed)
+            {
+                let reason = format!(
+                    "na disku je málo miesta, treba aspoň {} MB voľných",
+                    needed.div_ceil(1 << 20)
+                );
+                note(program, Step::Done(ProgramReport::Failed(reason)));
                 continue;
             }
             let name = program.file_name();
@@ -133,7 +156,7 @@ impl<'a> Shop<'a> {
                     if nearby.is_some() {
                         note(program, Step::WrongFile);
                     }
-                    self.fetch(program, &downloads.0, &name, stop, note)
+                    self.fetch(program, &downloads.0.join(&name), stop, note)
                 }
             };
             match content {
@@ -170,8 +193,7 @@ impl<'a> Shop<'a> {
     fn fetch(
         &self,
         program: &Program,
-        folder: &Path,
-        name: &str,
+        path: &Path,
         stop: &AtomicBool,
         note: &mut dyn FnMut(&Program, Step),
     ) -> Result<File, ProgramReport> {
@@ -180,22 +202,9 @@ impl<'a> Shop<'a> {
         if stop.load(Ordering::Relaxed) {
             return Err(stopped());
         }
-        let path = folder.join(name);
-        let mut file = fs::create_dir_all(folder)
-            .and_then(|()| File::create(&path))
+        let mut file = fs::create_dir_all(path.parent().unwrap_or(path))
+            .and_then(|()| File::create(path))
             .map_err(|error| failed(format!("súbor sa nemá kam stiahnuť: {error}")))?;
-        let needed = TIMES * program.size + RESERVE;
-        if self
-            .source
-            .free_space(folder)
-            .is_some_and(|free| free < needed)
-        {
-            let reason = format!(
-                "na disku je málo miesta, treba aspoň {} MB",
-                needed.div_ceil(1 << 20)
-            );
-            return Err(failed(reason));
-        }
         let mut shown = None;
         let mut progress = |received: u64| {
             let percent = u32::try_from(received * 100 / program.size).unwrap_or(100);
@@ -208,11 +217,15 @@ impl<'a> Shop<'a> {
         progress(0);
         let done = self.source.download(program, &mut file, &mut progress);
         drop(file);
+        if done.is_err() {
+            // Nedokončený by ostatným programom iba zaberal miesto.
+            let _ = fs::remove_file(path);
+        }
         if stop.load(Ordering::Relaxed) {
             return Err(stopped());
         }
         done.map_err(|reason| failed(format!("súbor sa nepodarilo stiahnuť: {reason}")))?;
-        let verified = self.verified(program, &path);
+        let verified = self.verified(program, path);
         let verified = verified.map_err(|reason| failed(format!("stiahnutý {reason}")))?;
         verified.ok_or_else(|| failed("stiahnutý súbor zmizol".to_owned()))
     }

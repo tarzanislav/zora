@@ -264,6 +264,13 @@
     box-shadow: 0 0 0 2px var(--accent);
   }
 
+  #settings .part {
+    grid-column: 1 / -1;
+    min-height: 0;
+    padding: 4px 0 0;
+    background: none;
+  }
+
   #settings .name {
     font-weight: 600;
     line-height: 1.3;

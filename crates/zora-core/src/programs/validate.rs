@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::installed::numbers;
+use super::installed::{numbers, package_code};
 use super::{Kind, PREFIX, Program, Programs, TARGET};
 use crate::catalog::{Problem, check_text, is_valid_id};
 
@@ -12,6 +12,8 @@ const MAX_TEXT: usize = 800;
 /// Najväčší inštalátor. Horná hranica odhalí preklep.
 const MAX_SIZE: u64 = 1 << 30;
 const MAX_MINUTES: u32 = 60;
+/// Najviac megabajtov na disku; tiež proti preklepu.
+const MAX_DISK: u32 = 10_000;
 
 /// S čím sa musia začínať tiché parametre Inno Setup: bez otázok a bez reštartu.
 const INNO: &str = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
@@ -22,8 +24,14 @@ const INNO_INSTALL: [&str; 2] = ["/ALLUSERS", "/RESTARTEXITCODE=3010"];
 pub(super) fn validate(file: &str, list: &Programs) -> Vec<Problem> {
     let mut problems = Vec::new();
     let (mut ids, mut names, mut folders) = (HashSet::new(), HashSet::new(), HashSet::new());
+    let (mut sections, mut section) = (HashSet::new(), None);
     for program in &list.programs {
         let mut messages = Vec::new();
+        if section.replace(&program.section) != Some(&program.section)
+            && !sections.insert(&program.section)
+        {
+            messages.push("programy jednej časti majú byť za sebou".to_owned());
+        }
         for (new, what) in [
             (ids.insert(program.id.clone()), "označenie"),
             (names.insert(program.name.to_lowercase()), "názov"),
@@ -55,6 +63,7 @@ pub(super) fn validate(file: &str, list: &Programs) -> Vec<Problem> {
 fn check(program: &Program, out: &mut Vec<String>) {
     for (what, text, max) in [
         ("názov", &program.name, MAX_NAME),
+        ("časť zoznamu", &program.section, MAX_NAME),
         ("vydavateľ", &program.publisher, MAX_NAME),
         ("licencia", &program.license, MAX_TEXT),
         ("popis", &program.description, MAX_TEXT),
@@ -84,6 +93,16 @@ fn check(program: &Program, out: &mut Vec<String>) {
         key.is_none_or(|key| !key.is_empty() && key.len() < 256 && !key.contains('\\')),
         "kľúč medzi nainštalovanými nemá správny tvar",
     );
+    let upgrade_code = program.installed.upgrade_code.as_deref();
+    require(
+        match program.kind {
+            Kind::Msi => [key, upgrade_code]
+                .iter()
+                .all(|code| code.and_then(package_code).is_some()),
+            _ => upgrade_code.is_none(),
+        },
+        "balík MSI má mať v kľúči svoj kód a pri ňom kód spoločný pre všetky verzie, iný program nie",
+    );
     let version = numbers(&program.version).filter(|numbers| !numbers.is_empty());
     require(
         version.is_some() && program.version.len() < 32,
@@ -97,6 +116,10 @@ fn check(program: &Program, out: &mut Vec<String>) {
     require(
         (1..=MAX_SIZE).contains(&program.size),
         "dĺžka súboru je mimo rozsahu",
+    );
+    require(
+        (1..=MAX_DISK).contains(&program.disk),
+        "miesto na disku je mimo rozsahu",
     );
     require(
         program.sha256.len() == 64

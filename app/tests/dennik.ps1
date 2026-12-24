@@ -184,6 +184,8 @@ try {
     Spusti
     Nastav
     $skryta = Pockaj 'skrytá časť' { Get-Process Zora -ErrorAction SilentlyContinue | Where-Object Id -NE $proces.Id | Select-Object -First 1 } 30
+    # Skôr, než okno vie, že beží, by sa skúšal iba neúspešný štart.
+    $null = Pockaj 'spustená skrytá časť v denníku' { (Dennik $false).Contains('skrytá časť: spustená') } 30
     Stop-Process -Id $skryta.Id -Force -ErrorAction SilentlyContinue
     $null = Pockaj 'súhrn' { MaText '^(Hotovo iba čiastočne|Nepodarilo sa|Hotovo)$' } 120
     Start-Sleep 1
@@ -191,9 +193,8 @@ try {
     Obsahuje $zabita '  skrytá časť: skončila, kód '
     $kod = [regex]::Match($zabita, 'skrytá časť: skončila, kód (\d+)').Groups[1].Value
     Over ($kod -ne '0') "skrytá časť skončila skôr, než ju skúška ukončila: $zabita"
-    # Kým sa skrytá časť neohlásila, nič sa nezačalo: voľby počítača sa iba vynechajú a okno povie prečo.
-    $skor = MaText '^druhá časť programu sa skončila skôr, než sa ohlásila'
-    if (-not $skor) { $null = Tlacidlo '^Nepodarilo sa niečo\?' }
+    # Keď ju skúška ukončí skôr, než sa pustila do prvej voľby, voľby počítača sa iba vynechajú.
+    if (MaText 'voľba mohla ostať zmenená') { $null = Tlacidlo '^Nepodarilo sa niečo\?' }
     while (-not (MaText '^Niet čo vrátiť')) {
         if (MaText '^(Hotovo|Hotovo iba čiastočne|Nepodarilo sa|Nevrátilo sa nič)$') { Stlac (Tlacidlo '^Späť na výber$'); $null = Pockaj 'výber' { Tlacidlo '^Spustiť vybrané$' } 10; Start-Sleep 2 }
         Stlac (Tlacidlo '^Vrátiť zmeny$')

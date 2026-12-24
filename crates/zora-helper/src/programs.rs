@@ -38,6 +38,9 @@ pub trait Inventory {
     /// Priečinky, v ktorých smie program ležať: `Program Files` a ten pre 32-bitové programy.
     fn roots(&self) -> Result<Vec<String>, String>;
 
+    /// Premenné počítača, napríklad `ProgramData`, ktoré má prepísané konto, pod ktorým ZORA beží.
+    fn overridden(&self) -> Result<Vec<String>, String>;
+
     /// Či v `Program Files` taký priečinok už je a nie je prázdny.
     fn is_used(&self, folder: &str) -> Result<bool, String>;
 }
@@ -279,6 +282,11 @@ pub fn judge(inventory: &dyn Inventory, program: &Program, today: Day) -> Option
         if age.refuses() {
             return Ok(Some(ProgramReport::Skipped(age.to_string())));
         }
+        if program.kind == Kind::Msi
+            && let Err(reason) = check_variables(inventory)
+        {
+            return Ok(Some(ProgramReport::Skipped(reason)));
+        }
         // Do priečinka po prerušenej inštalácii ZORY sa dá inštalovať znova, do cudzieho nie.
         let added = inventory.added()?;
         let own = added.iter().any(|(id, _)| *id == program.id);
@@ -292,6 +300,21 @@ pub fn judge(inventory: &dyn Inventory, program: &Program, today: Day) -> Option
         Ok(None)
     };
     look().unwrap_or_else(|reason: String| Some(ProgramReport::Failed(reason)))
+}
+
+/// Či konto nemá prepísané premenné počítača. Balík MSI vykonáva služba Windows Installer a tá sa nimi
+/// riadi: účet systému by zapisoval tam, kam mu ukáže hociktorý program konta.
+fn check_variables(inventory: &dyn Inventory) -> Result<(), String> {
+    let names = inventory.overridden()?;
+    if names.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "konto, ktoré dáva povolenie, má prepísanú systémovú premennú {}. Windows Installer by podľa \
+         nej zapisoval na cudzie miesto. Do vyhľadávania v ponuke Štart napíš „premenné prostredia“, \
+         otvor úpravu premenných pre svoje konto, túto zmaž a skús to znova",
+        names.join(", ")
+    ))
 }
 
 /// Či je tento zoznam novší než všetky, s ktorými sa v počítači inštalovalo. Starší je chyba: stará
@@ -339,6 +362,12 @@ fn run(
     blocked: &mut bool,
 ) -> ProgramReport {
     let id = &program.id;
+    // Kým sa obsah prenášal, mohlo sa konto zmeniť.
+    if program.kind == Kind::Msi
+        && let Err(reason) = check_variables(workshop)
+    {
+        return ProgramReport::Skipped(reason);
+    }
     // Bez záznamu by sa po výpadku nevedelo, čo ZORA začala.
     if let Err(reason) = workshop.note(id, Some(&program.added(None))) {
         return ProgramReport::Failed(reason);
@@ -352,7 +381,8 @@ fn run(
         Err(reason) => return ProgramReport::Failed(reason),
     };
     let presence = program.presence(found.as_ref());
-    let entry = found.and_then(|found| found.entry);
+    let entry = (found.and_then(|found| found.entry)).filter(|entry| program.installs(entry));
+    let own = entry.is_some();
     let noted = match entry {
         Some(entry) => workshop.note(id, Some(&program.added(Some(entry)))),
         // „Začaté“ ostane, iba ak po inštalátore niečo zostalo alebo ešte beží.
@@ -368,7 +398,7 @@ fn run(
         (Ok(_), Presence::Missing, _) => ProgramReport::Failed(
             "inštalátor chybu neohlásil, ale medzi nainštalovanými program nie je".to_owned(),
         ),
-        (Ok(restart), Presence::Same, Ok(())) => ProgramReport::Installed { restart },
+        (Ok(restart), Presence::Same, Ok(())) if own => ProgramReport::Installed { restart },
         (Ok(_), Presence::Same, Err(reason)) => ProgramReport::Failed(format!(
             "program je nainštalovaný, ale ZORA si to nezapísala a neskôr ho nebude vedieť \
              odinštalovať: {reason}"
@@ -498,6 +528,9 @@ fn remove(
         }
         (None, None) => return Err("program už neinštaluje Windows Installer".to_owned()),
     };
+    if matches!(launch, Launch::RemovePackage(_)) {
+        check_variables(workshop)?;
+    }
     let limit = Duration::from_secs(u64::from(UNINSTALL_MINUTES) * 60);
     let ended = workshop.vault()?.run(&launch, limit)?;
     *blocked = ended == Ended::Running;

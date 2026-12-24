@@ -6,34 +6,6 @@
   font-size: 14px;
 }
 
-/* V úzkom okne ide tlačidlo pod názov, nech sa názov neláme uprostred slova. */
-:root:not([data-look="tiles"]) .group:has(> .intro) .heading {
-  flex-wrap: wrap;
-  gap: 0 12px;
-
-  .whole {
-    padding-left: 0;
-  }
-}
-
-/* V nízkom okne by úvod zoznamu nenechal miesto, preto sa posúvajú spolu. Dlaždice sa tak posúvajú vždy. */
-@media (max-height: 640px) {
-  :root:not([data-look="tiles"]) .group:has(> .intro) {
-    /* Zoznam má okraje posunuté von, na tie treba miesto. */
-    margin-inline: -10px;
-    padding-inline: 10px;
-    overflow-y: auto;
-
-    > * {
-      flex: none;
-    }
-
-    ul {
-      overflow: visible;
-    }
-  }
-}
-
 /* V Dlaždiciach je úvod nad dlaždicami skupiny, vedľa jej názvu. */
 [data-look="tiles"] .group:has(> .intro) {
   .heading {

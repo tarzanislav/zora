@@ -90,6 +90,8 @@ pub struct SettingView {
     pub field: Option<FieldView>,
     /// Príklad cesty, ak voľba pripája sieťový adresár.
     pub drive: Option<String>,
+    /// Údaje navyše, ak je to program.
+    pub program: Option<programs::ProgramView>,
     /// Pri programe po štarte, či ho ZORA navrhuje vypnúť; inak nič.
     pub suggested: Option<bool>,
     /// Či ju robí Windows sám a môže to trvať aj minúty.

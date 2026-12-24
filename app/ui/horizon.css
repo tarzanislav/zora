@@ -119,6 +119,19 @@
     .entry.drive {
       padding-left: 0;
     }
+
+    /* Dlhé názvy programov potrebujú celý riadok, ich stav je preto pod nimi. */
+    #settings li:has(small) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      row-gap: 0;
+    }
+
+    #settings li:has(small) .state {
+      grid-column: 2;
+      max-width: none;
+      text-align: left;
+    }
   }
 
   @media (max-height: 640px) {

@@ -8,12 +8,16 @@ use zora_core::programs::{
 /// Správny vymyslený program; skúšky v ňom menia vždy iba jednu vec.
 const PROGRAM: &str = r#"{ "id": "program.vzor", "name": "Vzor", "publisher": "Vydavateľ",
     "license": "MIT", "website": "https://www.example.com/", "description": "Na skúšku.",
-    "side_effect": "Žiadny.", "version": "26.1", "verified": "2026-12-23",
-    "url": "https://download.example.com/a/vzor.exe?x=1", "size": 1650000,
+    "side_effect": "Žiadny.", "section": "Nástroje", "version": "26.1", "verified": "2026-12-23",
+    "url": "https://download.example.com/a/vzor.exe?x=1", "size": 1650000, "disk": 6,
     "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "kind": "nullsoft", "parameters": "/S /D={target}", "uninstall": "/S",
     "folder": "Vzor", "installed": { "key": "Vzor", "name": "Vzor" },
     "updates_itself": false, "minutes": 5, "signer": null }"#;
+
+/// Kód jednej verzie balíka MSI a kód spoločný pre všetky.
+const CODE: &str = "{0A1B2C3D-0000-1111-2222-333344445555}";
+const FAMILY: &str = "{0A1B2C3D-0000-1111-2222-333344446666}";
 
 fn file(programs: &str) -> String {
     format!(r#"{{ "format": 1, "number": 1, "programs": [{programs}] }}"#)
@@ -70,6 +74,15 @@ fn list_is_read_strictly() {
     );
     let found = load("vzor.json", &file(&two)).unwrap_err();
     assert_eq!(found.len(), 2, "{found:?}");
+    // Časť zoznamu sa začína iba raz, inak by mala dva nadpisy.
+    let other = |name: &str, section: &str| {
+        let other = PROGRAM.replace("Nástroje", section);
+        let other = other.replace("program.vzor", &format!("program.{name}"));
+        other.replace("\"Vzor\"", &format!("\"{name}\""))
+    };
+    let (same, java) = (other("a", "Nástroje"), other("b", "Java"));
+    assert!(load("vzor.json", &file(&format!("{PROGRAM}, {same}, {java}"))).is_ok());
+    rejected(&file(&format!("{PROGRAM}, {java}, {same}")), "za sebou");
 }
 
 #[test]
@@ -107,6 +120,9 @@ fn wrong_values_are_refused() {
         ),
         ("1650000", "0", "dĺžka"),
         ("1650000", "9000000000", "dĺžka"),
+        ("\"disk\": 6", "\"disk\": 0", "miesto na disku"),
+        ("\"disk\": 6", "\"disk\": 90000", "miesto na disku"),
+        ("Nástroje", "", "časť"),
         (hash, "0123", "odtlačok"),
         ("\"minutes\": 5", "\"minutes\": 0", "limit"),
         ("\"minutes\": 5", "\"minutes\": 61", "limit"),
@@ -152,6 +168,11 @@ fn every_kind_must_be_silent_and_name_its_target() {
                 "\"uninstall\": \"/S\"",
                 &format!("\"uninstall\": {uninstall}"),
             );
+        let codes = format!(r#""key": "{CODE}", "upgrade_code": "{FAMILY}""#);
+        let text = match kind {
+            "msi" => text.replace("\"key\": \"Vzor\"", &codes),
+            _ => text,
+        };
         load("vzor.json", &file(&text)).map(|list| list.programs[0].clone())
     };
     let install = format!("{inno} /ALLUSERS /RESTARTEXITCODE=3010");
@@ -199,6 +220,52 @@ fn every_kind_must_be_silent_and_name_its_target() {
             "{name} {parameters}"
         );
     }
+}
+
+#[test]
+fn package_is_known_by_its_codes() {
+    let package = |codes: &str| {
+        let text = PROGRAM
+            .replace("nullsoft", "msi")
+            .replace("/S /D={target}", r#"INSTALLDIR=\"{target}\""#)
+            .replace("\"uninstall\": \"/S\"", "\"uninstall\": null")
+            .replace("\"key\": \"Vzor\"", codes);
+        load("vzor.json", &file(&text)).map(|mut list| list.programs.remove(0))
+    };
+    let both = format!(r#""key": "{CODE}", "upgrade_code": "{FAMILY}""#);
+    let program = package(&both).unwrap();
+    for wrong in [
+        both.replace("333344445555", "33334444555"),
+        both.replace(['{', '}'], ""),
+        format!(r#""key": "{CODE}""#),
+        format!(r#""key": null, "upgrade_code": "{FAMILY}""#),
+    ] {
+        let found = package(&wrong).unwrap_err();
+        assert!(found[0].message.contains("balík MSI"), "{found:?}");
+    }
+    let codes = format!(r#""key": "Vzor", "upgrade_code": "{FAMILY}""#);
+    rejected_after("\"key\": \"Vzor\"", &codes, "balík MSI");
+
+    // Za program od ZORY sa označí iba balík s presným kódom, nech je v rodine ktokoľvek.
+    let entry = |key: &str| Entry {
+        key: key.to_owned(),
+        wow64: false,
+    };
+    assert!(program.installs(&entry(&CODE.to_lowercase())));
+    assert!(!program.installs(&entry(FAMILY)) && !program.installs(&entry("Vzor")));
+    assert!(crate::program().installs(&entry("čokoľvek")));
+    // Záznam si spoločný kód pamätá, starší ho mať nemusí.
+    let text = program.added(None).to_json().unwrap();
+    assert_eq!(
+        Added::from_json(&text).unwrap().installed,
+        program.installed
+    );
+    let older = text.replace(&format!(r#""upgrade_code":"{FAMILY}","#), "");
+    assert_ne!(older, text);
+    assert_eq!(
+        Added::from_json(&older).unwrap().installed.upgrade_code,
+        None
+    );
 }
 
 #[test]
@@ -254,6 +321,7 @@ fn versions_are_compared_by_numbers() {
 fn similar_name_is_another_program() {
     let by_name = Identity {
         key: None,
+        upgrade_code: None,
         name: "7-Zip".to_owned(),
     };
     for (name, expected) in [

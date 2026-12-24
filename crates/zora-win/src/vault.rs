@@ -3,7 +3,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -107,12 +107,29 @@ fn is_ours(name: &str) -> bool {
 fn remove(folder: &Path) -> io::Result<()> {
     let end = Instant::now() + PATIENCE;
     loop {
-        let done = check_free(folder).and_then(|()| fs::remove_dir_all(folder));
+        let done = check_free(folder)
+            .and_then(|()| remove_links(folder))
+            .and_then(|()| fs::remove_dir_all(folder));
         if done.is_ok() || Instant::now() >= end {
             return done;
         }
         sleep(Duration::from_millis(250));
     }
+}
+
+/// Zmaže v priečinku odkazy na iné priečinky; čo je za nimi, ostáva. V novom profile si Windows zakladá
+/// `Content.IE5`, ktorý zakazuje čítať každému, a `remove_dir_all` by na ňom skončil.
+fn remove_links(folder: &Path) -> io::Result<()> {
+    for inside in fs::read_dir(folder)? {
+        let inside = inside?;
+        let kind = inside.file_type()?;
+        if kind.is_symlink_dir() {
+            fs::remove_dir(inside.path())?;
+        } else if kind.is_dir() {
+            remove_links(&inside.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// Vráti chybu, keď priečinok alebo niečo v ňom drží iný program. Bežiaci program sa nedá otvoriť na

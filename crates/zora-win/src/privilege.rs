@@ -14,7 +14,8 @@ use zora_core::system::SystemError;
 use crate::error::{check_bool, error, last_code};
 use crate::process::open_token;
 
-/// Právo, ktoré konto má, ale treba ho zapnúť. Platí, iba kým táto hodnota žije; potom sa vráti pôvodný stav.
+/// Právo, ktoré konto má, ale treba ho zapnúť. Platí, iba kým táto hodnota žije; potom sa vráti pôvodný
+/// stav.
 pub(crate) struct Privilege {
     token: OwnedHandle,
     previous: TOKEN_PRIVILEGES,
@@ -23,6 +24,11 @@ pub(crate) struct Privilege {
 impl Privilege {
     /// `name` je jedna z konštánt `SE_…_NAME`.
     pub(crate) fn enable(name: PCWSTR) -> Result<Self, SystemError> {
+        Self::set(name, SE_PRIVILEGE_ENABLED)
+    }
+
+    /// Zapne právo, s nulou namiesto vlastností ho vypne.
+    pub(crate) fn set(name: PCWSTR, attributes: u32) -> Result<Self, SystemError> {
         let token = open_token(TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY)?;
         let mut luid = LUID::default();
         // SAFETY: názov práva je konštanta ukončená nulou, prázdny počítač je tento a `luid` je
@@ -33,7 +39,7 @@ impl Privilege {
             PrivilegeCount: 1,
             Privileges: [LUID_AND_ATTRIBUTES {
                 Luid: luid,
-                Attributes: SE_PRIVILEGE_ENABLED,
+                Attributes: attributes,
             }],
         };
         let mut previous = TOKEN_PRIVILEGES::default();

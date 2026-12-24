@@ -14,6 +14,10 @@ use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
     JobObjectBasicAccountingInformation, QueryInformationJobObject, TerminateJobObject,
 };
+use windows_sys::Win32::System::Power::{
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+};
+use windows_sys::Win32::System::Registry::{KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE};
 use windows_sys::Win32::System::StationsAndDesktops::{CloseDesktop, CreateDesktopW, HDESK};
 use windows_sys::Win32::System::Threading::{
     CREATE_DEFAULT_ERROR_MODE, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
@@ -24,10 +28,12 @@ use windows_sys::Win32::UI::Shell::{
     FOLDERID_ProgramData, FOLDERID_ProgramFilesCommon, FOLDERID_ProgramFilesCommonX86,
     FOLDERID_Public,
 };
+use zora_core::catalog::Hive;
 use zora_core::system::SystemError;
 
 use crate::error::{check_bool, error, last_code, wide};
 use crate::process::system_folder;
+use crate::registry::Key;
 use crate::security::{Descriptor, known_folder, random_key, wide_path};
 use crate::vault::{program_files, program_files_32};
 
@@ -208,6 +214,53 @@ pub fn replace_environment() -> Result<(), SystemError> {
     // Niektoré priečinky Windows skladá z premenných, preto najprv iba tie, ktoré od nich nezávisia.
     set(&block(&system_variables(&system))?)?;
     set(&environment(&system)?)
+}
+
+/// Premenné, ktoré určuje Windows pre celý počítač. V konte nemajú čo robiť. `Path`, `TEMP` a `TMP` tu
+/// nie sú: tie má vlastné každé konto a balíku MSI cestu nezmenia.
+const COMPUTER_VARIABLES: [&str; 13] = [
+    "ALLUSERSPROFILE",
+    "CommonProgramFiles",
+    "CommonProgramFiles(x86)",
+    "CommonProgramW6432",
+    "ComSpec",
+    "ProgramData",
+    "ProgramFiles",
+    "ProgramFiles(x86)",
+    "ProgramW6432",
+    "PUBLIC",
+    "SystemDrive",
+    "SystemRoot",
+    "windir",
+];
+
+/// Ktoré z premenných počítača má konto prepísané v registri. Číta ich odtiaľ služba Windows Installer,
+/// naše prostredie k nej neprejde.
+pub fn overridden_variables() -> Result<Vec<String>, SystemError> {
+    /// Dočasné premenné; pre každé prihlásenie majú ešte vlastný podkľúč.
+    const VOLATILE: &str = "Volatile Environment";
+    let mut found = Vec::new();
+    let mut keys = vec!["Environment".to_owned(), VOLATILE.to_owned()];
+    if let Some(key) = Key::open(Hive::CurrentUser, VOLATILE, KEY_ENUMERATE_SUB_KEYS)? {
+        let names = key.names()?.into_iter();
+        keys.extend(names.map(|name| format!(r"{VOLATILE}\{name}")));
+    }
+    for key in keys {
+        if let Some(key) = Key::open(Hive::CurrentUser, &key, KEY_QUERY_VALUE)? {
+            let names = key.value_names()?.into_iter();
+            found.extend(names.filter(|name| {
+                let mut all = COMPUTER_VARIABLES.iter();
+                all.any(|own| own.eq_ignore_ascii_case(name))
+            }));
+        }
+    }
+    Ok(found)
+}
+
+/// Kým skrytá časť inštaluje, počítač sám nezaspí; obrazovka zhasnúť smie. Skončí sa to s jej vláknom.
+pub fn keep_awake() {
+    // SAFETY: volanie nemá podmienky, platí iba pre toto vlákno.
+    unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
 }
 
 /// Kde je Windows, podľa jeho systémového priečinka.

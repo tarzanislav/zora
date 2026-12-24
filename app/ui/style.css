@@ -234,10 +234,78 @@ main {
   padding-right: 0;
 }
 
-/* Odinštalovanie programov je pod ich zoznamom. */
+/* Čo pridala alebo odobrala ZORA, sa vracia tlačidlom pod zoznamom. */
 .remove {
   align-self: flex-start;
   margin: 6px 0 0 -10px;
+}
+
+/* Pod programami je pri ňom aj to, koľko sa z vybraných stiahne. */
+.under {
+  padding-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+
+.under .remove {
+  flex: initial;
+  align-self: auto;
+  margin-top: 0;
+  text-align: left;
+}
+
+/* Skupina, ktorá má okrem zoznamu ešte úvod alebo riadok pod ním. V úzkom okne ide jej tlačidlo pod názov,
+   nech sa názov neláme uprostred slova. */
+:root:not([data-look="tiles"]) .group:has(> .intro, > .under) .heading {
+  flex-wrap: wrap;
+  gap: 0 12px;
+
+  .whole {
+    padding-left: 0;
+  }
+}
+
+/* V nízkom okne by na zoznam neostalo miesto, preto sa posúvajú spolu. Dlaždice sa tak posúvajú vždy. */
+@media (max-height: 640px) {
+  :root:not([data-look="tiles"]) .group:has(> .intro, > .under) {
+    /* Zoznam má okraje posunuté von, na tie treba miesto. */
+    margin-inline: -10px;
+    padding-inline: 10px;
+    overflow-y: auto;
+
+    > * {
+      flex: none;
+    }
+
+    ul {
+      overflow: visible;
+    }
+  }
+}
+
+.download {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Nadpis časti programov a veľkosť pri každom z nich. */
+#settings .part {
+  min-height: 0;
+  padding: 12px 10px 2px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.name small {
+  padding-left: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: nowrap;
 }
 
 .group ul {
@@ -527,6 +595,15 @@ th {
   padding: 0 8px 0 0;
   vertical-align: top;
   font-weight: 600;
+}
+
+/* Aj dlhé číslo novej verzie sa zmestí celé. */
+#about thead th:first-child {
+  width: 47%;
+}
+
+#about td:last-child {
+  padding: 0;
 }
 
 /* ---- hárok ---- */
