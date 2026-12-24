@@ -6,8 +6,9 @@ use std::fmt;
 use crate::background::{Background, Mode};
 use crate::catalog::{
     ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting,
-    StartupOperation, VisualEffect,
+    SpecialOperation, StartupOperation, VisualEffect,
 };
+use crate::smb1::Part;
 use crate::state::{Place, PowerValues, State};
 use crate::system::System;
 
@@ -91,11 +92,17 @@ pub fn technical(operation: &Operation) -> Option<String> {
             let (hive, key) = (hive(source.hive()), source.notes());
             format!(r"{hive}\{key}\{} (REG_BINARY)", short(item.name()))
         }
+        Operation::Special(SpecialOperation::RestorePoint) => {
+            "bod obnovenia systému na disku s Windows".to_owned()
+        }
+        Operation::Special(SpecialOperation::Smb1Removal) => {
+            format!("súčasť Windows {}", Part::Protocol.name())
+        }
         Operation::SystemParameter(_)
         | Operation::Explorer(_)
         | Operation::StickyKeysShortcut(_)
         | Operation::Text(_)
-        | Operation::Special(_) => return None,
+        | Operation::Special(SpecialOperation::SystemProtection) => return None,
     })
 }
 
@@ -148,6 +155,13 @@ impl Words<'_> {
                     to.automatic_daylight_saving,
                     switch,
                 ),
+            ],
+            // Bod po vrátení ostáva, o jeho zmiznutí sa preto nehovorí.
+            (State::RestorePoint(from), State::RestorePoint(to)) => [
+                line(&name, from.on, to.on, protection),
+                to.point
+                    .filter(|fresh| *fresh)
+                    .and_then(|to| line("bod obnovenia", from.point, Some(to), restore_point)),
             ],
             _ => [
                 line(&name, from, to, |state| simple(state, operation)),
@@ -208,7 +222,9 @@ impl Words<'_> {
             | State::NetworkLogin(_)
             | State::NetworkDrive(_)
             | State::BackgroundApp(_)
-            | State::Startup(_) => vec![(name, simple(state, operation))],
+            | State::Startup(_)
+            | State::RestorePoint(_)
+            | State::Smb1(_) => vec![(name, simple(state, operation))],
         }
     }
 
@@ -286,6 +302,8 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
             return format!("{label} na pozadí");
         }
         Place::Startup(_) => "spustenie po prihlásení",
+        Place::RestorePoint => "ochrana disku s Windows",
+        Place::Smb1 => "protokol SMB 1",
     };
     known.to_owned()
 }
@@ -297,6 +315,8 @@ enum Unit {
     Seconds,
     /// Čo sa má stať po zatvorení veka alebo stlačení tlačidla.
     Action,
+    /// Koľko sa šetrí: tieto slová od nuly.
+    Saving(&'static [&'static str]),
     /// ZORA nastavenie nepozná.
     Number,
 }
@@ -327,6 +347,10 @@ impl Unit {
             (Self::Action, 1) => "uspať".to_owned(),
             (Self::Action, 2) => "hibernovať".to_owned(),
             (Self::Action, 3) => "vypnúť".to_owned(),
+            (Self::Saving(words), n) => {
+                let word = words.get(n as usize);
+                word.map_or_else(|| n.to_string(), |word| (*word).to_owned())
+            }
             (Self::Action | Self::Number, n) => n.to_string(),
         }
     }
@@ -342,6 +366,18 @@ fn known_power(setting: &str) -> Option<(&'static str, Unit)> {
         }
         "5ca83367-6e45-459f-a27b-476b1d01c936" => ("zatvorenie veka", Unit::Action),
         "7648efa3-dd9c-4e3e-b566-50f929386280" => ("tlačidlo napájania", Unit::Action),
+        "12bbebe6-58d6-4636-95bb-3217ef867c1a" => (
+            "úspora Wi-Fi",
+            Unit::Saving(&["žiadna, plný výkon", "malá", "stredná", "najväčšia"]),
+        ),
+        "48e6b7a6-50f5-4782-a5d4-53bb8f07e226" => (
+            "uspávanie zariadení USB",
+            Unit::Saving(&["vypnuté", "zapnuté"]),
+        ),
+        "ee12f906-d277-404b-b6da-e5fa1a576df5" => (
+            "úspora PCI Express",
+            Unit::Saving(&["žiadna", "mierna", "najväčšia"]),
+        ),
         _ => return None,
     })
 }
@@ -384,6 +420,8 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
         State::NetworkLogin(None) | State::NetworkDrive(None) => network(state).to_owned(),
         State::BackgroundApp(now) => background(*now).to_owned(),
         State::Startup(mark) => switch(mark.is_on()).to_owned(),
+        State::RestorePoint(now) => protection(now.on).to_owned(),
+        State::Smb1(parts) => parts.describe(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
         State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
     }
@@ -440,6 +478,18 @@ fn background(now: Background) -> &'static str {
         Mode::Never => "nikdy",
         Mode::Optimized => "úsporne",
         Mode::Always => "vždy",
+    }
+}
+
+fn protection(on: bool) -> &'static str {
+    if on { "zapnutá" } else { "vypnutá" }
+}
+
+fn restore_point(fresh: Option<bool>) -> &'static str {
+    match fresh {
+        Some(true) => "nový",
+        Some(false) => "za posledných 24 hodín žiadny",
+        None => "zistí sa s právami správcu",
     }
 }
 

@@ -14,6 +14,28 @@
   ],
   "settings": [
     {
+      "id": "pocitac.bod-obnovenia",
+      "group": "pocitac",
+      "recommended": true,
+      "name": "Bod obnovenia pred zmenami",
+      "description": "Skôr než ZORA niečo v počítači zmení, vytvorí vo Windows bod obnovenia. Keby počítač potom nefungoval dobre, vrátiš sa k nemu cez Obnovovanie systému, aj keď ZORU nespustíš. Bod vznikne iba vtedy, keď sa počítač naozaj mení. Ak už je v ňom bod mladší ako 24 hodín, stačí ten.",
+      "side_effect": "Bod zaberie miesto na disku a chvíľu trvá. Ak je ochrana disku s Windows vypnutá, vytvorenie bodu ju zapne; Vrátiť zmeny ju zase vypne, body však ZORA nemaže. Keď sa bod vytvoriť nedá, ZORA to povie a pokračuje, svoje zmeny vie vrátiť aj bez neho.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/srrestoreptapi/nf-srrestoreptapi-srsetrestorepointw",
+        "https://learn.microsoft.com/en-us/windows/win32/sr/disable-systemrestore"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "special": "restore-point" }
+      ]
+    },
+    {
       "id": "pocitac.casove-pasmo",
       "group": "pocitac",
       "recommended": true,
@@ -111,6 +133,28 @@
       ]
     },
     {
+      "id": "pocitac.bez-smb1",
+      "group": "siet",
+      "recommended": false,
+      "name": "Odobrať starý protokol SMB 1",
+      "description": "SMB 1 je starý spôsob zdieľania súborov a tlačiarní v sieti so známymi slabinami, cez ktoré sa šíria útoky. Novšie zariadenia ho nepotrebujú. Vo Windows 11 býva vypnutý, ostať mohol po prechode zo staršieho Windows. Novších verzií SMB sa voľba netýka.",
+      "side_effect": "Sieťové úložisko, tlačiareň alebo kopírka, ktorá vie iba SMB 1, prestane s počítačom fungovať a v okne Sieť sa nemusia ukázať staršie počítače. ZORA ukáže stopy jeho používania, keď nejaké nájde; ak žiadne nie sú, istota to nie je. Vrátiť zmeny protokol zapne znova, tiež až po reštarte.",
+      "restart": "computer",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/troubleshoot/smbv1-not-installed-by-default-in-windows",
+        "https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism/dismdisablefeature-function"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "special": "smb1-removal" }
+      ]
+    },
+    {
       "id": "pocitac.obrazovka-spanok",
       "group": "napajanie",
       "recommended": true,
@@ -185,6 +229,71 @@
       "operations": [
         { "power": { "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347", "setting": "5ca83367-6e45-459f-a27b-476b1d01c936", "ac": 0, "dc": 1 } },
         { "power": { "subgroup": "4f971e89-eebd-4455-a8de-9e59040e7347", "setting": "7648efa3-dd9c-4e3e-b566-50f929386280", "ac": 3, "dc": 3 } }
+      ]
+    },
+    {
+      "id": "pocitac.wifi-naplno",
+      "group": "napajanie",
+      "recommended": true,
+      "name": "Wi-Fi na plný výkon v zásuvke",
+      "description": "Keď je počítač zapojený do zásuvky, Wi-Fi nešetrí energiu. Šetrenie vie spomaliť odozvu a pri niektorých kartách prerušuje spojenie. Na batérii sa nemení nič. Platí pre všetky plány napájania.",
+      "side_effect": "Počítač v zásuvke spotrebuje o trochu viac elektriny.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwriteacvalueindex"
+      ],
+      "documented": false,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "power": { "subgroup": "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1", "setting": "12bbebe6-58d6-4636-95bb-3217ef867c1a", "ac": 0, "dc": null, "needs_wifi": true } }
+      ]
+    },
+    {
+      "id": "pocitac.usb-bez-uspavania",
+      "group": "napajanie",
+      "recommended": false,
+      "name": "USB bez uspávania v zásuvke",
+      "description": "Zariadenie USB, ktoré sa práve nepoužíva, Windows uspí. Niektorá myš, klávesnica, slúchadlá alebo externý disk sa potom zobudí neskoro alebo sa odpojí. Táto voľba uspávanie vypne, keď je počítač zapojený do zásuvky. Na batérii sa nemení nič. Platí pre všetky plány napájania.",
+      "side_effect": "Počítač v zásuvke spotrebuje o trochu viac elektriny. Ak zariadenia USB fungujú dobre, rozdiel nespozoruješ.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/troubleshoot/microsoftteams/teams-rooms-and-devices/usb-selective-suspend-status-unhealthy",
+        "https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwriteacvalueindex"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "power": { "subgroup": "2a737441-1930-4402-8d77-b2bebba308a3", "setting": "48e6b7a6-50f5-4782-a5d4-53bb8f07e226", "ac": 0, "dc": null } }
+      ]
+    },
+    {
+      "id": "pocitac.pci-bez-uspory",
+      "group": "napajanie",
+      "recommended": false,
+      "name": "PCI Express bez úspory v zásuvke",
+      "description": "PCI Express spája procesor s grafickou kartou, diskom SSD a ďalšími kartami. Pri nečinnosti Windows toto spojenie stlmí a zobudenie trvá okamih. Táto voľba ho v zásuvke nechá stále pripravené. Skús ju najmä vtedy, keď po chvíli nečinnosti zamrzne obraz, disk alebo sieťová karta. Na batérii sa nemení nič. Platí pre všetky plány napájania.",
+      "side_effect": "Počítač v zásuvke spotrebuje viac elektriny a môže byť teplejší. Rýchlosť sa citeľne nezmení.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/pci-express-settings-link-state-power-management",
+        "https://learn.microsoft.com/en-us/windows/win32/api/powersetting/nf-powersetting-powerwriteacvalueindex"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "power": { "subgroup": "501a4d13-42af-4429-9fd1-a8218c268e20", "setting": "ee12f906-d277-404b-b6da-e5fa1a576df5", "ac": 0, "dc": null } }
       ]
     },
     {

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::catalog::{Edition, Operation, Setting, StartupOperation};
+use crate::catalog::{Edition, Operation, PowerOperation, Setting, StartupOperation};
 use crate::record::Change;
 use crate::state::{Place, State};
 use crate::system::{Reading, System, SystemError, Windows};
@@ -123,6 +123,7 @@ fn unsuitable(windows: &Windows, setting: &Setting) -> Option<NotApplicable> {
 /// napoly nastavená voľba je horšia než nenastavená.
 fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -> Status {
     let mut changes = Vec::new();
+    let mut ready = None;
     if setting.is_blank() && setting.drive_example().is_some() {
         return Status::AlreadySet;
     }
@@ -134,6 +135,14 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
         };
         if let Some(reason) = guard {
             left_out.push(reason.to_owned());
+            continue;
+        }
+        if let Operation::Power(PowerOperation {
+            needs_wifi: true, ..
+        }) = operation
+            && system.has_wifi() == Some(false)
+        {
+            left_out.push("počítač nemá Wi-Fi".to_owned());
             continue;
         }
         let Some(place) = operation.place() else {
@@ -161,6 +170,8 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
                 original,
                 applied,
             });
+        } else if place == Place::RestorePoint {
+            ready = system.remark(&place);
         }
     }
     if !changes.is_empty() {
@@ -171,6 +182,7 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
         left_out.clear();
         Status::NotApplicable(NotApplicable::Absent(reason))
     } else {
+        left_out.extend(ready);
         Status::AlreadySet
     }
 }

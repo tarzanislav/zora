@@ -41,7 +41,7 @@ impl Day {
     }
 
     /// Prečíta deň v tvare `2026-12-23`.
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
         let parts: Vec<&str> = text.split('-').collect();
         let [year, month, day] = parts[..] else {

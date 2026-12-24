@@ -8,8 +8,10 @@ mod files;
 mod memory;
 mod names;
 mod records;
+mod restore_point;
 mod samples;
 mod secret;
+mod smb1;
 mod sounds;
 mod startup;
 
@@ -18,7 +20,9 @@ use std::collections::BTreeMap;
 use zora_core::apply::{Applied, Outcome, apply};
 use zora_core::catalog::{Scope, ServiceStart, Setting, embedded, load};
 use zora_core::record::Record;
+use zora_core::restore_point::Protection;
 use zora_core::revert::{RevertOutcome, revert};
+use zora_core::smb1::{Part, Smb1};
 use zora_core::state::{Place, PowerValues, ServiceState, State};
 
 use memory::Memory;
@@ -82,6 +86,14 @@ fn power(values: &[(&str, u32, Option<u32>)]) -> State {
         })
         .collect();
     State::Power(plans)
+}
+
+fn protection(on: bool, point: Option<bool>) -> State {
+    State::RestorePoint(Protection { on, point })
+}
+
+fn smb1(parts: &[Part]) -> State {
+    State::Smb1(Smb1(parts.iter().copied().collect()))
 }
 
 /// Vykoná nastavenia počítača aj konta a vráti výsledky aj záznam.

@@ -76,13 +76,18 @@ fn embedded_catalog_is_valid() {
     assert_eq!(
         ids,
         [
+            "pocitac.bod-obnovenia",
             "pocitac.casove-pasmo",
             "pocitac.nazov-disku",
             "pocitac.skupina",
             "pocitac.nazov",
+            "pocitac.bez-smb1",
             "pocitac.obrazovka-spanok",
             "pocitac.spanok-v-sieti",
             "pocitac.veko-tlacidlo",
+            "pocitac.wifi-naplno",
+            "pocitac.usb-bez-uspavania",
+            "pocitac.pci-bez-uspory",
             "pocitac.edge-na-pozadi",
             "pocitac.edge-bez-uvodu",
             "pocitac.edge-bez-doplnkov",
@@ -145,7 +150,7 @@ fn embedded_settings_are_grouped_and_recommended() {
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [7, 3, 3, 3, 5, 3, 5, 3, 3, 9]);
+    assert_eq!(counts, [8, 3, 4, 6, 5, 3, 5, 3, 3, 9]);
     // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať, aplikácií na pozadí
     // a týchto.
     let optional: Vec<_> = catalog
@@ -157,7 +162,10 @@ fn embedded_settings_are_grouped_and_recommended() {
     assert_eq!(
         optional,
         [
+            "pocitac.bez-smb1",
             "pocitac.spanok-v-sieti",
+            "pocitac.usb-bez-uspavania",
+            "pocitac.pci-bez-uspory",
             "pocitac.telemetria-na-minimum",
             "konto.bez-priehladnosti"
         ]

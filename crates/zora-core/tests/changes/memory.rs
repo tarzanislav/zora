@@ -158,6 +158,13 @@ impl System for Memory {
                     now.scheme = new.scheme.clone();
                 }
             }
+            // Bod obnovenia vie iba pribudnúť.
+            (Some(State::RestorePoint(now)), State::RestorePoint(new)) => {
+                now.on = new.on;
+                if !broken {
+                    now.point = new.point.filter(|fresh| *fresh).or(now.point);
+                }
+            }
             (None, State::Service(_) | State::Power(_) | State::Sounds(_)) => {
                 return Err(SystemError::Other("na tomto počítači to nie je".to_owned()));
             }

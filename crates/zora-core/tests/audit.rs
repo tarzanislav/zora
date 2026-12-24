@@ -30,6 +30,7 @@ fn office() -> Computer {
         devices: Some(Vec::new()),
         basic_graphics: Some(false),
         wifi: Some(false),
+        smb1_used: Some(false),
         startup: Some(vec!["Vymyslený".to_owned()]),
         restart: Some(false),
         uptime_days: Some(2),
@@ -223,6 +224,34 @@ fn strong_computer_sleeps_and_keeps_what_games_need() {
         ..strong()
     });
     assert!(takes(own(&notebook), "pocitac.veko-tlacidlo"));
+}
+
+/// Zariadeniam USB a kartám šetrí iba notebook. Odobrať starý protokol sa navrhne, až keď po ňom nie je
+/// ani stopa.
+#[test]
+fn power_and_the_old_protocol_are_decided_by_the_computer() {
+    const USB: &str = "pocitac.usb-bez-uspavania";
+    const PCI: &str = "pocitac.pci-bez-uspory";
+    const SMB1: &str = "pocitac.bez-smb1";
+    let picks = |computer: &Computer| {
+        let audit = nothing_set(computer);
+        [USB, PCI, SMB1].map(|id| takes(own(&audit), id))
+    };
+    let used = |smb1_used| Computer {
+        smb1_used,
+        ..strong()
+    };
+    let notebook = Computer {
+        portable: Some(true),
+        ..strong()
+    };
+    assert_eq!(picks(&office()), [true, false, true]);
+    assert_eq!(picks(&strong()), [true, true, true]);
+    assert_eq!(picks(&notebook), [false, false, true]);
+    assert_eq!(picks(&used(Some(true))), [true, true, false]);
+    assert_eq!(picks(&used(None)), [true, true, false]);
+    let audit = nothing_set(&used(Some(true)));
+    assert!(why(&own(&audit).leave, "SMB 1").contains("môže používať"));
 }
 
 #[test]
@@ -467,8 +496,8 @@ fn broken_template_file_is_refused() {
         (r#""konto.bez-zvukov", "#, "", "chýba miesto"),
         (r#", "konto.sietovy-disk"]"#, "]", "chýba miesto"),
         (
-            r#""by_computer": ["pocitac.veko-tlacidlo"]"#,
-            r#""by_computer": []"#,
+            r#""by_computer": ["pocitac.veko-tlacidlo", "#,
+            r#""by_computer": ["#,
             "chýba miesto",
         ),
         ("vyrušujú\"", "vyrušujú.\"", "bez bodky"),

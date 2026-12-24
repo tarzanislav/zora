@@ -97,6 +97,40 @@ pub const BY_COMPUTER: &[(&str, Decide)] = &[
             None => (false, "sa nedá zistiť, či je to notebook"),
         }
     }),
+    ("pocitac.usb-bez-uspavania", |computer| {
+        match computer.portable {
+            Some(false) => (
+                true,
+                "stolnému počítaču úspora takmer nič nedá a zariadenia sa nebudú odpájať",
+            ),
+            Some(true) => (
+                false,
+                "notebook tým šetrí; zaškrtni ju, iba ak sa ti zariadenia USB odpájajú",
+            ),
+            None => (false, "sa nedá zistiť, či je to notebook"),
+        }
+    }),
+    ("pocitac.pci-bez-uspory", |computer| {
+        match computer.portable {
+            Some(false) => (
+                true,
+                "výkonnému stolnému počítaču pár wattov neprekáža a karty budú stále pripravené",
+            ),
+            Some(true) => (false, "notebook by sa zbytočne zohrieval"),
+            None => (false, "sa nedá zistiť, či je to notebook"),
+        }
+    }),
+    ("pocitac.bez-smb1", |computer| match computer.smb1_used {
+        Some(false) => (
+            true,
+            "je to starý protokol so známymi slabinami a nenašla sa stopa, že by ho niečo používalo",
+        ),
+        Some(true) => (
+            false,
+            "niečo ho ešte môže používať; pri voľbe uvidíš čo a rozhodneš sa sám",
+        ),
+        None => (false, "sa nedá zistiť, či ho ešte niečo nepoužíva"),
+    }),
 ];
 
 type Rule = fn(&Computer) -> Option<Advice>;

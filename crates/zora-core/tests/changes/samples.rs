@@ -13,7 +13,7 @@ use zora_core::record::{ComputerRun, Record};
 use zora_core::revert::{RevertOutcome, revert};
 use zora_core::state::State;
 
-use crate::every_setting::computers;
+use crate::every_setting::{computers, undone};
 use crate::memory::Memory;
 use crate::{real_catalog, run};
 
@@ -50,7 +50,8 @@ fn records_of_older_versions_are_undone_exactly() {
             for change in changes() {
                 let now = system.get(&change.place).cloned();
                 let now = now.unwrap_or_else(|| empty(&change.original));
-                assert_eq!(now, change.original, "{}", path.display());
+                let expected = undone(&[Some(change.original.clone())]);
+                assert_eq!([Some(now)], expected[..], "{}", path.display());
             }
             count += 1;
         }

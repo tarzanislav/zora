@@ -440,7 +440,7 @@ fn unknown_state_is_never_changed() {
     assert!(matches!(only_status(&system, edge), Status::Unknown(r) if r.contains("skúška")));
 
     // Úkon bez vlastného kódu sa nesmie tváriť ako hotový.
-    let special = invented(r#"{ "special": "smb1-removal" }"#);
+    let special = invented(r#"{ "special": "system-protection" }"#);
     assert!(matches!(
         only_status(&Memory::new(vec![]), &special),
         Status::Unknown(_)

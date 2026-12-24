@@ -6,11 +6,13 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::background::Background;
 use crate::catalog::{
-    ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, VisualEffect,
-    is_guid, is_time_zone_id,
+    ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, SpecialOperation,
+    VisualEffect, is_guid, is_time_zone_id,
 };
 use crate::drive::{Connection, Letter, Login, Server};
 use crate::names::{Name, Named, may_be_label};
+use crate::restore_point::Protection;
+use crate::smb1::Smb1;
 use crate::sounds::Sounds;
 use crate::startup::{Item, Mark};
 
@@ -63,6 +65,10 @@ pub enum Place {
     BackgroundApp(String),
     /// Program, ktorý sa spúšťa po prihlásení.
     Startup(Item),
+    /// Ochrana disku s Windows a jeho bod obnovenia.
+    RestorePoint,
+    /// Starý protokol SMB 1.
+    Smb1,
 }
 
 impl Place {
@@ -115,6 +121,10 @@ pub enum State {
     BackgroundApp(Background),
     /// Poznámka, či sa program po štarte spúšťa.
     Startup(Mark),
+    /// Ochrana disku s Windows a či má čerstvý bod.
+    RestorePoint(Protection),
+    /// Zapnuté časti protokolu SMB 1.
+    Smb1(Smb1),
 }
 
 /// Stav služby.
@@ -176,7 +186,18 @@ impl State {
                 true
             }),
             (Self::Sounds(sounds), Self::Sounds(shape)) => sounds.retain(shape),
+            (Self::RestorePoint(now), Self::RestorePoint(shape)) => {
+                now.point = shape.point.and(now.point);
+            }
             _ => {}
+        }
+        self
+    }
+
+    /// Iba to, čo sa pri vrátení obnovuje. Bod obnovenia ostáva, vracia sa nanajvýš ochrana disku.
+    pub(crate) fn returned(mut self) -> Self {
+        if let Self::RestorePoint(protection) = &mut self {
+            protection.point = None;
         }
         self
     }
@@ -229,7 +250,9 @@ impl State {
             | Self::NetworkLogin(_)
             | Self::NetworkDrive(_)
             | Self::BackgroundApp(_)
-            | Self::Startup(_) => true,
+            | Self::Startup(_)
+            | Self::RestorePoint(_)
+            | Self::Smb1(_) => true,
         }
     }
 }
@@ -258,7 +281,9 @@ impl Operation {
             Self::NetworkDrive(drive) => Place::NetworkDrive(drive.drive.as_ref()?.letter),
             Self::BackgroundApp(app) => Place::BackgroundApp(app.package.clone()),
             Self::Startup(startup) => Place::Startup(startup.item.clone()),
-            Self::Special(_) => return None,
+            Self::Special(SpecialOperation::RestorePoint) => Place::RestorePoint,
+            Self::Special(SpecialOperation::Smb1Removal) => Place::Smb1,
+            Self::Special(SpecialOperation::SystemProtection) => return None,
         })
     }
 
@@ -343,6 +368,15 @@ impl Operation {
             // Vypnutá ostane s pôvodným časom, nemá sa čo meniť.
             (Self::Startup(_), State::Startup(mark)) if !mark.is_on() => State::Startup(*mark),
             (Self::Startup(_), State::Startup(_)) => State::Startup(Mark::off()),
+            (Self::Special(SpecialOperation::RestorePoint), State::RestorePoint(_)) => {
+                State::RestorePoint(Protection {
+                    on: true,
+                    point: Some(true),
+                })
+            }
+            (Self::Special(SpecialOperation::Smb1Removal), State::Smb1(_)) => {
+                State::Smb1(Smb1::default())
+            }
             _ => return None,
         })
     }
@@ -365,6 +399,8 @@ impl Operation {
             (_, State::Sounds(sounds)) => sounds.is_silenced(),
             (_, State::BackgroundApp(now)) => *now == Background::NEVER,
             (_, State::Startup(mark)) => !mark.is_on(),
+            (_, State::RestorePoint(protection)) => protection.on,
+            (_, State::Smb1(parts)) => parts.0.is_empty(),
             _ => *applied != State::Registry(None),
         }
     }

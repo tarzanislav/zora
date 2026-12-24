@@ -2,6 +2,14 @@
   "format": 1,
   "base": [
     {
+      "ids": ["pocitac.bod-obnovenia"],
+      "why": "k bodu sa vrátiš, aj keby sa po zmenách ZORA nedala spustiť"
+    },
+    {
+      "ids": ["pocitac.wifi-naplno"],
+      "why": "v zásuvke šetriť netreba a spojenie potom nevypadáva"
+    },
+    {
       "ids": ["konto.bez-reklam", "pocitac.bez-noviniek-vo-hladani"],
       "why": "ponuky, tipy a novinky pri práci iba vyrušujú"
     },
@@ -61,8 +69,12 @@
           "why": "zavretá aplikácia nemá brať pamäť; keď ju otvoríš, funguje ako predtým"
         }
       ],
-      "by_computer": ["pocitac.sluzby-telefonu"],
+      "by_computer": ["pocitac.sluzby-telefonu", "pocitac.usb-bez-uspavania", "pocitac.bez-smb1"],
       "leave": [
+        {
+          "ids": ["pocitac.pci-bez-uspory"],
+          "why": "rýchlejší by nebol, iba by míňal viac elektriny"
+        },
         {
           "ids": ["konto.pozadie-media-player", "konto.pozadie-to-do", "konto.pozadie-telefon"],
           "why": "ZORA nevie, či ich používaš, a prestali by z nich chodiť oznámenia; ak nie, zaškrtni ich sám"
@@ -91,8 +103,12 @@
           "why": "zatvorený notebook v sieti prácu dokončí a tlačidlo počítač naozaj vypne"
         }
       ],
-      "by_computer": ["pocitac.sluzby-telefonu"],
+      "by_computer": ["pocitac.sluzby-telefonu", "pocitac.usb-bez-uspavania", "pocitac.bez-smb1"],
       "leave": [
+        {
+          "ids": ["pocitac.pci-bez-uspory"],
+          "why": "rýchlejší by nebol, iba by míňal viac elektriny"
+        },
         {
           "ids": ["konto.pozadie-pocasie", "konto.pozadie-spravy", "konto.pozadie-solitaire", "konto.pozadie-clipchamp", "konto.pozadie-centrum-pripomienok", "konto.pozadie-ziskat-pomoc", "konto.pozadie-media-player", "konto.pozadie-to-do", "konto.pozadie-telefon"],
           "why": "pár aplikácií na pozadí tento počítač nespomalí a oznámenia z nich sa môžu hodiť"
@@ -117,7 +133,7 @@
           "why": "výkonný počítač míňa viac elektriny, aj keď pri ňom nikto nie je"
         }
       ],
-      "by_computer": ["pocitac.veko-tlacidlo"],
+      "by_computer": ["pocitac.veko-tlacidlo", "pocitac.usb-bez-uspavania", "pocitac.pci-bez-uspory", "pocitac.bez-smb1"],
       "leave": [
         {
           "ids": ["konto.pozadie-pocasie", "konto.pozadie-spravy", "konto.pozadie-solitaire", "konto.pozadie-clipchamp", "konto.pozadie-centrum-pripomienok", "konto.pozadie-ziskat-pomoc", "konto.pozadie-media-player", "konto.pozadie-to-do", "konto.pozadie-telefon"],

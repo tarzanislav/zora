@@ -65,6 +65,17 @@ pub trait System {
         None
     }
 
+    /// Či má počítač Wi-Fi. `None`: nedá sa zistiť, potom sa berie, akoby ju mal.
+    fn has_wifi(&self) -> Option<bool> {
+        None
+    }
+
+    /// Čo má človek o mieste vedieť: kedy vznikol posledný bod obnovenia alebo čo ešte môže používať
+    /// SMB 1.
+    fn remark(&self, _place: &Place) -> Option<String> {
+        None
+    }
+
     /// Zapíše stav.
     ///
     /// - Hodnota registra `None` sa zmaže.

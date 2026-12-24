@@ -189,13 +189,13 @@ fn compare(
     step: &Change,
 ) -> Result<(State, State), RevertOutcome> {
     let now = match system.read(place) {
-        Ok(Reading::Found(state)) => state.limited_to(&step.applied),
+        Ok(Reading::Found(state)) => state.limited_to(&step.applied).returned(),
         Ok(Reading::Absent(reason)) => return Err(RevertOutcome::Absent(reason)),
         Err(error) => return Err(RevertOutcome::Failed(error.to_string())),
     };
     // Plán napájania mohol medzitým zaniknúť; vracia sa iba to, čo na počítači ešte je.
-    let original = step.original.clone().limited_to(&now);
-    let applied = step.applied.clone().limited_to(&now);
+    let original = step.original.clone().returned().limited_to(&now);
+    let applied = step.applied.clone().returned().limited_to(&now);
     if now == original {
         Err(RevertOutcome::AlreadyOriginal)
     } else if !now.is_made_of(&original, &applied) {

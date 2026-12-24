@@ -2,18 +2,21 @@
 
 use zora_core::apply::Outcome;
 use zora_core::background::Background;
-use zora_core::catalog::{Operation, RegistryData, ServiceStart, Setting};
+use zora_core::catalog::{Operation, RegistryData, ServiceStart, Setting, SpecialOperation};
 use zora_core::drive::{Connection, Login};
 use zora_core::names::{Name, Named};
 use zora_core::plan::{Status, plan};
 use zora_core::record::Record;
 use zora_core::revert::RevertOutcome;
+use zora_core::smb1::Part;
 use zora_core::state::{Place, State, TimeZoneState};
 
 use crate::drive;
 use crate::memory::Memory;
 use crate::sounds::sounds;
-use crate::{BALANCED, SAVER, outcome, places, power, real_catalog, run, service, undo};
+use crate::{
+    BALANCED, SAVER, outcome, places, power, protection, real_catalog, run, service, smb1, undo,
+};
 
 /// Východiská jedného miesta; prvé je vždy už nastavený stav.
 fn starts(operation: &Operation) -> Vec<State> {
@@ -95,7 +98,20 @@ fn starts(operation: &Operation) -> Vec<State> {
             State::BackgroundApp(Background(Some([Some(0), None, Some(0), Some(1), None]))),
         ],
         Operation::Startup(_) => panic!("program po štarte v katalógu nebýva"),
-        Operation::Special(_) => panic!("zvláštny úkon ešte nemá kód, v katalógu nemá čo robiť"),
+        Operation::Special(SpecialOperation::RestorePoint) => {
+            [(true, true), (false, false), (false, true), (true, false)]
+                .map(|(on, point)| protection(on, Some(point)))
+                .to_vec()
+        }
+        Operation::Special(SpecialOperation::Smb1Removal) => vec![
+            smb1(&[]),
+            smb1(&[Part::Protocol, Part::Client]),
+            smb1(&Part::ALL),
+            smb1(&[Part::Protocol]),
+        ],
+        Operation::Special(SpecialOperation::SystemProtection) => {
+            panic!("zvláštny úkon ešte nemá kód, v katalógu nemá čo robiť")
+        }
     }
 }
 
@@ -139,6 +155,15 @@ fn snapshot(system: &Memory, setting: &Setting) -> Vec<Option<State>> {
         .iter()
         .map(|place| system.get(place).cloned())
         .collect()
+}
+
+/// Stav, aký má byť po vrátení. Vytvorený bod obnovenia ostáva, iný rozdiel sa nepripúšťa.
+pub fn undone(before: &[Option<State>]) -> Vec<Option<State>> {
+    let states = before.iter().cloned().map(|state| match state {
+        Some(State::RestorePoint(own)) => Some(protection(own.on, Some(true))),
+        state => state,
+    });
+    states.collect()
 }
 
 fn for_every_setting_and_computer(check: impl Fn(&[Setting], &Setting, Memory)) {
@@ -201,13 +226,25 @@ fn revert_restores_exactly_the_original_state() {
         let (_, record) = outcome(&mut system, setting);
         // Vracia sa zo záznamu, ktorý prešiel cez súbor.
         let record = Record::from_json(&record.to_json().unwrap()).unwrap();
-        let undone = undo(&mut system, catalog, &record);
+        let outcomes = undo(&mut system, catalog, &record);
+        // Pri zapnutej ochrane pribudol iba bod a ten ostáva.
+        let expected =
+            if setting.is_restore_point() && original == [Some(protection(true, Some(false)))] {
+                RevertOutcome::AlreadyOriginal
+            } else {
+                RevertOutcome::Restored
+            };
         assert!(
-            undone.iter().all(|o| *o == RevertOutcome::Restored),
-            "{}: {undone:?}",
+            outcomes.iter().all(|o| *o == expected),
+            "{}: {outcomes:?}",
             setting.id
         );
-        assert_eq!(snapshot(&system, setting), original, "{}", setting.id);
+        assert_eq!(
+            snapshot(&system, setting),
+            undone(&original),
+            "{}",
+            setting.id
+        );
 
         // Druhé vrátenie už nič nerobí.
         let writes = system.writes();
@@ -254,6 +291,7 @@ fn whole_catalog_at_once_can_be_undone() {
         let (_, record) = run(&mut system, &all);
         undo(&mut system, &catalog, &record);
         let after: Vec<_> = catalog.iter().map(|s| snapshot(&system, s)).collect();
+        let before: Vec<_> = before.iter().map(|states| undone(states)).collect();
         assert_eq!(after, before);
     }
 }
