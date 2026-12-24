@@ -94,6 +94,12 @@ function VratOknom {
     Start-Sleep 5
 }
 
+# Či Windows chráni disk a aké body má.
+function Ochrana {
+    $zapnuta = Get-ItemPropertyValue 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' RPSessionInterval
+    "${zapnuta}: $((Get-CimInstance -Namespace root/default SystemRestore).Description -join ', ')"
+}
+
 # Tlačidlo, ktoré otvára ponuku, sa čítačke hlási ako rozbaľovacie.
 function Ponuka { (Tlacidlo '^Profil(:.*)?$').GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand(); $null = Pockaj 'ponuka Profil' { Tlacidlo '^Uložiť$' } 10 }
 function Ulozene([string] $nazov) { $null = Pockaj "uložený $nazov" { MaText "^Profil „$nazov“ je uložený" } 15 }
@@ -186,6 +192,9 @@ try {
     foreach ($stav in $pred, $plne) { $null = $stav -match '(?m)^prehravanie = .*$'; if ($prehravanie) { Rovnake $prehravanie $Matches[0] 'zmenila sa voľba, ktorá v profile nie je' }; $prehravanie = $Matches[0] }
     Over ((Zaznam $vedla) -eq $text -and $text.Contains('Bez otázok podľa profilu „Zora“')) "kópia záznamu vedľa programu: $text"
     Over (-not (Test-Path "$profil\WebView2")) 'beh bez otázok spustil WebView2'
+    # Bod obnovenia podľa Windows: na čistom stroji je ochrana vypnutá a zapne sa až s ním.
+    $bod = Ochrana
+    Over ($bod -eq "1: ZORA: pred zmenami") "bod obnovenia po behu: $bod; $text"
     PytajSa $true
     $znova = BezOtazok '--bez-otazok "Dielňa 2"'
     $ukazka = BezOtazok '--iba-ukaz Zora'
@@ -195,7 +204,9 @@ try {
     Over ("$znova $ukazka" -eq '0 0') "druhý beh a ukážka, keď niet čo meniť: $znova $ukazka"
     Rovnake $plne (StavPocitaca) 'druhý beh niečo zmenil'
     VratOknom
-    $dobre.Add("pod kontom: kód 0 za $sekund s, druhý beh bez otázky Windows, vrátené presne")
+    $bod = Ochrana
+    Over ($bod -eq "0: ZORA: pred zmenami") "po vrátení má byť ochrana vypnutá a bod má ostať: $bod"
+    $dobre.Add("pod kontom: kód 0 za $sekund s, druhý beh bez otázky Windows, vrátené presne, bod obnovenia ostal")
 
     # ---- povolenie nikto nepotvrdí ----
     PytajSa $true

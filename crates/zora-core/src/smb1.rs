@@ -50,8 +50,8 @@ impl Smb1 {
         match (has(Part::Client), has(Part::Server)) {
             _ if self.0.is_empty() => "vypnutý",
             (true, true) => "zapnutý v oboch smeroch",
-            (true, false) => "zapnutý na prístup k iným zariadeniam",
-            (false, true) => "zapnutý na prístup k tomuto počítaču",
+            (true, false) => "zapnutý, tento počítač k iným",
+            (false, true) => "zapnutý, iné k tomuto počítaču",
             (false, false) => "zapnutý, ale bez použitia",
         }
         .to_owned()

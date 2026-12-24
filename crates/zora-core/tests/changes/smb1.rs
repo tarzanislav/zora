@@ -56,11 +56,11 @@ fn state_of_the_protocol_is_readable() {
         (&Part::ALL[..], "zapnutý v oboch smeroch"),
         (
             &[Part::Protocol, Part::Client],
-            "zapnutý na prístup k iným zariadeniam",
+            "zapnutý, tento počítač k iným",
         ),
         (
             &[Part::Protocol, Part::Server],
-            "zapnutý na prístup k tomuto počítaču",
+            "zapnutý, iné k tomuto počítaču",
         ),
         (&[Part::Protocol], "zapnutý, ale bez použitia"),
     ] {

@@ -4,6 +4,7 @@ use std::io;
 
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{Scope, Setting};
+use zora_core::plan::{Status, plan};
 use zora_core::record::{Change, ComputerRun, Record};
 use zora_core::revert::{RevertOutcome, preview, revert};
 use zora_core::system::System;
@@ -51,12 +52,14 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne.
+    /// Nastaví voľby jednu po druhej. Keď sa správa nedá doručiť, ďalšiu už nezačne. `programs` hovorí, že
+    /// po nich sa budú ešte inštalovať programy.
     pub(crate) fn set(
         &mut self,
         system: &mut dyn System,
         scope: Scope,
         settings: &[&Setting],
+        programs: bool,
         sink: &mut dyn FnMut(Reply) -> io::Result<()>,
     ) -> io::Result<()> {
         if settings.is_empty() {
@@ -67,6 +70,10 @@ impl<'a> Run<'a> {
         let mut save = |record: &Record| records.save(number.clone()?, record);
         for setting in settings {
             sink(Reply::Started(setting.id.clone()))?;
+            if setting.is_restore_point() && !programs && !will_change(system, settings) {
+                sink(needless(setting))?;
+                continue;
+            }
             for result in apply(system, scope, &[*setting], record, &mut save, &mut |_| {}) {
                 let report = match result.outcome {
                     Outcome::Changed => {
@@ -87,6 +94,15 @@ impl<'a> Run<'a> {
         }
         Ok(())
     }
+}
+
+/// Či treba naozaj nastaviť aspoň jednu voľbu okrem bodu obnovenia.
+fn will_change(system: &dyn System, settings: &[&Setting]) -> bool {
+    let others = settings
+        .iter()
+        .filter(|setting| !setting.is_restore_point());
+    let items = plan(system, others.copied());
+    (items.iter()).any(|item| matches!(item.status, Status::Change(_)))
 }
 
 /// Bod obnovenia v behu, ktorý počítač nemení, by bol iba strata miesta a času.

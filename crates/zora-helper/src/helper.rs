@@ -12,11 +12,10 @@ use std::time::Duration;
 
 use zora_core::catalog::{Scope, Setting};
 use zora_core::choice::{Choice, choose};
-use zora_core::plan::{Status, plan};
 use zora_core::programs::{Programs, separate};
 use zora_core::system::System;
 
-use crate::part::{self, Run, needless};
+use crate::part::{self, Run};
 use crate::programs::{Workshop, install, uninstall};
 use crate::protocol::{MAX_REQUEST, Reply, Request, receive, send};
 use crate::store::newest;
@@ -55,20 +54,16 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
             let (wanted, choices) = separated.map_err(|_| ErrorKind::InvalidData)?;
             if wanted.is_empty() || !choices.is_empty() {
                 let settings = permitted(system, catalog, &choices)?;
-                let all = settings.iter();
-                let (points, others): (Vec<_>, Vec<_>) = all.partition(|s| s.is_restore_point());
+                let mut settings: Vec<&Setting> = settings.iter().collect();
+                // Bod má zachytiť počítač, ktorého sa ešte nikto nedotkol, preto je prvý.
+                settings.sort_by_key(|setting| !setting.is_restore_point());
                 let mut run = Run::new(records);
                 let mut sink = |reply| send(link, PATIENCE, &reply);
                 if let Ok(number) = run.number() {
                     sink(Reply::Record(number))?;
                 }
-                // Bod má zachytiť počítač, ktorého sa ešte nikto nedotkol, preto je prvý.
-                if wanted.is_empty() && !will_change(system, &others) {
-                    points.iter().try_for_each(|point| sink(needless(point)))?;
-                } else {
-                    run.set(system, Scope::Computer, &points, &mut sink)?;
-                }
-                run.set(system, Scope::Computer, &others, &mut sink)?;
+                let programs = !wanted.is_empty();
+                run.set(system, Scope::Computer, &settings, programs, &mut sink)?;
             }
             install(link, PATIENCE, workshop, programs.number, &wanted)?;
         }
@@ -80,12 +75,6 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
         Request::Uninstall(ids) => uninstall(link, PATIENCE, workshop, &ids)?,
     }
     send(link, PATIENCE, &Reply::Finished)
-}
-
-/// Či je z týchto volieb aspoň jednu treba naozaj nastaviť.
-fn will_change(system: &dyn System, settings: &[&Setting]) -> bool {
-    let items = plan(system, settings.iter().copied());
-    (items.iter()).any(|item| matches!(item.status, Status::Change(_)))
 }
 
 /// Nájde voľby vo vlastnom katalógu a texty overí sama, nech okno tvrdí čokoľvek. Stačí jedna

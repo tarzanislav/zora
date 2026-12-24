@@ -340,7 +340,7 @@ fn set_account(
                 Ok(())
             };
             // Vlastné výsledky sa doručia vždy, takže chyba tu nastať nemôže.
-            let _ = run.set(system, Scope::Account, settings, &mut sink);
+            let _ = run.set(system, Scope::Account, settings, false, &mut sink);
         }
         Err(reason) => {
             for setting in settings {
