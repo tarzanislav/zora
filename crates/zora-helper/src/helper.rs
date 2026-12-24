@@ -1,10 +1,11 @@
 //! Skrytá časť s právami správcu.
 //!
 //! Druhou stranou môže byť aj zlomyseľný program bežiaci pod kontom používateľa. Najhoršie, čo
-//! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, pomenovať počítač a jeho
-//! pracovnú skupinu podľa pravidiel, vrátiť poslednú zmenu, ktorú zapísala sama skrytá časť, a zmazať
-//! záznam o tom, čo sa pritom vrátiť nepodarilo. O programoch rozhodne až človek v okienku, ktoré
-//! ukáže skrytá časť sama, pozri [`crate::programs`].
+//! smie po potvrdení UAC dosiahnuť, je vykonať voľby počítača z katalógu, vypnúť nechránený program po
+//! štarte, ktorý tu naozaj je, pomenovať počítač a jeho pracovnú skupinu podľa pravidiel, vrátiť
+//! poslednú zmenu, ktorú zapísala sama skrytá časť, a zmazať záznam o tom, čo sa pritom vrátiť
+//! nepodarilo. O programoch rozhodne až človek v okienku, ktoré ukáže skrytá časť sama, pozri
+//! [`crate::programs`].
 
 use std::io::{self, ErrorKind};
 use std::time::Duration;

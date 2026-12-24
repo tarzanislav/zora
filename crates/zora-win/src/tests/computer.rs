@@ -6,13 +6,14 @@ use zora_core::audit::audit;
 use zora_core::catalog::{Hive, embedded};
 use zora_core::computer::{Battery, Computer};
 use zora_core::plan::plan;
+use zora_core::startup::{Source, Verdict};
 use zora_core::templates;
 
 use super::{message, permitted, powershell};
 use crate::ThisComputer;
 use crate::computer::read;
-use crate::facts;
 use crate::registry::{Key, delete_empty};
+use crate::startup::look;
 
 const GB: u64 = 1 << 30;
 
@@ -60,14 +61,29 @@ fn lines(computer: &Computer) -> Vec<(&'static str, Option<String>)> {
         ("dni", number(computer.uptime_days)),
         ("wifi", computer.wifi.map(yes_no)),
         ("grafika", computer.basic_graphics.map(yes_no)),
-        (
-            "po starte",
-            computer.startup.clone().map(|mut programs| {
-                programs.sort();
-                programs.join(" | ")
-            }),
-        ),
+        ("po starte", startup(computer)),
     ]
+}
+
+/// Zapnuté programy po štarte. CIM ich pozná pod názvom položky, človek pod názvom z údajov súboru.
+fn startup(computer: &Computer) -> Option<String> {
+    let programs = Source::ALL
+        .into_iter()
+        .flat_map(|source| look(source, true).unwrap().programs);
+    let programs = programs.filter(|own| own.on && own.verdict().0 != Verdict::Guarded);
+    let (mut raw, mut named): (Vec<_>, Vec<_>) = programs
+        .map(|own| {
+            let raw = own.item.name();
+            let stem = raw.strip_suffix(".lnk").unwrap_or(raw);
+            (stem.to_owned(), own.name())
+        })
+        .unzip();
+    let mut shown = computer.startup.clone()?;
+    shown.sort();
+    named.sort();
+    assert_eq!(shown, named);
+    raw.sort();
+    Some(raw.join(" | "))
 }
 
 /// Iba číta, ale trvá dlho a vypisuje údaje o počítači, preto nepatrí medzi bežné skúšky.
@@ -173,8 +189,7 @@ fn audit_of_this_computer_is_quick_and_has_reasons() {
 #[ignore = "zapisuje medzi programy po štarte"]
 fn startup_programs_follow_the_choice_of_the_user() {
     let _one = permitted();
-    let (run, notes) = (facts::RUN, facts::APPROVED);
-    let notes = format!(r"{notes}\Run");
+    let (run, notes) = (Source::Account.key().unwrap(), Source::Account.notes());
     let [on, off, new] = ["ZoraSkuska A", "ZoraSkuska B", "ZoraSkuska C"];
     let open = |key: &str| Key::create(Hive::CurrentUser, key).unwrap();
     let text: Vec<u8> = "vymyslený.exe\0"
@@ -184,7 +199,7 @@ fn startup_programs_follow_the_choice_of_the_user() {
     for name in [on, off, new] {
         open(run).0.set(name, 1, &text).unwrap();
     }
-    let (approved, created) = open(&notes);
+    let (approved, created) = open(notes);
     // Takto si voľbu značí Správca úloh; druhé číslo je čas vypnutia.
     approved
         .set(on, 3, &[2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
@@ -199,7 +214,7 @@ fn startup_programs_follow_the_choice_of_the_user() {
     }
     drop(approved);
     if created {
-        delete_empty(Hive::CurrentUser, &notes).unwrap();
+        delete_empty(Hive::CurrentUser, notes).unwrap();
     }
     let has = |name: &str| programs.iter().any(|program| program == name);
     assert!(has(on) && !has(off) && has(new), "{programs:?}");

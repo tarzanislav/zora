@@ -15,6 +15,10 @@ use crate::site;
 
 /// Priečinok so záznamami, v profile konta aj vedľa programu.
 const FOLDER: &str = "logy";
+/// Začiatok názvu záznamu.
+pub const PREFIX: &str = "log";
+/// Koľko záznamov behov sa uchová na každom mieste.
+pub const KEEP: usize = 50;
 /// Koľko záznamov môže vzniknúť v tej istej sekunde.
 const ATTEMPTS: u32 = 100;
 
@@ -138,7 +142,7 @@ fn without_other_accounts(text: &str) -> String {
 
 /// Názov súboru so záznamom.
 pub fn file_name(computer: &str, time: [u16; 6]) -> String {
-    dated("log", computer, time)
+    dated(PREFIX, computer, time)
 }
 
 /// Názov súboru v priečinku záznamov: čo to je, ktorý počítač a kedy.
@@ -151,9 +155,35 @@ pub fn dated(
     format!("{what}-{computer}-{year:04}-{month:02}-{day:02}-{hour:02}{minute:02}{second:02}")
 }
 
+/// Či je to názov z [`dated`] pre tento počítač. Na kľúči môžu byť aj súbory iných.
+pub fn is_dated(name: &str, what: &str, computer: &str) -> bool {
+    let rest = name
+        .strip_prefix(what)
+        .and_then(|rest| rest.strip_prefix('-')?.strip_prefix(&safe(computer)))
+        .and_then(|rest| rest.strip_prefix('-')?.strip_suffix(".txt"));
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let lengths = rest.map(|rest| {
+        let parts = rest.split('-');
+        parts
+            .map(|part| if digits(part) { part.len() } else { 0 })
+            .collect::<Vec<_>>()
+    });
+    // rok-mesiac-deň-čas a prípadne poradie v tej istej sekunde
+    matches!(lengths.as_deref(), Some([4, 2, 2, 6] | [4, 2, 2, 6, 1..=3]))
+}
+
+/// Nechá iba `keep` najnovších súborov tohto druhu a počítača. Rozpísaný denník iného okna sa zmazať
+/// nedá.
+pub fn forget_old(parent: &Path, what: &str, computer: &str, keep: usize) {
+    let own = listed(parent, |name| is_dated(name, what, computer));
+    for old in own.into_iter().skip(keep) {
+        let _ = fs::remove_file(old);
+    }
+}
+
 /// Názov záznamu posledného behu bez otázok, ktorý nič nezmenil. Každý počítač má jeden.
 pub fn unchanged_name(computer: &str) -> String {
-    format!("log-{}-bez-zmeny", safe(computer))
+    format!("{PREFIX}-{}-bez-zmeny", safe(computer))
 }
 
 /// Meno počítača v podobe, v akej je v názvoch súborov.

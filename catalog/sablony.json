@@ -55,10 +55,18 @@
         {
           "ids": ["pocitac.veko-tlacidlo"],
           "why": "zatvorený notebook v sieti prácu dokončí a tlačidlo počítač naozaj vypne"
+        },
+        {
+          "ids": ["konto.pozadie-pocasie", "konto.pozadie-spravy", "konto.pozadie-solitaire", "konto.pozadie-clipchamp", "konto.pozadie-centrum-pripomienok", "konto.pozadie-ziskat-pomoc"],
+          "why": "zavretá aplikácia nemá brať pamäť; keď ju otvoríš, funguje ako predtým"
         }
       ],
       "by_computer": ["pocitac.sluzby-telefonu"],
       "leave": [
+        {
+          "ids": ["konto.pozadie-media-player", "konto.pozadie-to-do", "konto.pozadie-telefon"],
+          "why": "ZORA nevie, či ich používaš, a prestali by z nich chodiť oznámenia; ak nie, zaškrtni ich sám"
+        },
         {
           "ids": ["pocitac.spanok-v-sieti"],
           "why": "slabší počítač robí dlhšie a spánok by mu prácu prerušil"
@@ -86,6 +94,10 @@
       "by_computer": ["pocitac.sluzby-telefonu"],
       "leave": [
         {
+          "ids": ["konto.pozadie-pocasie", "konto.pozadie-spravy", "konto.pozadie-solitaire", "konto.pozadie-clipchamp", "konto.pozadie-centrum-pripomienok", "konto.pozadie-ziskat-pomoc", "konto.pozadie-media-player", "konto.pozadie-to-do", "konto.pozadie-telefon"],
+          "why": "pár aplikácií na pozadí tento počítač nespomalí a oznámenia z nich sa môžu hodiť"
+        },
+        {
           "ids": ["konto.bez-animacii", "konto.bez-priehladnosti"],
           "why": "počítač ich zvládne a rozdiel by si nespozoroval"
         },
@@ -107,6 +119,10 @@
       ],
       "by_computer": ["pocitac.veko-tlacidlo"],
       "leave": [
+        {
+          "ids": ["konto.pozadie-pocasie", "konto.pozadie-spravy", "konto.pozadie-solitaire", "konto.pozadie-clipchamp", "konto.pozadie-centrum-pripomienok", "konto.pozadie-ziskat-pomoc", "konto.pozadie-media-player", "konto.pozadie-to-do", "konto.pozadie-telefon"],
+          "why": "pár aplikácií na pozadí tento počítač nespomalí a oznámenia z nich sa môžu hodiť"
+        },
         {
           "ids": ["konto.bez-animacii", "konto.bez-priehladnosti"],
           "why": "počítač ich zvládne a rozdiel by si nespozoroval"

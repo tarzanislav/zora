@@ -217,6 +217,15 @@ pub fn is_administrator() -> Result<bool, SystemError> {
 
 /// Číslo procesu, ktorý tento spustil. Pri spustení cez UAC je ním ten, kto oň požiadal.
 pub(crate) fn parent() -> Result<u32, SystemError> {
+    let own = std::process::id();
+    let mut all = processes()?.into_iter();
+    let own = all.find(|entry| entry.th32ProcessID == own);
+    let own = own.ok_or_else(|| SystemError::Other("proces nemá záznam".to_owned()))?;
+    Ok(own.th32ParentProcessID)
+}
+
+/// Všetky procesy.
+pub(crate) fn processes() -> Result<Vec<PROCESSENTRY32W>, SystemError> {
     // SAFETY: volanie nemá podmienky.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -228,16 +237,15 @@ pub(crate) fn parent() -> Result<u32, SystemError> {
         dwSize: size_of::<PROCESSENTRY32W>() as u32,
         ..Default::default()
     };
+    let mut found = Vec::new();
     // SAFETY: zoznam je otvorený a `entry` má vyplnenú vlastnú dĺžku.
     let mut more = unsafe { Process32FirstW(snapshot.as_raw_handle(), &mut entry) };
     while more != 0 {
-        if entry.th32ProcessID == std::process::id() {
-            return Ok(entry.th32ParentProcessID);
-        }
+        found.push(entry);
         // SAFETY: ako vyššie.
         more = unsafe { Process32NextW(snapshot.as_raw_handle(), &mut entry) };
     }
-    Err(SystemError::Other("proces nemá záznam".to_owned()))
+    Ok(found)
 }
 
 /// Spustený proces. Kým hodnota žije, jeho číslo nemôže dostať iný.

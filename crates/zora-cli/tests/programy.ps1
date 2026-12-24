@@ -162,7 +162,7 @@ function Utok([string[]] $mena, [scriptblock] $obsah) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj ([BitConverter]::ToInt32($hlavicka, 0)))) | ConvertFrom-Json).message
             $spravy.Add($sprava)
             if ($sprava -eq 'ready') {
-                $ziadost = @{ version = 4; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
+                $ziadost = @{ version = 5; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
                 $text = [Text.Encoding]::UTF8.GetBytes($ziadost)
                 Posli ([BitConverter]::GetBytes($text.Length) + $text)
             } elseif ($sprava -eq 'confirming') {
@@ -216,6 +216,12 @@ Pokus 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neosta
         TEMP = "$praca\temp"; TMP = "$praca\temp"; ProgramFiles = "$praca\inde"; ProgramW6432 = "$praca\inde"
         windir = "$praca\inde"; SystemDrive = "$praca\inde"; PATH = "$praca\temp"
     }
+    # Kto do TEMP konta zapisuje, povie denník zabezpečenia Windows.
+    auditpol /set /subcategory:'{0CCE921D-69AE-11D9-BED3-505054503030}' /success:enable | Out-Null
+    $dohlad = [Security.AccessControl.DirectorySecurity]::new("$praca\temp", 'Audit')
+    $dohlad.AddAuditRule([Security.AccessControl.FileSystemAuditRule]::new([Security.Principal.SecurityIdentifier] 'S-1-1-0', 'CreateFiles', 'ContainerInherit, ObjectInherit', 'None', 'Success'))
+    [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo] "$praca\temp", $dohlad)
+    $od = Get-Date
     $vystup = SPremennymi $utok { param($nastav) Beh 'nastav program.dobry' 6 $nastav }
     Obsahuje $vystup 'nainštalovaný a overený'
     Obsahuje $vystup 'kod 0'
@@ -229,13 +235,18 @@ Pokus 'celá cesta: potvrdenie, vlastné prostredie, nič nebeží a nič neosta
     Over (-not $sprava.Contains($praca) -and -not $sprava.Contains($env:USERNAME)) "do prostredia sa dostalo konto: $sprava"
     Over (-not (Test-Path "$praca\inde\Skuska dobra") ) 'program je na podvrhnutom mieste'
     # Okno tam píše so svojimi právami; čo zapíše program s právami správcu, patrí skupine Administrators.
-    $navyse = Get-ChildItem "$praca\temp" -Force | Where-Object { $_.Name -ne 'zora-skuska-pomoc.dll' -and (Get-Acl $_.FullName).Owner -ne "$env:COMPUTERNAME\$env:USERNAME" }
-    Over (-not $navyse) "s právami správcu vzniklo v TEMP konta: $($navyse.Name -join ', ')"
+    $navyse = @(Get-ChildItem "$praca\temp" -Force | Where-Object { $_.Name -ne 'zora-skuska-pomoc.dll' -and (Get-Acl $_.FullName).Owner -ne "$env:COMPUTERNAME\$env:USERNAME" })
+    $zapisy = Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4663; StartTime = $od } -ErrorAction SilentlyContinue
+    Over ([bool] ($zapisy | Where-Object { $_.Properties[6].Value -like "$praca\temp\*" }) -or -not $navyse) 'zápisy do TEMP konta denník nezachytil'
+    # Služby Windows tam pod správcom občas zapisujú aj bez ZORY, tá ani jej inštalátor nesmú.
+    $kto = foreach ($co in $navyse) { "$($co.Name) ← $((($zapisy | Where-Object { $_.Properties[6].Value -eq $co.FullName }).ForEach({ $_.Properties[11].Value }) | Sort-Object -Unique) -join ', ')" }
+    $nase = $kto | Where-Object { $_ -notmatch ' ← [A-Z]:\\Windows\\System32\\svchost\.exe$' }
+    Over (-not $nase) "s právami správcu vzniklo v TEMP konta: $($nase -join '; ')"
     Over (-not (Procesy "$pf\Skuska dobra\*")) 'potomok inštalátora beží ďalej'
     $zaznam = Zaznam dobry | ConvertFrom-Json
     Over ($zaznam.version -eq '1.0' -and $zaznam.entry.key -eq 'Skuska dobra' -and -not $zaznam.entry.wow64) "záznam: $(Zaznam dobry)"
     Cisto
-    "$(([regex]::Matches($sprava, '(?m)^env ')).Count) premenných, okienko: $(($script:text -replace '\s+', ' ').Trim())"
+    "$(([regex]::Matches($sprava, '(?m)^env ')).Count) premenných, okienko: $(($script:text -replace '\s+', ' ').Trim())$(if ($kto) { "; do TEMP konta písala služba Windows: $($kto -join '; ')" })"
 }
 Pokus 'druhý raz sa neinštaluje ani nepýta' {
     $vystup = AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.dobry --naozaj; 'kod ' + `$LASTEXITCODE"

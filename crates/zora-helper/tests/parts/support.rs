@@ -79,6 +79,11 @@ impl Computer {
         found.map(|(_, state)| state.clone())
     }
 
+    /// Miesto z počítača zmizlo, napríklad s odinštalovaným programom.
+    pub fn remove(&self, place: &Place) {
+        self.values.lock().unwrap().retain(|(p, _)| p != place);
+    }
+
     pub fn values(&self) -> Vec<(Place, State)> {
         self.values.lock().unwrap().clone()
     }
@@ -159,13 +164,14 @@ impl Drop for TestFolder {
 
 /// Spustí skrytú časť v inom vlákne a vráti druhý koniec spojenia.
 pub fn start_helper(computer: &Computer, folder: &Path) -> (Wire, JoinHandle<io::Result<()>>) {
-    start_with(computer, folder, &Store::default())
+    start_with(computer, folder, catalog(), &Store::default())
 }
 
-/// To isté s programami.
+/// To isté pre skrytú časť, ktorá našla v počítači aj programy po štarte alebo vie inštalovať.
 pub fn start_with(
     computer: &Computer,
     folder: &Path,
+    settings: Vec<Setting>,
     store: &Store,
 ) -> (Wire, JoinHandle<io::Result<()>>) {
     let (window, mut link) = Wire::pair().unwrap();
@@ -174,7 +180,7 @@ pub fn start_with(
     let thread = thread::spawn(move || {
         let helper = Helper {
             system: &mut computer,
-            catalog: &catalog(),
+            catalog: &settings,
             records: &Folder::new(folder),
             programs: whole_list(),
             workshop: &mut store,

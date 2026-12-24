@@ -1,5 +1,7 @@
 //! Správa pre vývojára z počítača v pamäti.
 
+use std::path::PathBuf;
+
 use super::*;
 use crate::report::{Facts, LIMIT, build, diaries, save};
 use crate::site;
@@ -46,11 +48,10 @@ fn state(bench: &Bench) -> Result<Vec<Finding>, String> {
         id: setting.id.clone(),
         text: None,
     });
-    let catalog = zora_core::catalog::embedded().unwrap();
     inspect(
-        &catalog,
-        host.words.system,
+        host.words,
         &host.shop,
+        &host.cleanup,
         choices.collect(),
         None,
     )
@@ -79,6 +80,7 @@ fn report_tells_everything_in_one_text() {
         "konto.pripony-suborov – Treba zmeniť\r\n",
         "konto: 0\r\n",
         "počítač: 1\r\n",
+        "odobraté aplikácie: žiadne\r\n",
         ": pocitac.pomoc-na-dialku\r\n",
         r"pád v C:\Kontá\<konto>\x.rs",
         r"    C:\Kontá\<konto>\Zora.exe",
@@ -91,6 +93,74 @@ fn report_tells_everything_in_one_text() {
     }
     assert!(!text.contains("Eva") && !text.contains("Jana"), "{text}");
     assert_eq!(bench.computer.write_count(), 1);
+}
+
+/// V názvoch súborov je meno počítača bez podčiarkovníka a bodiek, ani to však do textu nepatrí.
+#[test]
+fn computer_is_hidden_even_as_it_is_in_file_names() {
+    let mut bench = Bench::new("sprava-nazov");
+    bench.name = "LAB_PC1".to_owned();
+    bench
+        .set(bench.session(), &["pocitac.pomoc-na-dialku"])
+        .unwrap();
+    let logs = bench.data.0.join("logy");
+    fs::write(logs.join("dennik-LAB-PC1-2026-12-20-080000.txt"), "x").unwrap();
+    let text = bench.report(&bench.session(), Ok(Vec::new()), "");
+    assert!(
+        text.contains("Záznam log-<počítač>-2026") && text.contains("Denník dennik-<počítač>-")
+    );
+    assert!(!text.contains("LAB"), "{text}");
+}
+
+/// Založí staré súbory na oboch miestach a k nim také, ktorých sa ZORA nesmie dotknúť.
+fn old_files(bench: &Bench, what: &str, count: u64) -> [PathBuf; 2] {
+    [&bench.data.0, &bench.beside.0].map(|folder| {
+        let logs = folder.join("logy");
+        fs::create_dir_all(&logs).unwrap();
+        for n in 0..count {
+            let path = logs.join(format!("{what}-Eva-PC-2026-01-01-{n:06}.txt"));
+            let file = fs::File::create(path).unwrap();
+            let time = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(n);
+            file.set_modified(time).unwrap();
+        }
+        for other in [
+            "Eva-PC-2-2026-01-01-000000",
+            "Eva-PC-moj",
+            "Ina-2026-01-01-000000",
+        ] {
+            fs::write(logs.join(format!("{what}-{other}.txt")), "cudzie").unwrap();
+        }
+        logs
+    })
+}
+
+#[test]
+fn only_the_newest_own_logs_and_reports_are_kept() {
+    let bench = Bench::new("sprava-pocet");
+    let folders = old_files(&bench, "log", 60);
+    old_files(&bench, "sprava", 30);
+    let summary = bench
+        .set(bench.session(), &["pocitac.pomoc-na-dialku"])
+        .unwrap();
+    assert!(summary.file.unwrap().exists());
+    let saved = save(&bench.host(), "text").unwrap();
+    assert!(saved.exists());
+    for (folder, reports) in folders.iter().zip([30, crate::report::KEEP]) {
+        let count = |what: &str| {
+            let files = fs::read_dir(folder).unwrap();
+            let names = files.map(|file| file.unwrap().file_name().into_string().unwrap());
+            names.filter(|name| name.starts_with(what)).count()
+        };
+        assert_eq!(count("log-"), crate::log::KEEP + 3);
+        // Správa sa ukladá iba vedľa programu.
+        assert_eq!(count("sprava-"), reports + 3);
+        let kept = |n: u64| {
+            folder
+                .join(format!("log-Eva-PC-2026-01-01-{n:06}.txt"))
+                .exists()
+        };
+        assert!(!kept(10) && kept(11));
+    }
 }
 
 /// Súbory môžu chýbať, byť poškodené, obrovské alebo nastražené.

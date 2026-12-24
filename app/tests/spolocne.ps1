@@ -4,7 +4,8 @@
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 $stavyProgramov = 'Nie je v počítači', 'Už v počítači', 'Staršia verzia', 'Novšia verzia'
-$stavy = @('Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané') + $stavyProgramov
+$stavyAplikacii = 'Je v konte', 'Nie je v konte'
+$stavy = @('Treba zmeniť', 'Už nastavené', 'Netýka sa', 'Nedá sa zistiť', 'Nezadané') + $stavyProgramov + $stavyAplikacii
 
 $uia = [Windows.Automation.AutomationElement]
 $druhy = [Windows.Automation.ControlType]
@@ -20,7 +21,8 @@ function Prvky($druh) { $script:okno.FindAll($vsade, (Podmienka $uia::ControlTyp
 function Obsah {
     $script:okno.FindAll($vsade, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object {
         $udaje = $_.Current
-        if ($udaje.Name.Trim()) {
+        # prvok, ktorý medzitým zmizol, nemá ani názov
+        if ("$($udaje.Name)".Trim()) {
             [pscustomobject]@{ Druh = $udaje.ControlType.ProgrammaticName -replace '^ControlType\.'; Nazov = $udaje.Name.Trim(); Prvok = $_ }
         }
     }

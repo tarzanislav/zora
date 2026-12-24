@@ -5,13 +5,15 @@ use std::time::Duration;
 
 use zora_core::catalog::Scope;
 use zora_core::names::Named;
+use zora_core::startup::{Item, Mark, Program, with_programs};
 use zora_core::state::{Place, State};
 use zora_helper::Records;
-use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, receive, send};
+use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, UndoReport, receive, send};
 
+use crate::store::Store;
 use crate::support::{
     Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, Random, TestFolder, Wire, catalog,
-    choice, named, start_helper,
+    choice, named, start_helper, start_with,
 };
 
 const TIME: Duration = Duration::from_secs(5);
@@ -42,7 +44,18 @@ fn closing(record: u64) -> Request {
 
 /// Pošle žiadosť a prečíta všetko až do konca spojenia.
 fn exchange(computer: &Computer, folder: &TestFolder, request: &Request) -> (Vec<Reply>, bool) {
-    let (mut window, helper) = start_helper(computer, &folder.0);
+    exchange_with(computer, folder, &[], request)
+}
+
+/// To isté so skrytou časťou, ktorá v počítači našla tieto programy po štarte.
+fn exchange_with(
+    computer: &Computer,
+    folder: &TestFolder,
+    programs: &[Program],
+    request: &Request,
+) -> (Vec<Reply>, bool) {
+    let settings = with_programs(&catalog(), programs);
+    let (mut window, helper) = start_with(computer, &folder.0, settings, &Store::default());
     assert_eq!(next(&mut window).unwrap(), Reply::Ready);
     send(&mut window, TIME, request).unwrap();
     let mut replies = Vec::new();
@@ -114,6 +127,86 @@ fn one_request_is_done_reported_and_then_it_ends() {
     assert_eq!(computer.write_count(), writes);
 }
 
+/// Počítač so zapnutým zvukom a Zabezpečením Windows a program konta, ktorý skrytá časť nevidí.
+fn with_startup() -> (Computer, Vec<Program>) {
+    let computer = Computer::default();
+    let mut programs = Vec::new();
+    for (id, command) in [
+        (AUDIO, r"C:\Program Files\Zvuk\zvuk.exe"),
+        (SECURITY, r"%windir%\system32\SecurityHealthSystray.exe"),
+        ("konto.run:Hudba", r"C:\hudba.exe"),
+    ] {
+        let item = Item::parse(id).unwrap();
+        let on = State::Startup(Mark::read(None).unwrap());
+        computer.put(Place::Startup(item.clone()), on);
+        if id.starts_with("pocitac.") {
+            programs.push(Program {
+                item,
+                on: true,
+                command: command.to_owned(),
+                installed: true,
+                title: None,
+                maker: None,
+            });
+        }
+    }
+    (computer, programs)
+}
+
+const AUDIO: &str = "pocitac.run:Zvuk";
+const SECURITY: &str = "pocitac.run:SecurityHealth";
+
+/// Okno si môže pýtať čokoľvek; vypne sa iba program, ktorý skrytá časť sama našla a ktorý počítač
+/// nechráni.
+#[test]
+fn startup_program_is_switched_off_only_when_the_helper_found_it() {
+    let folder = TestFolder::new("start");
+    let (computer, programs) = with_startup();
+    for id in [
+        SECURITY,
+        "pocitac.run:securityhealth",
+        "pocitac.run32:SecurityHealth",
+        "pocitac.priecinok:SecurityHealth.lnk",
+        "pocitac.run:Nie je tu",
+        r"pocitac.priecinok:..\..\Zora.exe",
+    ] {
+        let (replies, ok) = exchange_with(&computer, &folder, &programs, &set(&[id]));
+        let refused = |reply: &Reply| match reply {
+            Reply::Set(result) => matches!(result.report, SetReport::NotApplicable(_)),
+            _ => false,
+        };
+        assert!(ok && replies.iter().any(refused), "{id}: {replies:?}");
+    }
+    // Program konta ani nezmyselné označenie neprejde vôbec, a s ním ani zvyšok žiadosti.
+    for id in [
+        "konto.run:Hudba",
+        "pocitac.run:",
+        "pocitac.run:a\u{202e}b",
+        "pocitac.runonce:X",
+        r"HKLM\Run:X",
+    ] {
+        let request = set(&[AUDIO, id]);
+        let (replies, ok) = exchange_with(&computer, &folder, &programs, &request);
+        assert_eq!((replies, ok), (vec![], false), "{id}");
+    }
+    assert_eq!((computer.write_count(), folder.count()), (0, 0));
+    let (replies, _) = exchange_with(&computer, &folder, &programs, &set(&[AUDIO]));
+    assert!(
+        matches!(&replies[2], Reply::Set(done) if matches!(done.report, SetReport::Changed(_)))
+    );
+
+    // Vrátiť sa dá aj bez toho, aby ho ešte našla; odinštalovaný je vybavený.
+    let place = Place::Startup(Item::parse(AUDIO).unwrap());
+    computer.remove(&place);
+    let (replies, ok) = exchange(&computer, &folder, &undo(&folder));
+    let absent = |reply: &Reply| match reply {
+        Reply::Undone(result) => matches!(result.report, UndoReport::Absent(_)),
+        _ => false,
+    };
+    assert!(ok && replies.iter().any(absent), "{replies:?}");
+    assert_eq!((computer.write_count(), folder.count()), (1, 0));
+}
+
 #[test]
 fn text_is_judged_again_and_one_mistake_refuses_everything() {
     let folder = TestFolder::new("texty");
@@ -138,6 +231,8 @@ fn text_is_judged_again_and_one_mistake_refuses_everything() {
         (NAME, Some("12345")),
         (NAME, Some("PČ-01")),
         (NAME, Some(&long)),
+        // aplikácie konta odoberá iba okno, skrytá časť ich nepozná
+        ("aplikacia.solitaire", None),
         // rovnako ako dnešný počítač a dnešná skupina
         (GROUP, Some("stary-pc")),
         (NAME, Some("Workgroup")),
@@ -177,7 +272,7 @@ fn lost_window_stops_the_work_before_the_next_setting() {
     drop(reader);
     let mut request = Vec::new();
     let text = format!(
-        r#"{{"version":4,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
+        r#"{{"version":5,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{HELP}","text":null}},{{"id":"{PLAY}","text":null}}]}}}}"#
     );
     request.extend_from_slice(&(text.len() as u32).to_le_bytes());
     request.extend_from_slice(text.as_bytes());
@@ -269,7 +364,7 @@ fn forged_messages_never_reach_beyond_the_catalog() {
         .filter_map(|operation| operation.place())
         .collect();
     let original = format!(
-        r#"{{"version":4,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
+        r#"{{"version":5,"message":{{"set":[{{"id":"{EDGE}","text":null}},{{"id":"{GROUP}","text":"SKUPINA"}}]}}}}"#
     );
     let mut random = Random(0x0BAD_5EED);
     let mut accepted = 0;

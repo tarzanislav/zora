@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::catalog::{Edition, Setting};
+use crate::catalog::{Edition, Operation, Setting, StartupOperation};
 use crate::record::Change;
 use crate::state::{Place, State};
 use crate::system::{Reading, System, SystemError, Windows};
@@ -127,6 +127,15 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
         return Status::AlreadySet;
     }
     for operation in &setting.operations {
+        // Jediné miesto, kde sa o zákaze rozhoduje; plán aj vykonanie idú cezeň v oboch častiach.
+        let guard = match operation {
+            Operation::Startup(StartupOperation { guard, .. }) => *guard,
+            _ => None,
+        };
+        if let Some(reason) = guard {
+            left_out.push(reason.to_owned());
+            continue;
+        }
         let Some(place) = operation.place() else {
             return Status::Unknown("ZORA tento úkon ešte nevie vykonať".to_owned());
         };

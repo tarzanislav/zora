@@ -28,6 +28,7 @@ pub fn group(programs: &[Program]) -> Option<GroupView> {
         name: "Programy".to_owned(),
         settings: programs.iter().map(view).collect(),
         programs: true,
+        ..GroupView::default()
     })
 }
 
@@ -35,10 +36,8 @@ fn view(program: &Program) -> SettingView {
     SettingView {
         id: program.id.clone(),
         name: program.name.clone(),
-        recommended: false,
         description: program.description.clone(),
         side_effect: program.side_effect.clone(),
-        notes: Vec::new(),
         facts: vec![
             // Najdlhší údaj je prvý, má vo všetkých vzhľadoch najviac miesta.
             ("Licencia", program.license.clone()),
@@ -54,13 +53,11 @@ fn view(program: &Program) -> SettingView {
             format!("názov súboru v priečinku {BESIDE}: {}", program.file_name()),
         ],
         computer: true,
-        takes_effect: None,
-        field: None,
-        drive: None,
         program: Some(ProgramView {
             section: program.section.clone(),
             size: program.size,
         }),
+        ..SettingView::default()
     }
 }
 

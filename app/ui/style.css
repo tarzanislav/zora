@@ -220,13 +220,24 @@ main {
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 6px;
+
+  /* V úzkom okne sa radšej zalomí nápis tlačidla než slovo v nadpise. */
+  h2 {
+    overflow-wrap: break-word;
+  }
 }
 
 .whole {
   padding-right: 0;
 }
 
-/* Pod zoznamom programov je ich odinštalovanie a koľko sa z vybraných stiahne. */
+/* Čo pridala alebo odobrala ZORA, sa vracia tlačidlom pod zoznamom. */
+.remove {
+  align-self: flex-start;
+  margin: 6px 0 0 -10px;
+}
+
+/* Pod programami je pri ňom aj to, koľko sa z vybraných stiahne. */
 .under {
   padding-top: 6px;
   display: flex;
@@ -238,8 +249,38 @@ main {
 
 .under .remove {
   flex: initial;
-  margin-left: -10px;
+  align-self: auto;
+  margin-top: 0;
   text-align: left;
+}
+
+/* Skupina, ktorá má okrem zoznamu ešte úvod alebo riadok pod ním. V úzkom okne ide jej tlačidlo pod názov,
+   nech sa názov neláme uprostred slova. */
+:root:not([data-look="tiles"]) .group:has(> .intro, > .under) .heading {
+  flex-wrap: wrap;
+  gap: 0 12px;
+
+  .whole {
+    padding-left: 0;
+  }
+}
+
+/* V nízkom okne by na zoznam neostalo miesto, preto sa posúvajú spolu. Dlaždice sa tak posúvajú vždy. */
+@media (max-height: 640px) {
+  :root:not([data-look="tiles"]) .group:has(> .intro, > .under) {
+    /* Zoznam má okraje posunuté von, na tie treba miesto. */
+    margin-inline: -10px;
+    padding-inline: 10px;
+    overflow-y: auto;
+
+    > * {
+      flex: none;
+    }
+
+    ul {
+      overflow: visible;
+    }
+  }
 }
 
 .download {

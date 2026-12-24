@@ -30,9 +30,20 @@ if ($Nazvy) { exit 0 }
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings.operations }
 $register = $katalog | ForEach-Object { $_.registry; $_.policy } | Where-Object { $_ }
 $sluzby = $katalog | ForEach-Object { $_.service } | Where-Object { $_ }
+# Aplikácie zo Store na tomto konte. Get-AppxPackage povie to isté, ale trvá pol minúty; zhodu skúša
+# skúška v Ruste. Priečinok v profile ani register konta nestačia, vznikajú až neskôr.
+Add-Type -Namespace Zora -Name Balik -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetPackagesByPackageFamily(string rodina, ref uint pocet, IntPtr mena, ref uint dlzka, IntPtr text);'
+function MaAplikaciu([string] $rodina) {
+    [uint32] $pocet = 0
+    [uint32] $dlzka = 0
+    $null = [Zora.Balik]::GetPackagesByPackageFamily($rodina, [ref] $pocet, [IntPtr]::Zero, [ref] $dlzka, [IntPtr]::Zero)
+    $pocet -gt 0
+}
+$pozadie = $katalog | ForEach-Object { $_.'background-app'.package } | Where-Object { $_ -and (MaAplikaciu $_) }
 if ($Ciel) {
     foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
     foreach ($s in $sluzby) { "katalog sluzba $($s.name) = Disabled Stopped" }
+    foreach ($b in $pozadie) { "pozadie $b = 1 1 1 0 0" }
     exit 0
 }
 
@@ -85,6 +96,10 @@ foreach ($kluc in $register | Where-Object { $_.hive -eq 'HKLM' -and $_.key -lik
 foreach ($s in $sluzby) {
     $je = Get-CimInstance Win32_Service -Filter "Name='$($s.name)'"
     "katalog sluzba $($s.name) = $(if ($je) { "$($je.StartMode) $($je.State)$(if ($je.DelayedAutoStart) { ' oneskorene' })" } else { 'nie je' })"
+}
+foreach ($b in $pozadie) {
+    $k = Get-Item -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications\$b" -ErrorAction SilentlyContinue
+    "pozadie $b = $(if ($k) { ('DisabledByUser', 'Disabled', 'SleepDisabled', 'IgnoreBatterySaver', 'SleepIgnoreBatterySaver' | ForEach-Object { $k.GetValue($_, '-') }) -join ' ' } else { 'nie je' })"
 }
 "disk = $((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$env:SystemDrive'").VolumeName)"
 Hodnota 'lepkave' 'HKCU:\Control Panel\Accessibility\StickyKeys' 'Flags'

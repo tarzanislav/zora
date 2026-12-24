@@ -78,7 +78,7 @@ function BezZapisu([string] $kto) { $pred = $odcitane; Rovnake $subory (Subory) 
 
 # ---- stav ----
 
-$konta = '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky|lepkave|katalog HKCU)'
+$konta = '^(pripony|obsah|minimalizacia|maska|efekty|ikony|zvuky|lepkave|pozadie|katalog HKCU)'
 function Cast([string] $stav, [bool] $konto) { ($stav -split "`r?`n" | Where-Object { ($_ -match $konta) -eq $konto }) -join "`n" }
 function Rozdiel([string] $a, [string] $b) { (Compare-Object ($a -split "`r?`n") ($b -split "`r?`n") | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ' }
 function Rovnake([string] $caka, [string] $je, [string] $naco) { Over ($caka -eq $je) "${naco}: $(Rozdiel $caka $je)" }
@@ -111,6 +111,9 @@ try {
     Copy-Item $Zora "$vedla\Zora.exe"
     tzutil /s 'Pacific Standard Time'
     PripravKonto
+    # Na čistom stroji je vypnutá; ZORA ju má mať čo zakázať. Po desiatich minútach nečinnosti sa zastaví sama.
+    Set-Service RemoteRegistry -StartupType Automatic
+    Restart-Service RemoteRegistry
     $pred = StavPocitaca
     Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
 
@@ -263,6 +266,27 @@ try {
     $text = Zaznam $profil
     Over ($kod -eq '2' -and $text -match 'Sieťový disk sa bez otázok nepripája' -and $text -notmatch 'meno-konta|adresar') "profil so sieťovým diskom: kód $kod, $text"
     $dobre.Add('sieťový disk v profile: vynechaný s vysvetlením, cesta ani meno v zázname nie sú')
+
+    # ---- programy po štarte: použijú sa iba tie, ktoré tu sú ----
+    $programy = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/programy.ps1" @args) }
+    & $programy '-Vytvor' | Out-Null
+    try {
+        $predStartom = & $programy
+        Set-Content "$vedla\Start.json" '{ "format": 1, "volby": [{ "id": "konto.run:ZoraSkuska\\konto žltá" }, { "id": "pocitac.run32:ZoraSkuska 32" }, { "id": "konto.run:Iný počítač" }, { "id": "pocitac.run:SecurityHealth" }] }'
+        $kod = BezOtazok '--bez-otazok Start'
+        $text = Zaznam $profil
+        $nove = @(& $programy | Where-Object { $_ -notin $predStartom })
+        Over ($kod -eq '0' -and $nove.Count -eq 2 -and -not ($nove -notmatch '= Binary 3 0 0 0 ')) "programy z profilu: kód $kod, $($nove -join '; '), $text"
+        Over ($text -match 'chráni počítač' -and $text -match 'taký program nespúšťa') "záznam nehovorí, čo sa vynechalo: $text"
+        VratOknom
+        Over (-not (Compare-Object $predStartom (& $programy))) 'programy po štarte sa nevrátili presne'
+        $kod = AkoSpravca '--bez-otazok Start'
+        $nove = @(& $programy | Where-Object { $_ -notin $predStartom })
+        Over ($kod -eq 6 -and "$nove" -match '^HKLM.*Run32 \[ZoraSkuska 32\] = Binary 3 0 0 0 [\d ]+$') "programy z profilu ako správca: kód $kod, $($nove -join '; '), $(Vysledok)"
+        VratOknom
+        Over (-not (Compare-Object $predStartom (& $programy))) 'programy po štarte sa po behu správcu nevrátili presne'
+    } finally { & $programy '-Zmaz' | Out-Null; Remove-Item "$vedla\Start.json" -ErrorAction SilentlyContinue }
+    $dobre.Add('programy po štarte z profilu: vypnuté iba tie, ktoré tu sú, ochrana nedotknutá, kód 0; ako správca iba počítač, kód 6')
 
     # ---- zlý profil a zlé zadanie ----
     Set-Content "$vedla\Heslo.json" '{ "format": 1, "heslo": "<tajne-7>", "volby": [] }'

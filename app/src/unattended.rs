@@ -16,6 +16,7 @@ use zora_core::catalog::{Catalog, Scope, Setting};
 use zora_core::choice::choose;
 use zora_core::profile::{Loaded, check_name};
 use zora_core::programs::PREFIX;
+use zora_core::startup::{Item, find};
 use zora_helper::Session;
 
 use crate::diary;
@@ -108,6 +109,9 @@ pub fn perform(
     let chosen: Vec<&Setting> = settings.iter().collect();
     // Ešte pred behom, potom by pôvodný názov počítača už nebolo odkiaľ zistiť.
     let hidden = hidden(&host, typed(&chosen));
+    let texts = chosen.iter().filter_map(|setting| setting.text());
+    let texts: Vec<String> = texts.map(|(_, text)| text.to_owned()).collect();
+    let _typing = diary::Typing::new(&texts);
     let summary = if only_show {
         let skipped = session.account.as_ref().err().map(String::as_str);
         show(&chosen, &host, skipped)
@@ -115,6 +119,7 @@ pub fn perform(
         match set(
             session,
             &chosen,
+            &[],
             &[],
             &host,
             &AtomicBool::new(false),
@@ -154,15 +159,19 @@ fn result(host: &Host<'_>, code: u8, lines: &[String], hidden: &Hidden) -> Strin
 
 /// Čo sa nepodarilo a prečo; voľby s rovnakým dôvodom sú spolu.
 fn missed(summary: &Summary, hidden: &Hidden) -> Vec<String> {
-    let mut reasons: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
+    let mut reasons: BTreeMap<(&str, &str), Vec<String>> = BTreeMap::new();
     for row in summary.rows.iter().filter(|row| is_missed(row.kind)) {
         let reason = row.reason.as_deref().unwrap_or_default();
         reasons
             .entry((row.label, reason))
             .or_default()
-            .push(&row.id);
+            // V označení programu po štarte je jeho názov a v tom môže byť meno konta.
+            .push(match Item::parse(&row.id) {
+                Some(_) => hidden.clean(&row.id),
+                None => row.id.clone(),
+            });
     }
-    let line = |((label, reason), ids): ((&str, &str), Vec<&str>)| {
+    let line = |((label, reason), ids): ((&str, &str), Vec<String>)| {
         let reason = if reason.is_empty() {
             String::new()
         } else {
@@ -232,6 +241,15 @@ fn leave_out(name: &str, loaded: &mut Loaded, catalog: &[Setting]) -> Vec<String
         );
     }
     let before = choices.len();
+    choices.retain(|choice| !choice.id.starts_with(zora_core::apps::PREFIX));
+    if choices.len() < before {
+        problems.push(
+            "Aplikácie sa bez otázok neodoberajú, zmazanie ich údajov musí niekto potvrdiť. Odober ich \
+             v okne."
+                .to_owned(),
+        );
+    }
+    let before = choices.len();
     let own = |text: &str| text.to_lowercase() == name.to_lowercase();
     choices.retain(|choice| !is_unique(choice, catalog) || choice.text.as_deref().is_some_and(own));
     if choices.len() < before {
@@ -256,8 +274,8 @@ fn is_missed(kind: Kind) -> bool {
 /// Návratový kód podľa toho, čo po behu platí.
 fn judge(summary: &Summary, host: &Host<'_>, elevated: bool) -> u8 {
     let in_computer = |id: &str| {
-        let mut catalog = host.words.catalog.iter();
-        catalog.any(|setting| setting.id == id && setting.scope == Scope::Computer)
+        let setting = find(host.words.catalog, id);
+        setting.is_some_and(|setting| setting.scope == Scope::Computer)
     };
     let all = summary
         .rows

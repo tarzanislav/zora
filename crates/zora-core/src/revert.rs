@@ -7,6 +7,7 @@ use crate::Progress;
 use crate::apply::OTHER_PART;
 use crate::catalog::{Scope, Setting};
 use crate::record::{Change, Entry, Record};
+use crate::startup::find;
 use crate::state::{Place, ServiceState, State};
 use crate::system::{Reading, System, change};
 
@@ -128,10 +129,7 @@ fn permitted_place(
     entry: &Entry,
     step: &Change,
 ) -> Result<Place, &'static str> {
-    let setting = catalog
-        .iter()
-        .find(|setting| setting.id == entry.setting)
-        .ok_or("také nastavenie v katalógu nie je")?;
+    let setting = find(catalog, &entry.setting).ok_or("také nastavenie v katalógu nie je")?;
     if setting.scope != scope {
         return Err(OTHER_PART);
     }

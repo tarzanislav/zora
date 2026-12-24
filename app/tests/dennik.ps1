@@ -171,7 +171,7 @@ try {
     $sprava = @(Get-ChildItem "$vedla\logy\sprava-*")
     Over ($sprava.Count -eq 1 -and $sprava[0].Name -match "^sprava-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}\.txt$") "správy: $($sprava.Name -join ', ')"
     $text = BezMien (Precitaj $sprava[0].FullName) $sprava[0].Name
-    Obsahuje $text 'správa pre vývojára', 'Okno zmizlo\. Konto <konto>\.', '^===== Voľby a programy =====', '^pocitac\.casove-pasmo – Treba zmeniť', '^Procesor: ', '^===== Záznam log-<počítač>-', '^===== Denník dennik-<počítač>-', 'koniec v ňom chýba'
+    Obsahuje $text 'správa pre vývojára', 'Okno zmizlo\. Konto <konto>\.', '^===== Voľby, programy a aplikácie =====', '^pocitac\.casove-pasmo – Treba zmeniť', '^odobraté aplikácie: žiadne', '^Procesor: ', '^===== Záznam log-<počítač>-', '^===== Denník dennik-<počítač>-', 'koniec v ňom chýba'
     Over (([regex]::Matches($text, '(?m)^===== Denník ')).Count -eq 2) 'v správe nie sú dva denníky'
     if ($Priklad) { Copy-Item $sprava[0].FullName $Priklad }
     Stlac (Tlacidlo '^Ukázať súbor$')

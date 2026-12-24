@@ -21,19 +21,23 @@
 
   /*
    * Každá skupina je rodina pastelových odtieňov, ktorými jej dlaždice plynule prechádzajú: modrá,
-   * zelená, slnečná, ružová, fialová, tyrkysová, jarná zelená, koralová, orgovánová. Text je na
-   * všetkých tmavý. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek. Programy nie sú
+   * zelená, slnečná, ružová, fialová, tyrkysová, jarná zelená, broskyňová, orchideová a ďalšie. Text je
+   * na všetkých tmavý. Odtieň určuje iba poradie, skupín preto môže byť koľkokoľvek. Programy nie sú
    * nastavenia, preto sú bledšie než ostatné.
    */
   .group,
   .group li,
   #parts i,
   #sheet tbody {
-    /* Krok 79° dá susedným skupinám rôzne farby a deviatim takmer rovnaké rozostupy. */
-    --hue: calc(236deg - 79deg * var(--group) + 26deg * var(--place));
-    --light: calc(87.5% - 3% * var(--place));
-    --dusk: calc(var(--light) - 3.5%);
-    --chroma: calc(0.082 - 0.05 * var(--calm));
+    /* Tri štrnástiny kruhu: susedné skupiny sú vždy iné a odtiene sa začnú opakovať až po štrnástich. */
+    --hue: calc(236deg - 360deg * 3 / 14 * var(--group) + 22deg * var(--place));
+    /* Žltá a žltozelená sú o niečo svetlejšie, inak by vyzerali olivovo. */
+    --sun: max(0, cos(var(--hue) - 108deg));
+    /* Skupiny s najbližším odtieňom majú jedna párne a druhá nepárne poradie, preto sa líšia aj svetlosťou. */
+    --deep: calc(1.2% - 1.2% * cos(180deg * var(--group)));
+    --light: calc(87% - var(--deep) - 2% * var(--place) + 6.5% * var(--sun));
+    --dusk: calc(var(--light) - 3.5% + 3% * var(--sun));
+    --chroma: calc(0.09 - 0.056 * var(--calm));
     --tint: light-dark(
       oklch(var(--light) var(--chroma) var(--hue)),
       oklch(var(--dusk) var(--chroma) var(--hue))

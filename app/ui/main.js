@@ -12,7 +12,7 @@ const byId = (id) => document.getElementById(id);
 const settings = new Map();
 const groups = [];
 let picked;
-/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -uninstall, -restart. */
+/** Čo okno ukazuje: choice, preview, work, summary alebo potvrdenie: confirm, confirm-undo, -close, -uninstall, -restore, -restart. */
 let mode = "choice";
 /** Voľby v náhľade alebo v potvrdení tak, ako sa pošlú programu. */
 let previewed = [];
@@ -71,6 +71,9 @@ const wrongNames = () => [...settings.values()].filter(isWrong).map(({ view }) =
 const canChoose = (setting) =>
   applies(setting) && (!hasFields(setting) || (isWritten(setting) && !isWrong(setting)));
 const isChosen = (setting) => setting.chosen && canChoose(setting);
+/** Slovo pre stav. Pri programoch po štarte je to rada, čo s nimi. */
+const labelOf = ({ view, finding }) =>
+  view.labels.find(([kind]) => kind === finding.kind)?.[1] ?? finding.label;
 /** Pri celej skupine: voľba je zaškrtnutá, alebo je namiesto nej zaškrtnutá tá, ktorá ju vylučuje. */
 const isSettled = (setting) => isChosen(setting) || setting.rivals.some(isChosen);
 /** Zaškrtne alebo odškrtne voľbu. S tou, ktorá sa s ňou vylučuje, zaškrtnutá ostať nemôže. */
@@ -81,6 +84,9 @@ function choose(setting, on) {
   remark = dropped.map(({ view }) => `„${view.name}“ sa odškrtla, obe naraz neplatia.`).join(" ");
 }
 
+/** Čo prepína tlačidlo celej skupiny; z programov po štarte iba tie, ktoré ZORA navrhuje vypnúť. */
+const isWhole = (setting) => canChoose(setting) && setting.view.suggested !== false;
+
 const choiceOf = ({ view, field }) => ({ id: view.id, text: field?.value || null });
 const chosen = () => [...settings.values()].filter(isChosen);
 
@@ -90,7 +96,7 @@ const chosen = () => [...settings.values()].filter(isChosen);
  * Skupina má tlačidlo v zozname skupín a vlastný zoznam volieb. Vidno iba zoznam otvorenej skupiny,
  * v Dlaždiciach všetky naraz.
  */
-function addGroup({ name, settings: views, programs }) {
+function addGroup({ name, settings: views, programs, cleanup }) {
   const amounts = [element("span", "chosen"), element("span", "chosen")];
   const button = element("button", "", element("span", "", name), amounts[0]);
   button.type = "button";
@@ -103,7 +109,7 @@ function addGroup({ name, settings: views, programs }) {
   const heading = element("div", "heading", title, amounts[1], whole);
   const section = element("section", "group", heading, list);
   section.setAttribute("aria-labelledby", title.id);
-  const added = { button, amounts, whole, section, programs, order: groups.length, settings: [] };
+  const added = { button, amounts, whole, section, programs, cleanup, order: groups.length, settings: [] };
   paint(section, added, 0);
   added.settings = views.map((view, order) => addSetting(view, added, order / views.length));
   let part;
@@ -122,12 +128,13 @@ function addGroup({ name, settings: views, programs }) {
     added.download = element("p", "download");
     section.append(element("div", "under", remove, added.download));
   }
+  if (cleanup) addCleanup(added, cleanup);
   button.addEventListener("click", () => {
     pick(added.settings[0]);
     list.scrollTop = 0;
   });
   whole.addEventListener("click", () => {
-    const free = added.settings.filter(canChoose);
+    const free = added.settings.filter(isWhole);
     const on = !free.every(isSettled);
     for (const setting of free) if (!on || !isSettled(setting)) choose(setting, on);
     refresh();
@@ -335,6 +342,8 @@ function pick(setting) {
   picked.row.classList.add("picked");
   picked.group.section.classList.add("open");
   picked.group.button.setAttribute("aria-current", "true");
+  // V nízkom okne sa zoznam skupín posúva a otvoriť ju mohol aj odkaz z návrhu.
+  picked.group.button.scrollIntoView({ block: "nearest" });
   drawAbout();
   byId("about").scrollTop = 0;
 }
@@ -348,7 +357,8 @@ function drawAbout() {
   const section = (title, ...content) => element("div", "", element("h3", "", title), ...content);
 
   const now = element("div", "now", element("h3", "", "Stav"));
-  now.append(element("p", `state ${finding?.kind ?? ""}`, finding ? sentence(finding) : waiting()));
+  const state = finding && sentence({ label: labelOf(picked), reason: finding.reason });
+  now.append(element("p", `state ${finding?.kind ?? ""}`, state ?? waiting()));
   if (finding?.values.length) {
     const values = finding.values.map(([name, value]) => ({ name, from: value, to: value }));
     const rows = together(values).map(({ names, from }) =>
@@ -377,6 +387,7 @@ function drawAbout() {
     element("dt", "", title),
     element("dd", "", value),
   ]);
+  if (isStartup(picked)) facts.push(element("dt", "", "Podpis súboru"), signatureOf(picked));
   // Najprv to najdôležitejšie, aby ho bolo vidno bez posúvania aj v malom okne.
   byId("about").replaceChildren(
     name,
@@ -419,11 +430,11 @@ const buttons = {
   "show-log": ["summary"],
   show: ["choice"],
   close: ["summary"],
-  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restart", "summary"],
+  back: ["preview", "confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restore", "confirm-restart", "summary"],
   retry: ["summary"],
   restart: ["summary"],
   run: ["choice", "preview"],
-  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restart"],
+  confirm: ["confirm", "confirm-undo", "confirm-close", "confirm-uninstall", "confirm-restore", "confirm-restart"],
   // Ukáže sa, iba kým sa niečo sťahuje.
   stop: [],
 };
@@ -454,8 +465,8 @@ function drawSheet(title, lines, [from, to], rows) {
   table.parentElement.scrollTop = 0;
 }
 
-/** Voľba zo záznamu staršej ZORY už v katalógu byť nemusí. */
-const viewOf = (id) => settings.get(id)?.view ?? { id, name: id };
+/** Voľba zo záznamu staršej ZORY ani odinštalovaný program v zozname byť nemusia. */
+const viewOf = (id) => settings.get(id)?.view ?? { id, name: id.slice(id.indexOf(":") + 1) };
 
 /** Každá zmenená časť má vlastný riadok, názov a stav voľby sú pri nich iba raz. */
 function sheetRow(finding) {
@@ -478,8 +489,8 @@ function sheetRow(finding) {
   const name = element("th", "", view.name);
   name.scope = "rowgroup";
   const state = element("td", "", element("span", `state ${finding.kind}`, finding.label));
-  // Program je vždy v počítači a hovorí to už jeho stav.
-  if (group && !group.programs) {
+  // Program je vždy v počítači, aplikácia v konte a hovorí to už ich stav.
+  if (group && !group.programs && !group.cleanup) {
     state.append(element("small", "", view.computer ? "v počítači" : "v konte"));
   }
   if (["change", "changed"].includes(finding.kind) && view.takes_effect) {
@@ -502,13 +513,13 @@ async function preview(ids, confirm) {
   if (busy || !ids.length || wrongNames().length) return;
   const choices = ids.map((id) => choiceOf(settings.get(id)));
   await inspect(ids);
-  const shown = ids.map((id) => settings.get(id));
+  const shown = withoutPointless(ids.map((id) => settings.get(id)));
   if (problem || shown.some((setting) => !setting.finding || isWrong(setting))) return;
   previewed = choices;
   const kind = (setting) => setting.finding.kind;
   const order = { change: 0, unknown: 1 };
   const rank = (setting) => order[kind(setting)] ?? 2;
-  const rows = shown.toSorted((a, b) => rank(a) - rank(b)).map(({ finding }) => finding);
+  const rows = shown.toSorted((a, b) => rank(a) - rank(b)).map(rowOf);
 
   const changed = shown.filter((setting) => kind(setting) === "change");
   const inComputer = changed.filter(({ view }) => view.computer).length;
@@ -527,7 +538,9 @@ async function preview(ids, confirm) {
   const account = accountProblem ? 0 : inAccount;
   const total = inComputer + account;
   const lines = [];
-  if (total) {
+  // Samé aplikácie: o nich hovorí upozornenie.
+  const removing = total > 0 && changed.every(isApp);
+  if (total && !removing) {
     const verb = plural.select(total) === "few" ? "Zmenia" : "Zmení";
     lines.push(`${verb} sa ${count(total, "voľba", "voľby", "volieb")}: ${where(account)}`);
   }
@@ -543,14 +556,18 @@ async function preview(ids, confirm) {
   }
   if (inComputer + unclear) lines.push("Windows sa pri tom opýta na povolenie.");
   if (!(total + unclear)) lines.push("Netreba zmeniť nič, všetko potrebné už je nastavené.");
-  drawSheet(total + unclear ? "Naozaj to nastaviť?" : "Netreba zmeniť nič", lines, NOW, rows);
-  byId("confirm").textContent = total
-    ? `Nastaviť ${count(total, "voľbu", "voľby", "volieb")}`
-    : "Skúsiť nastaviť";
+  const question = removing ? "Naozaj odobrať aplikácie?" : "Naozaj to nastaviť?";
+  drawSheet(total + unclear ? question : "Netreba zmeniť nič", lines, NOW, rows);
+  byId("confirm").textContent = removing
+    ? `Odobrať ${count(total, "aplikáciu", "aplikácie", "aplikácií")}`
+    : total
+      ? `Nastaviť ${count(total, "voľbu", "voľby", "volieb")}`
+      : "Skúsiť nastaviť";
   setMode(total + unclear ? "confirm" : "preview");
   if (mode === "preview") byId("run").hidden = true;
   const open = shown.find(({ drive }) => drive?.empty.checked);
-  if (open) byId("sheet-alert").textContent = `Pozor! ${open.finding.notes.join(" ")}`;
+  const alerts = [open ? `Pozor! ${open.finding.notes.join(" ")}` : "", cleanupWarning(changed)];
+  byId("sheet-alert").textContent = alerts.filter(Boolean).join(" ");
   asked = performance.now();
 }
 
@@ -622,10 +639,12 @@ async function work() {
   const undoing = mode !== "confirm";
   const close = mode === "confirm-close";
   const removing = mode === "confirm-uninstall";
+  const restoring = mode === "confirm-restore";
   busy = true;
   problem = "";
   const rows = previewed.map(({ id }) => ({ id, kind: "waiting", label: "Čaká", changes: [], notes: [] }));
-  drawSheet(removing ? "Odinštalujem" : undoing ? "Vraciam zmeny" : "Nastavujem", [], BEFORE, rows);
+  const title = removing ? "Odinštalujem" : restoring ? "Vraciam aplikácie" : undoing ? "Vraciam zmeny" : "Nastavujem";
+  drawSheet(title, [], BEFORE, rows);
   const bar = byId("progress");
   bar.value = 0;
   byId("step").textContent = "Pripravuje sa…";
@@ -638,8 +657,8 @@ async function work() {
   // Hlásenie môže dobehnúť aj po konci práce, vtedy už súhrn neprekreslí.
   channel.onmessage = (message) => mode === "work" && progress(message);
   try {
-    summary = removing
-      ? await invoke("uninstall", { progress: channel })
+    summary = removing || restoring
+      ? await invoke(removing ? "uninstall" : "restore", { progress: channel })
       : undoing
         ? await invoke("undo", { close, progress: channel })
         : await invoke("apply", { choices: previewed, drive, password, progress: channel });
@@ -753,7 +772,7 @@ function refresh() {
     box.checked = isChosen(setting);
     disable(box, !canChoose(setting));
     if (!["work", "summary"].includes(mode)) setting.part.className = box.checked ? "on" : "";
-    state.textContent = finding?.label ?? waiting();
+    state.textContent = finding ? labelOf(setting) : waiting();
     state.className = `state ${finding?.kind ?? ""}`;
     if (setting.field && finding) refreshField(setting);
     if (setting.drive && finding) refreshDrive(setting);
@@ -763,8 +782,9 @@ function refresh() {
       const spoken = element("span", "spoken", "vybrané ");
       amount.replaceChildren(spoken, `${members.filter(isChosen).length} z ${members.length}`);
     }
-    const free = members.filter(canChoose);
-    whole.textContent = free.every(isSettled) ? "Zrušiť celú skupinu" : "Označiť celú skupinu";
+    const free = members.filter(isWhole);
+    const what = members.some(isStartup) ? "navrhované" : "celú skupinu";
+    whole.textContent = free.every(isSettled) ? `Zrušiť ${what}` : `Označiť ${what}`;
     whole.hidden = !free.length;
     if (download) {
       const size = downloadOf(members.filter(isChosen));
@@ -974,20 +994,26 @@ document.addEventListener("contextmenu", (event) => event.preventDefault());
 // Odpoveď môže prísť skôr, než sa spustí profile.js; vtedy už bežať musí.
 new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
   .then(() => invoke("overview"))
-  .then((overview) => {
+  .then(async (overview) => {
     byId("version").textContent = `· verzia ${overview.version}`;
     const warnings = overview.warnings.map((text) => element("p", "", text));
     byId("warning-text").replaceChildren(...warnings);
     byId("warning").hidden = !warnings.length;
     accountProblem = overview.account_problem;
     startHelp(overview);
-    overview.groups.forEach(addGroup);
+    // Programy na inštaláciu a upratovanie nie sú nastavenia, idú až za programy po štarte.
+    const isLast = ({ programs, cleanup }) => programs || cleanup;
+    overview.groups.filter((group) => !isLast(group)).forEach(addGroup);
     for (const [one, other] of overview.rivals.map((pair) => pair.map((id) => settings.get(id)))) {
       one.rivals.push(other);
       other.rivals.push(one);
     }
     pick(groups[0].settings[0]);
+    busy = true;
     setMode("choice");
+    await loadStartup();
+    overview.groups.filter(isLast).forEach(addGroup);
+    busy = false;
     // Zora.json vedľa programu zmení predvolený výber ešte pred zistením stavu (profile.js).
     return startProfile();
   })

@@ -37,8 +37,10 @@ use crate::registry::Key;
 mod computer;
 mod connection;
 mod drive;
+mod packages;
 mod programs;
 mod signature;
+mod startup;
 
 const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";
 
@@ -782,10 +784,10 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     });
     for result in results.collect::<Vec<_>>() {
         let line = format!("{}: {:?}", result.setting.id, result.outcome);
-        // Server nemá všetky služby; voľba, ktorej nezostala žiadna, sa ho netýka.
+        // Server nemá všetky služby ani aplikácie; voľba, ktorej nezostala žiadna, sa ho netýka.
         let absent = matches!(result.outcome, Outcome::NotApplicable(_))
             && windows.edition.is_none()
-            && result.setting.group == "sluzby";
+            && ["sluzby", "pozadie"].contains(&result.setting.group.as_str());
         if result.outcome != Outcome::Changed && !absent {
             errors.push(line.clone());
         }
@@ -809,7 +811,10 @@ fn whole_catalog_is_set_and_reverted_exactly() {
         }
     }
     let goal = state_script(&["-Ciel"]);
-    let goal: Vec<_> = goal.iter().filter(|l| l.starts_with("katalog ")).collect();
+    let goal = goal
+        .iter()
+        .filter(|l| l.starts_with("katalog ") || l.starts_with("pozadie "));
+    let goal: Vec<_> = goal.collect();
     assert!(goal.len() > 40, "{goal:?}");
     for line in goal {
         // Služba, ktorú tento Windows nemá, sa vynechá.
@@ -835,7 +840,7 @@ fn whole_catalog_is_set_and_reverted_exactly() {
     for result in results.collect::<Vec<_>>() {
         let absent = matches!(result.outcome, Outcome::NotApplicable(_))
             && windows.edition.is_none()
-            && result.setting.group == "sluzby";
+            && ["sluzby", "pozadie"].contains(&result.setting.group.as_str());
         if result.outcome != Outcome::AlreadySet && !absent {
             errors.push(format!(
                 "druhý beh, {}: {:?}",

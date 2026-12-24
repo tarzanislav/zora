@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::drive::Drive;
 use crate::names::Named;
+use crate::startup::Item;
 
 /// Jeden súbor katalógu.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -89,6 +90,8 @@ pub enum Restart {
     Explorer,
     /// Odhlásiť a prihlásiť konto.
     SignOut,
+    /// Nič, týka sa to až ďalšieho prihlásenia.
+    NextSignIn,
     /// Reštartovať počítač.
     Computer,
 }
@@ -117,6 +120,17 @@ pub enum Edition {
     Education,
     /// Enterprise.
     Enterprise,
+}
+
+impl Edition {
+    /// Všetky edície.
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Home,
+        Self::Pro,
+        Self::ProEducation,
+        Self::Education,
+        Self::Enterprise,
+    ];
 }
 
 impl fmt::Display for Edition {
@@ -159,6 +173,11 @@ pub enum Operation {
     NetworkLogin(NetworkLoginOperation),
     /// Pripojenie sieťového adresára ako disku.
     NetworkDrive(NetworkDriveOperation),
+    /// Aplikácia zo Store nesmie bežať na pozadí, voľba „Nikdy“ v Nastaveniach.
+    BackgroundApp(BackgroundOperation),
+    /// Vypnutie programu po štarte. V katalógu byť nemôže, pozri [`crate::startup`].
+    #[serde(skip)]
+    Startup(StartupOperation),
     /// Úkon, ktorý má v programe vlastný kód.
     Special(SpecialOperation),
 }
@@ -368,6 +387,25 @@ pub struct NetworkDriveOperation {
     /// Overené údaje, pozri [`crate::drive`]. Kým chýbajú, voľba nemení nič.
     #[serde(skip)]
     pub drive: Option<Drive>,
+}
+
+/// Zákaz behu na pozadí pre jednu aplikáciu prihláseného konta.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundOperation {
+    /// Názov pre človeka, napríklad „Počasie“.
+    pub label: String,
+    /// Rodinné meno balíka.
+    pub package: String,
+}
+
+/// Vypnutie jednej položky, ktorá sa spúšťa po prihlásení.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupOperation {
+    /// Ktorá položka.
+    pub item: Item,
+    /// Prečo ju ZORA nevypne. Vrátiť sa dá aj taká.
+    pub guard: Option<&'static str>,
 }
 
 /// Úkony s vlastným kódom, ktoré sa nedajú vyjadriť inou operáciou. Tu je iba ich pevný zoznam;

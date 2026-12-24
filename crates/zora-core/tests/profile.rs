@@ -461,29 +461,57 @@ fn profile_name_is_never_a_path() {
 }
 
 #[test]
-fn program_is_saved_by_its_id_alone() {
-    let list = include_str!("programs.rs").split("r#\"").nth(1).unwrap();
-    let list = list.split("\"#").next().unwrap();
-    let list = format!(r#"{{ "format": 1, "number": 1, "programs": [{list}] }}"#);
-    let programs = zora_core::programs::load("vzor.json", &list)
-        .unwrap()
-        .programs;
-    let profile = |entry: &str| {
-        let text = format!(r#"{{ "format": 1, "volby": [{{ "id": "program.vzor"{entry} }}] }}"#);
-        Profile::read(text.as_bytes(), &catalog(), &programs)
-    };
-    let loaded = profile("").unwrap();
-    assert!(loaded.unknown.is_empty() && loaded.profile.choices.len() == 1);
-    let text = loaded.profile.to_json(&catalog(), &programs).unwrap();
-    assert!(text.contains("program.vzor") && !text.contains("example.com"));
-    for wrong in [
-        r#", "text": "/D=C:\\inde""#,
-        r#", "cesta": "x""#,
-        r#", "adresa": "x""#,
-    ] {
-        assert!(profile(wrong).unwrap_err().contains("nepatrí"), "{wrong}");
+fn programs_and_apps_are_saved_by_their_id_alone() {
+    let others = [("program.vzor", "Vzor"), ("aplikacia.vzor", "Hra")];
+    for (id, name) in others {
+        let profile = |entry: &str| {
+            let text = format!(r#"{{ "format": 1, "volby": [{{ "id": "{id}"{entry} }}] }}"#);
+            Profile::read(text.as_bytes(), &catalog(), &others)
+        };
+        let loaded = profile("").unwrap();
+        assert!(loaded.unknown.is_empty() && loaded.profile.choices.len() == 1);
+        let text = loaded.profile.to_json(&catalog(), &others).unwrap();
+        assert!(text.contains(id) && !text.contains(name));
+        for wrong in [
+            r#", "text": "/D=C:\\inde""#,
+            r#", "cesta": "x""#,
+            r#", "adresa": "x""#,
+        ] {
+            let problem = profile(wrong).unwrap_err();
+            assert!(
+                problem.contains("nepatrí") && problem.contains(name),
+                "{wrong}"
+            );
+        }
+        // Čo táto verzia nepozná, sa vynechá a povie sa to.
+        let other = Profile::read(text.as_bytes(), &catalog(), &[]).unwrap();
+        assert!(other.left_out().is_some() && other.profile.choices.is_empty());
     }
-    // Program, ktorý táto verzia nepozná, sa vynechá a povie sa to.
-    let other = Profile::read(text.as_bytes(), &catalog(), &[]).unwrap();
-    assert!(other.left_out().is_some() && other.profile.choices.is_empty());
+}
+
+/// Názvy programov po štarte sú v profile tak, ako ich má Windows; či na počítači sú, rieši až beh.
+#[test]
+fn startup_programs_are_kept_by_name() {
+    let id = |id: &str| serde_json::to_string(id).unwrap();
+    let entry = |name: &str| format!(r#"{{"id":{}}}"#, id(name));
+    let names = [r"konto.run:C:\Žltý\kôň", "pocitac.priecinok:Odkaz.lnk"];
+    let loaded = with(&names.map(entry).join(",")).unwrap();
+    assert!(loaded.unknown.is_empty());
+    let ids: Vec<_> = loaded.profile.choices.iter().map(|own| &own.id).collect();
+    assert_eq!(ids, names);
+    let text = loaded.profile.to_json(&catalog(), &[]).unwrap();
+    assert_eq!(read(&text).unwrap(), loaded);
+
+    for wrong in [
+        "konto.run:",
+        "konto.runonce:X",
+        "konto.run:a\u{202e}b",
+        "konto.run: a",
+    ] {
+        assert!(with(&entry(wrong)).is_err(), "{wrong}");
+    }
+    assert!(with(&[entry("konto.run:X"), entry("konto.run:X")].join(",")).is_err());
+    // Chyba povie, kde je, nie čo v súbore stojí.
+    let secret = with(r#"{"id":"konto.run:Tajné","text":"a"}"#).unwrap_err();
+    assert!(secret.contains("Program po štarte (voľba č. 1)") && !secret.contains("Tajné"));
 }

@@ -13,11 +13,11 @@ use zora_core::catalog::Catalog;
 use zora_core::choice::Choice;
 use zora_helper::{Records, Session};
 
-use crate::log::{Hidden, create, dated, listed};
+use crate::log::{Hidden, create, dated, forget_old, listed};
 use crate::program::{Program, local_time};
 use crate::run::{self, Host};
 use crate::view::{Finding, inspect};
-use crate::{diary, log, site};
+use crate::{apps, diary, log, site};
 
 /// Jediný parameter, s ktorým ZORA vytvorí správu bez okna.
 pub const SWITCH: &str = "--sprava";
@@ -28,6 +28,9 @@ pub const LIMIT: usize = 2 * 1024 * 1024;
 const MAX_LOG: usize = 200 * 1024;
 /// Najdlhšia poznámka človeka v znakoch.
 const MAX_NOTE: usize = 1000;
+/// Začiatok názvu súboru a koľko správ sa uchová na každom mieste.
+const PREFIX: &str = "sprava";
+pub const KEEP: usize = 20;
 const LOGS: usize = 3;
 const DIARIES: usize = 2;
 /// Koľko behov a chýb sa vymenuje.
@@ -82,7 +85,7 @@ impl Report {
 /// Čo z Windows do správy patrí a čo sa nedá zistiť z [`Host`].
 pub struct Facts<'a> {
     pub site: &'a site::Site,
-    /// Stav všetkých volieb a programov.
+    /// Stav všetkých volieb, programov a aplikácií.
     pub findings: Result<Vec<Finding>, String>,
     /// Výsledok posledného behu správcu a posledný pád skrytej časti.
     pub last_texts: [Option<String>; 2],
@@ -167,7 +170,7 @@ pub fn build(session: &Session<'_>, host: &Host<'_>, facts: &Facts<'_>, note: &s
     }
     report.line(&computer.verdict());
 
-    report.title("Voľby a programy");
+    report.title("Voľby, programy a aplikácie");
     match &facts.findings {
         Ok(findings) => findings.iter().for_each(|row| write_row(&mut report, row)),
         Err(error) => report.foreign(&format!("Nedajú sa zistiť: {error}")),
@@ -179,6 +182,7 @@ pub fn build(session: &Session<'_>, host: &Host<'_>, facts: &Facts<'_>, note: &s
         Err(reason) => report.foreign(&format!("konto: {reason}")),
     }
     write_records(&mut report, "počítač", &*session.computer);
+    write_removed(&mut report, host);
 
     let [last_run, last_error] = &facts.last_texts;
     if let Some(text) = last_run {
@@ -255,6 +259,22 @@ fn write_records(report: &mut Report, whose: &str, records: &dyn Records) {
         };
         report.foreign(&format!("    {time}: {}", diary::cut(&what, 4000)));
     }
+}
+
+/// Aplikácie, ktoré ZORA kontu odobrala. Majú vlastný záznam.
+fn write_removed(report: &mut Report, host: &Host<'_>) {
+    let Some(data) = &host.data else {
+        return;
+    };
+    let line = match apps::removed(&host.cleanup, data) {
+        Ok(removed) if removed.is_empty() => "žiadne".to_owned(),
+        Ok(removed) => {
+            let ids: Vec<String> = removed.into_iter().map(|(id, _)| id).collect();
+            ids.join(", ")
+        }
+        Err(error) => error,
+    };
+    report.foreign(&format!("odobraté aplikácie: {}", diary::cut(&line, 4000)));
 }
 
 /// Posledné záznamy behov: názov a text.
@@ -347,11 +367,7 @@ fn crash(xml: &str) -> String {
 
 /// Uloží správu. Radšej vedľa programu, odkiaľ sa ľahko odnesie, inak do profilu konta.
 pub fn save(host: &Host<'_>, text: &str) -> Result<PathBuf, String> {
-    let name = dated(
-        "sprava",
-        &host.computer,
-        local_time(None).unwrap_or(host.now),
-    );
+    let name = dated(PREFIX, &host.computer, local_time(None).unwrap_or(host.now));
     let mut reason = "niet kam".to_owned();
     if let Some(data) = &host.data {
         // Pri prvom spustení ešte nie je; ak nevznikne, povie to pokus nižšie.
@@ -363,7 +379,10 @@ pub fn save(host: &Host<'_>, text: &str) -> Result<PathBuf, String> {
             Ok(path)
         });
         match saved {
-            Ok(path) => return Ok(path),
+            Ok(path) => {
+                forget_old(parent, PREFIX, &host.computer, KEEP);
+                return Ok(path);
+            }
             Err(error) => reason = error.to_string(),
         }
     }
@@ -377,15 +396,16 @@ pub fn compose(
     site: &site::Site,
     note: &str,
 ) -> Result<String, String> {
-    program.with(catalog, 0, |session, host| {
+    program.with_startup(catalog, 0, |session, host| {
         let settings = host.words.catalog.iter().map(|setting| &setting.id);
         let programs = host.shop.programs.iter().map(|program| &program.id);
-        let choices = settings.chain(programs).map(|id| Choice {
+        let apps = host.cleanup.apps.iter().map(|app| &app.id);
+        let choices = settings.chain(programs).chain(apps).map(|id| Choice {
             id: id.clone(),
             text: None,
         });
         let choices = choices.collect();
-        let findings = inspect(catalog, host.words.system, &host.shop, choices, None);
+        let findings = inspect(host.words, &host.shop, &host.cleanup, choices, None);
         build(&session, host, &Facts::collect(site, findings), note)
     })
 }

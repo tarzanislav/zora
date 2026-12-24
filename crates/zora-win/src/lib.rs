@@ -1,7 +1,8 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
 //! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, sieťové
-//! disky a údaje k nim, prehľad počítača, reštart, stiahnutie, inštalácia a zoznam programov, práva,
-//! spojenie s druhou časťou programu a overenie podpisu.
+//! disky a údaje k nim, programy po štarte, aplikácie na pozadí, prehľad počítača, reštart, stiahnutie,
+//! inštalácia a zoznam programov, balíky aplikácií konta, práva, spojenie s druhou časťou programu
+//! a overenie podpisu.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA samu seba a s právami správcu
 //! overený inštalátor alebo odinštalátor ([`launch`]). Prieskumníka vie požiadať, aby ukázal súbor, ten
@@ -15,6 +16,7 @@
 #![cfg(windows)]
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod background;
 pub mod computer;
 pub mod console;
 mod desktop;
@@ -29,10 +31,12 @@ pub mod installed;
 pub mod launch;
 pub mod names;
 mod network;
+pub mod packages;
 pub mod pipe;
 mod power;
 mod privilege;
 pub mod process;
+mod program_file;
 pub mod records;
 mod registry;
 pub mod screen;
@@ -42,6 +46,7 @@ pub mod shell;
 pub mod shutdown;
 pub mod signature;
 mod sounds;
+pub mod startup;
 mod sticky_keys;
 #[cfg(test)]
 mod tests;
@@ -83,6 +88,8 @@ impl System for ThisComputer {
             Place::VolumeLabel => State::Label(volume::read()?),
             Place::NetworkLogin(server) => return drive::read_login(server),
             Place::NetworkDrive(letter) => return drive::read_drive(*letter),
+            Place::BackgroundApp(package) => return background::read(package),
+            Place::Startup(item) => return startup::read(item),
         };
         Ok(Reading::Found(state))
     }
@@ -124,6 +131,10 @@ impl System for ThisComputer {
                 drive::add(*letter, &connection.path)
             }
             (Place::NetworkDrive(letter), State::NetworkDrive(None)) => drive::remove(*letter),
+            (Place::BackgroundApp(package), State::BackgroundApp(now)) => {
+                background::write(package, now)
+            }
+            (Place::Startup(item), State::Startup(mark)) => startup::write(item, mark),
             _ => Err(SystemError::UnexpectedType),
         }
     }

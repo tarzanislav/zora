@@ -10,7 +10,12 @@ $Zora = (Resolve-Path $Zora).Path
 $koren = "$PSScriptRoot/../.."
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$koren/catalog/$_.json" -Raw | ConvertFrom-Json).settings }
 $programy = @((Get-Content "$koren/catalog/programy.json" -Raw | ConvertFrom-Json).programs)
-$pocetSkupin = (Get-Content "$koren/catalog/pocitac.json" -Raw | ConvertFrom-Json).groups.Count + [int] ($programy.Count -gt 0)
+$aplikacie = @((Get-Content "$koren/catalog/aplikacie.json" -Raw | ConvertFrom-Json).apps)
+$nazvy = @($katalog.name) + @($programy.name) + @($aplikacie.name)
+# Programy po štarte majú vlastnú skupinu v konte aj v počítači, ak tam nejaké sú.
+$poStarte = @(& pwsh -NoProfile -File "$koren/crates/zora-win/src/tests/programy.ps1") -notmatch 'StartupApproved|\[desktop\.ini\]'
+$skupinyStartu = @(if ($poStarte -match '^(HKCU|Startup)') { 'konto' }) + @(if ($poStarte -match '^(HKLM|CommonStartup)') { 'počítač' })
+$pocetSkupin = (Get-Content "$koren/catalog/pocitac.json" -Raw | ConvertFrom-Json).groups.Count + $skupinyStartu.Count + [int] ($programy.Count -gt 0) + [int] ($aplikacie.Count -gt 0)
 # Server katalóg nepozná, tam sa žiadna voľba netýka.
 $windows11 = (Get-CimInstance Win32_OperatingSystem).ProductType -eq 1
 
@@ -22,7 +27,7 @@ function Spusti {
     $hodiny.ElapsedMilliseconds
 }
 
-# Názov voľby → jej stav a či je zaškrtnutá. Dlaždice ukazujú všetky skupiny naraz.
+# Názov voľby, programu alebo aplikácie na odobratie → jej stav a či je zaškrtnutá. Dlaždice ukazujú všetky skupiny naraz.
 function Zoznam([switch] $Naraz) {
     $najdene = [ordered]@{}
     foreach ($skupina in $(if ($Naraz) { 0 } else { 0..($pocetSkupin - 1) })) {
@@ -34,7 +39,7 @@ function Zoznam([switch] $Naraz) {
         $volba = $null
         foreach ($cast in Obsah) {
             if ($cast.Druh -eq 'CheckBox') { $volba = $cast }
-            elseif ($volba -and $cast.Nazov -in $stavy) {
+            elseif ($volba -and $cast.Nazov -in $stavy -and $volba.Nazov -in $nazvy) {
                 $prepinac = $volba.Prvok.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
                 $najdene[$volba.Nazov] = "$($cast.Nazov)$(if ($prepinac.Current.ToggleState -eq 'On') { ', zaškrtnuté' })"
                 $volba = $null
@@ -49,14 +54,19 @@ function Vzhlad([string] $nazov) { Vyber 'Vzhľad okna' $nazov $vzhlady.IndexOf(
 
 $pred = StavPocitaca
 Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
+# Aplikácie, ktoré toto konto nemá, sa ho netýkajú.
+$chybaju = $katalog | Where-Object {
+    $balik = $_.operations[0].'background-app'.package
+    $balik -and $pred -notmatch "(?m)^pozadie $([regex]::Escape($balik)) ="
+} | ForEach-Object name
 try {
     $prvy = Spusti
 
     # ---- zoznam ----
     $najdene = Zoznam
     $prehlad = ($najdene.GetEnumerator() | ForEach-Object { "$($_.Key): $($_.Value)" }) -join '; '
-    $chyba = @($katalog.name) + @($programy.name) | Where-Object { -not $najdene.Contains($_) }
-    Over (-not $chyba -and $najdene.Count -eq $katalog.Count + $programy.Count) "v okne chýba: $($chyba -join ', '); vidno: $prehlad"
+    $chyba = $nazvy | Where-Object { -not $najdene.Contains($_) }
+    Over (-not $chyba -and $najdene.Count -eq $nazvy.Count) "v okne chýba: $($chyba -join ', '); vidno: $prehlad"
     # Voľby, do ktorých treba niečo napísať, sú prázdne a nezaškrtnuté.
     $sTextom = $katalog | Where-Object { @($_.operations[0].PSObject.Properties.Name)[0] -in 'text', 'network-login' } | ForEach-Object name
     Over (@($sTextom).Count -eq 4) "volieb s textom je $(@($sTextom).Count)"
@@ -64,19 +74,32 @@ try {
     $vybrane = @($katalog | Where-Object recommended).Count
     $zle = $najdene.Keys | Where-Object {
         $stav = $najdene[$_]
-        if ($_ -in $programy.name) { $stav -notin $stavyProgramov } # nikdy nie sú vopred zaškrtnuté
-        elseif (-not $windows11) { $stav -ne 'Netýka sa' }
+        # Programy a aplikácie nikdy nie sú vopred zaškrtnuté.
+        if ($_ -in $programy.name) { $stav -notin $stavyProgramov }
+        elseif ($_ -in $aplikacie.name) { $stav -notin $stavyAplikacii }
+        elseif (-not $windows11 -or $_ -in $chybaju) { $stav -ne 'Netýka sa' }
         elseif ($_ -in $sTextom) { $stav -ne 'Nezadané' }
         elseif ($_ -in $nezaskrtnute) { $stav -notmatch '^(Treba zmeniť|Už nastavené)$' }
         else { $stav -notmatch '^(Treba zmeniť|Už nastavené), zaškrtnuté$' }
     }
-    Over (-not $zle) "nečakaný stav volieb: $prehlad"
+    Over (-not $zle) "nečakaný stav volieb: $($zle -join ', '); vidno: $prehlad"
 
     if ($windows11) {
         Stlac (Tlacidlo '^Sieť')
         foreach ($dnes in (Get-CimInstance Win32_ComputerSystem).Workgroup, [Net.Dns]::GetHostName()) {
             $null = Pockaj 'dnešný názov pri poli' { (Texty) -contains "Dnes: $dnes" } 10
         }
+    }
+
+    # ---- programy po štarte: každý má radu a nič nie je zaškrtnuté ----
+    foreach ($skupina in $skupinyStartu) {
+        Stlac (Tlacidlo "^Po štarte: $skupina")
+        $null = Pockaj "programy po štarte, $skupina" { MaText '^Zaškrtnuté sa už samo nespustí' } 10
+        $programov = @($poStarte -match $(if ($skupina -eq 'konto') { '^(HKCU|Startup)' } else { '^(HKLM|CommonStartup)' })).Count
+        $policka = @(Prvky $druhy::CheckBox)
+        $rady = @(Texty | Where-Object { $_ -in 'Navrhujem vypnúť', 'Rozhodni sám', 'Ponechať', 'Ostáva', 'Vypnuté', 'Netýka sa' }).Count
+        Over ($policka.Count -eq $programov -and $rady -ge $programov) "skupina ${skupina}: programov $programov, políčok $($policka.Count), rád $rady"
+        Over (-not ($policka | Where-Object { $_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' })) 'program po štarte je vopred zaškrtnutý'
     }
 
     # ---- vzhľady: každý je inak rozložený a ukazuje tie isté voľby v rovnakom stave ----

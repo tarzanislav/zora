@@ -1,10 +1,11 @@
-//! Kontrola katalógu volieb, šablón a zoznamu programov: súbory sú správne a presne tie, ktoré sa
-//! zabudujú do programu.
+//! Kontrola katalógu volieb, šablón a zoznamov programov a aplikácií: súbory sú správne a presne tie,
+//! ktoré sa zabudujú do programu. Aplikácia, ktorú ZORA odobrať nesmie, je tu chyba.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
+use zora_core::apps::{self, EMBEDDED as APPS};
 use zora_core::catalog::{EMBEDDED, Problem, load};
 use zora_core::programs::{self, Age, Day, EMBEDDED as PROGRAMS, Program};
 use zora_core::templates::{self, EMBEDDED as TEMPLATES};
@@ -19,15 +20,16 @@ const AHEAD: u32 = 30;
 /// Overí priečinok `catalog/`.
 pub fn check(root: &Path) -> Result<Outcome, String> {
     let files = read_folder(&root.join("catalog"))?;
-    let embedded = [EMBEDDED, &[TEMPLATES, PROGRAMS]].concat();
+    let embedded = [EMBEDDED, &[TEMPLATES, PROGRAMS, APPS]].concat();
     let mut findings = compare_with_embedded(&files, &embedded);
     let text = |name: &str| files.get(name).map_or("", String::as_str);
-    // Šablóny a programy majú iný tvar než voľby; šablóny sa overujú až proti hotovému katalógu.
+    // Šablóny, programy a aplikácie majú iný tvar než voľby; šablóny sa overujú až proti hotovému
+    // katalógu.
     let settings = files
         .iter()
         .map(|(name, text)| (name.as_str(), text.as_str()))
-        .filter(|(name, _)| ![TEMPLATES.0, PROGRAMS.0].contains(name));
-    let (mut count, mut templates, mut programs) = (0, 0, 0);
+        .filter(|(name, _)| ![TEMPLATES.0, PROGRAMS.0, APPS.0].contains(name));
+    let (mut count, mut templates, mut programs, mut removable) = (0, 0, 0, 0);
     let mut problems = Vec::new();
     let released = samples(root)?;
     let checked = load(settings).and_then(|catalog| {
@@ -55,11 +57,16 @@ pub fn check(root: &Path) -> Result<Outcome, String> {
         }
         Err(found) => problems.extend(found),
     }
+    match apps::load(APPS.0, text(APPS.0)) {
+        Ok(list) => removable = list.len(),
+        Err(found) => problems.extend(found),
+    }
     findings.extend(problems.into_iter().map(|problem| finding(problem, &files)));
     Ok(Outcome {
         findings,
         summary: format!(
-            "súborov {}, správnych nastavení {count}, šablón {templates}, programov {programs}",
+            "súborov {}, správnych nastavení {count}, šablón {templates}, programov {programs}, \
+             aplikácií na odobratie {removable}",
             files.len()
         ),
     })
@@ -147,6 +154,21 @@ mod tests {
     fn real_catalog_passes() {
         let outcome = check(&crate::repository_root()).unwrap();
         assert_eq!(outcome.findings, []);
+    }
+
+    /// Kontrola zakázaných balíkov nesmie prepustiť súbor, ktorý sa ešte ani nezabudoval.
+    #[test]
+    fn protected_app_is_found_with_its_line() {
+        let family = "Clipchamp.Clipchamp_yxz26nhyzhsrt";
+        let text = APPS
+            .1
+            .replace(family, "Microsoft.WindowsStore_8wekyb3d8bbwe");
+        let files = BTreeMap::from([(APPS.0.to_owned(), text.clone())]);
+        let problem = apps::load(APPS.0, &text).unwrap_err().remove(0);
+        let found = finding(problem, &files);
+        assert!(found.message.contains("nesmie"), "{found:?}");
+        let line = text.lines().nth(found.line.unwrap() - 1).unwrap();
+        assert!(line.contains("aplikacia.clipchamp"));
     }
 
     #[test]

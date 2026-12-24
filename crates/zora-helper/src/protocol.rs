@@ -15,7 +15,7 @@ use zora_core::state::State;
 use crate::Link;
 
 /// Verzia reči. Obe časti sú ten istý súbor, takže iná znamená, že na druhej strane nie je ZORA.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// Najdlhšia správa pre skrytú časť: stačí na stovky volieb.
 pub const MAX_REQUEST: u32 = 64 * 1024;

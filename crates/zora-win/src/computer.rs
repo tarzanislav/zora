@@ -53,6 +53,7 @@ pub fn windows() -> Computer {
 
 /// Zistí všetko naraz.
 pub fn read() -> Computer {
+    let (startup, needless) = facts::startup();
     Computer {
         maker: text(BIOS, "SystemManufacturer"),
         model: text(BIOS, "SystemProductName"),
@@ -69,7 +70,8 @@ pub fn read() -> Computer {
         devices: devices(),
         basic_graphics: facts::basic_graphics(),
         wifi: facts::wifi(),
-        startup: facts::startup(),
+        startup,
+        needless,
         restart: waits_for_restart(),
         uptime_days: Some(facts::uptime_days()),
         ..windows()

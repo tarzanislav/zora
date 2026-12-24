@@ -97,12 +97,40 @@
       grid-template-columns: 206px minmax(0, 1fr) 268px;
     }
 
+    /* Dlhšie názvy skupín sa tak zmestia na riadok a štrnásť skupín do okna. */
+    #groups {
+      gap: 2px;
+    }
+
     #groups button {
       padding: 4px 8px;
+      font-size: 15px;
+    }
+
+    .heading {
+      gap: 4px;
+    }
+
+    .whole {
+      flex: 0 1 auto;
+      text-align: right;
     }
 
     .entry.drive {
       padding-left: 0;
+    }
+
+    /* Dlhé názvy programov potrebujú celý riadok, ich stav je preto pod nimi. */
+    #settings li:has(small) {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      row-gap: 0;
+    }
+
+    #settings li:has(small) .state {
+      grid-column: 2;
+      max-width: none;
+      text-align: left;
     }
   }
 
@@ -123,16 +151,8 @@
       padding-block: 12px;
     }
 
-    /* Pod programami je ešte riadok navyše, preto sa s nimi posúva aj nadpis skupiny. */
-    .group:has(.under) {
-      margin-inline: -10px;
-      padding-inline: 10px;
-      overflow-y: auto;
-    }
-
-    .group:has(.under) ul {
-      flex: none;
-      overflow: visible;
+    #groups button {
+      padding-block: 2px; /* nech sa zmestia všetky skupiny */
     }
 
     footer {

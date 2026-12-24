@@ -98,3 +98,17 @@
 - Program v sebe nesie verziu, commit a verejné kľúče ako čitateľný text; stráži to `verify-exe`.
 - Vydanie sa zostavuje iba zo značky, bez medzipamäte, a výsledkom je koncept.
 - Vzorky záznamov na vrátenie: čo nastavila staršia verzia, musí vedieť vrátiť každá ďalšia. Voľba, ktorá v nich je, z katalógu nesmie zmiznúť.
+- Upratovanie Windows, úroveň Lite: ZORA odoberie prihlásenému kontu hry a aplikácie, ktoré si si nevybral: Solitaire, Počasie, Správy, Clipchamp a Centrum pripomienok. Pri každej povie, čo tým stratíš, nič nezaškrtne sama a práva správcu nepotrebuje.
+- Tlačidlo „Vrátiť aplikácie“ ich vráti bez internetu, lebo ich súbory v počítači ostávajú; údaje aplikácií sa vrátiť nedajú. Záznam o nich je oddelený od „Vrátiť zmeny“.
+- Miesto na disku sa odobratím pre jedno konto neuvoľní a počítač nie je rýchlejší. ZORA to povie.
+- Obchod, zabezpečenie, Edge, kodeky a nástroje na bežnú prácu sa odobrať nedajú, stráži to kontrola zoznamu.
+- Bežiacu aplikáciu ZORA nezatvorí. Bez otázok sa upratovanie vynechá, návrh pre tento počítač ho iba spomenie.
+- Programy po štarte: okno ukáže všetko, čo sa po prihlásení spúšťa samo z kľúčov Run a z priečinkov Po spustení, zvlášť pre konto a pre počítač. Pri každom je rada – navrhujem vypnúť, ponechať alebo rozhodni sám – s dôvodom, vydavateľ z údajov súboru a či má platný podpis. Nič nie je zaškrtnuté vopred, neznámy program ostáva na človeku.
+- Vypnutie je to isté, čo robí Správca úloh, takže sa dá zrušiť aj tam. „Vrátiť zmeny“ vráti presne pôvodný stav, aj keď Správca úloh záznam medzitým prepísal; odinštalovaný program neprekáža. Zabezpečenie Windows a známe antivírusy ZORA nevypne, ani keby si to skrytá časť niekto vypýtal.
+- Výber programov sa ukladá do profilu podľa názvu, na inom počítači sa použijú iba tie, ktoré tam sú. Platí to aj pre beh bez otázok.
+- Aplikácie na pozadí: „Nikdy“ pre Počasie, Správy, Solitaire, Clipchamp, Centrum pripomienok, Získať pomoc, Media Player, To Do a Prepojenie s telefónom, každá zvlášť. Prvých šesť navrhuje šablóna pre slabý počítač.
+- Návrh pre tento počítač menuje programy po štarte, ktoré stačí otvoriť podľa potreby, a dovedie k ich zoznamu v okne. Aplikácie zo Store sa zatiaľ vypínajú v Nastaveniach.
+- V Dlaždiciach majú susedné skupiny jasne iné farby a ani štrnásť skupín sa navzájom nepodobá. Žltá a žltozelená sú svetlejšie, aby nevyzerali olivovo.
+- Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
+- Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.
+- Uchová sa posledných 50 záznamov behov a 20 správ pre vývojára z každého počítača, staršie ZORA zmaže. Do denníka sa nedostane text z poľa ani pri páde programu a názov programu po štarte iba vtedy, keď ho ZORA v počítači našla.

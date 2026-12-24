@@ -217,7 +217,7 @@ function Rozhovor([string] $subor, [string] $ziadost) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj $dlzka)) | ConvertFrom-Json).message
             $sprava
             if ($sprava -eq 'ready') {
-                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":4,`"message`":$ziadost}")
+                $text = [Text.Encoding]::UTF8.GetBytes("{`"version`":5,`"message`":$ziadost}")
                 $data = [BitConverter]::GetBytes($text.Length) + $text
                 Over $kanal.WriteAsync([byte[]] $data, 0, $data.Length).Wait(30000) 'skrytá časť žiadosť neprečítala'
             }
@@ -518,6 +518,7 @@ if ($Cli) {
     Skuska 'ikony, zvuky a zvuk pri spustení cez UAC: zmena, druhý beh, podvrhnutý záznam a presné vrátenie' {
         $prikaz = "& $program\zora-cli.exe nastav konto.ikony-na-ploche konto.bez-zvukov pocitac.bez-zvuku-pri-spusteni --naozaj"
         $vsetko = { (& pwsh -NoProfile -File $stav) -join "`n" }
+        Restart-Service RemoteRegistry # po desiatich minútach nečinnosti sa zastaví sama
         $pred = & $vsetko
         $text = AkoKonto (Prihlaseny) $prikaz
         $po = & $vsetko
@@ -547,10 +548,11 @@ if ($Cli) {
     Skuska 'celý katalóg naraz: nastavenie, nezávislé overenie, druhý beh a presné vrátenie' {
         $prikaz = "& $program\zora-cli.exe nastav $(($katalog.id | ForEach-Object { if ($texty[$_]) { "$_=$($texty[$_])" } else { $_ } }) -join ' ') --naozaj"
         $vsetko = { @(& pwsh -NoProfile -File $stav) }
+        Restart-Service RemoteRegistry
         $pred = & $vsetko
         $text = AkoKonto (Prihlaseny) $prikaz
         $po = & $vsetko
-        $ciel = @(& pwsh -NoProfile -File $stav -Ciel | Where-Object { $_ -match '^katalog ' }) + 'disk = WIN11', 'lepkave = String 506', 'skupina = SKUPINA'
+        $ciel = @(& pwsh -NoProfile -File $stav -Ciel | Where-Object { $_ -match '^(katalog|pozadie) ' }) + 'disk = WIN11', 'lepkave = String 506', 'skupina = SKUPINA'
         $chyba = $ciel | Where-Object { $_ -notin $po -and $_.Replace('Disabled Stopped', 'nie je') -notin $po }
         Over ($ciel.Count -gt 40 -and -not $chyba) "neplatí $($chyba -join '; '): $text"
         Obsahuje (AkoKonto (Prihlaseny) $prikaz) 'vracať netreba nič'
@@ -560,6 +562,44 @@ if ($Cli) {
         Over (-not $rozdiel) "po vrátení: $($rozdiel -join '; '): $text"
         Over (-not (Zaznamy) -and -not (Get-ChildItem "$env:LOCALAPPDATA\Zora\*.json")) 'záznam ostal'
         "$($katalog.Count) volieb, overených riadkov $($ciel.Count), porovnaných $($pred.Count)"
+    }
+    Skuska 'programy po štarte na piatich miestach cez UAC: vypnutie, druhý beh, presné vrátenie; ochranu nevypne nikto' {
+        $programy = { @(& pwsh -NoProfile -File "$PSScriptRoot/../../zora-win/src/tests/programy.ps1" @args) }
+        & $programy '-Vytvor' | Out-Null
+        try {
+            $moje = 'konto.run:ZoraSkuska\konto žltá', 'konto.priecinok:ZoraSkuska konto.lnk', 'pocitac.run:ZoraSkuska\..\počítač', 'pocitac.run32:ZoraSkuska 32', 'pocitac.priecinok:ZoraSkuska výber.lnk'
+            $prikaz = "& $program\zora-cli.exe nastav $(($moje | ForEach-Object { "'$_'" }) -join ' ') --naozaj; 'kod ' + `$LASTEXITCODE"
+            $pred = & $programy
+            Over (@($pred -match '\[ZoraSkuska').Count -eq 5) "skúšobné položky nevznikli: $($pred -join '; ')"
+            $text = AkoKonto (Prihlaseny) $prikaz
+            $po = & $programy
+            $nove = @($po | Where-Object { $_ -notin $pred })
+            Over ($nove.Count -eq 5 -and -not ($nove -notmatch '\\StartupApproved\\\w+ \[ZoraSkuska.*\] = Binary 3 0 0 0 (\d+ ){7}\d+$') -and -not ($pred | Where-Object { $_ -notin $po })) "po vypnutí: $($nove -join '; '): $text"
+            Obsahuje $text 'spustenie po prihlásení: zapnuté → vypnuté'
+            Obsahuje $text 'kod 0'
+            Obsahuje (AkoKonto (Prihlaseny) $prikaz) 'vracať netreba nič'
+            Over (-not (Compare-Object $po (& $programy))) 'druhý beh niečo zmenil'
+            # Podvrhnutá žiadosť: ochrana, neznámy program, program konta. S poslednými sa nevykoná ani zvyšok.
+            $hklm = { @(& $programy) -match '^HKLM' }
+            $predtym = & $hklm
+            Over ([bool] ($predtym -match '\\Run \[SecurityHealth\] ')) 'tento stroj Zabezpečenie Windows pri štarte nemá, skúška nič neskúša'
+            $ochrana = foreach ($id in 'pocitac.run:SecurityHealth', 'pocitac.run:securityhealth', 'pocitac.run32:SecurityHealth', 'pocitac.run:Nie je tu') {
+                $odpoved = Rozhovor "$program\zora-cli.exe" "{`"set`":[{`"id`":`"$id`",`"text`":null}]}" | Where-Object set
+                Over ([bool] $odpoved.set.report.'not-applicable') "$id prešlo: $($odpoved | ConvertTo-Json -Depth 9 -Compress)"
+                $odpoved.set.report.'not-applicable'
+            }
+            foreach ($id in 'konto.run:ZoraSkuska\\konto žltá', 'pocitac.run:', 'pocitac.runonce:X', 'HKLM\\Run:X') {
+                $odpoved = try { Rozhovor "$program\zora-cli.exe" "{`"set`":[{`"id`":`"pocitac.pomoc-na-dialku`",`"text`":null},{`"id`":`"$id`",`"text`":null}]}" | Out-String } catch { "$_" }
+                Over ($odpoved -match 'skončila predčasne') "$id prešlo: $odpoved"
+            }
+            Over (-not (Compare-Object $predtym (& $hklm)) -and (Stav) -eq $povodne) "podvrhnutá žiadosť niečo zmenila: $(Stav)"
+            $text = AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav pocitac.run:SecurityHealth --naozaj"
+            Obsahuje $text 'netýka sa: chráni počítač'
+            $text = AkoKonto (Prihlaseny) "& $program\zora-cli.exe vrat --naozaj"
+            $rozdiel = Compare-Object $pred (& $programy) | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+            Over (-not $rozdiel -and -not (Zaznamy)) "po vrátení: $($rozdiel -join '; '): $text"
+            "podvrhnuté žiadosti: $(($ochrana | Select-Object -Unique) -join ' | ')"
+        } finally { & $programy '-Zmaz' | Out-Null }
     }
     Skuska 'skrytá časť zlý, chýbajúci ani cudzí text neprijme a nezmení nič' {
         $skupina = (Get-CimInstance Win32_ComputerSystem).Workgroup
@@ -574,6 +614,7 @@ if ($Cli) {
     }
 
     Skuska 'dve voľby, ktoré sa vylučujú, skrytá časť odmietne a nezmení nič' {
+        Restart-Service RemoteRegistry
         $pred = @(& pwsh -NoProfile -File $stav)
         $dvojica = 'pocitac.obrazovka-spanok', 'pocitac.spanok-v-sieti'
         foreach ($poradie in $dvojica, $dvojica[1, 0]) {
