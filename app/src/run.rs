@@ -30,6 +30,11 @@ use crate::log::{self, Hidden, Log, Saved, file_name, forget_old, safe, unchange
 use crate::programs;
 use crate::view::{Finding, Kind, preview, set_finding, spare_point, undo_findings};
 
+/// Prázdny súbor v priečinku konta: beh čaká na reštart od chvíle, keď vznikol. Dovtedy ZORA nezisťuje
+/// novú verziu ([`crate::updates`]).
+pub const WAITS: &str = "caka-na-restart";
+const RESTART: &str = "Treba reštart";
+
 /// Čo beh potrebuje od počítača okrem [`Session`].
 #[derive(Clone)]
 pub struct Host<'a> {
@@ -797,6 +802,7 @@ impl<'a> Run<'a> {
         }
         let took = seconds(self.start.elapsed());
         self.log.line(&format!("Trvalo to {took}. Koniec záznamu."));
+        let waits = self.host.data.as_ref();
         let saved = self.save();
         for (index, path) in saved.files.iter().enumerate() {
             let what = if index == 0 { "Záznam" } else { "Kópia" };
@@ -806,6 +812,12 @@ impl<'a> Run<'a> {
             summary.log.push(format!("Záznam sa neuložil {problem}"));
         }
         summary.file = saved.files.into_iter().next();
+        if summary.restart == Some(RESTART)
+            && let Some(data) = waits
+        {
+            // Keď sa nedá zapísať, nová verzia sa zistí skôr. Na behu to nič nemení.
+            let _ = File::create(data.join(WAITS));
+        }
         summary
     }
 }
@@ -892,7 +904,7 @@ fn summarize(mut rows: Vec<Finding>, task: Task, unattended: bool, words: Words<
     }
     // Reštart počítača nahradí aj nové prihlásenie.
     let need = if needs.contains(&Restart::Computer) {
-        Some(("Treba reštart", "reštartuj počítač"))
+        Some((RESTART, "reštartuj počítač"))
     } else if needs.contains(&Restart::SignOut) {
         let how = "odhlás sa a znova prihlás alebo reštartuj počítač";
         Some(("Treba nové prihlásenie", how))

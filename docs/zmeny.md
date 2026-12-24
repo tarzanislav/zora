@@ -88,7 +88,7 @@
 - „Správa pre vývojára“: jeden súbor s prehľadom počítača, stavom volieb, poslednými záznamami, denníkmi a pádmi. Dá sa prezrieť a nikam sa neposiela. Bez okna ju vytvorí `Zora.exe --sprava`.
 - Ponuka „Nastavenia“: denník sa dá vypnúť aj zmazať. Voľba platí pre konto a ukladá sa do profilu, staršie profily platia ďalej.
 - Keď sa okno neotvorí, okienko povie prečo a kde je denník a správa. Vlastná chyba príkazu okno nezasekne.
-- Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Okno ho zatiaľ nepoužíva a kľúče ešte nie sú nastavené, takže overenie vždy zlyhá a vydanie sa nedá zostaviť.
+- Základ podpísaných vydaní: formát zoznamu verzií, overenie podpisu cez Windows a rozhodovanie, čo sa neprijme. Kým kľúče nie sú nastavené, overenie vždy zlyhá a vydanie sa nedá zostaviť.
 - Skripty, ktorými vlastník vytvorí kľúče, podpíše vydanie a nezávisle ho overí. Postup je v `docs/vydanie.md`.
 - Program v sebe nesie verziu, commit a verejné kľúče ako čitateľný text; stráži to `verify-exe`.
 - Vydanie sa zostavuje iba zo značky, bez medzipamäte, a výsledkom je koncept.
@@ -107,7 +107,12 @@
 - Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
 - Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.
 - Uchová sa posledných 50 záznamov behov a 20 správ pre vývojára z každého počítača, staršie ZORA zmaže. Do denníka sa nedostane text z poľa ani pri páde programu a názov programu po štarte iba vtedy, keď ho ZORA v počítači našla.
-- Nová voľba „Bod obnovenia pred zmenami“, vopred zaškrtnutá: skôr než sa počítač zmení, vznikne vo Windows bod, ku ktorému sa dá vrátiť aj bez ZORY. Úspech ZORA hlási, iba keď bod naozaj pribudol; ak už je v počítači bod mladší ako 24 hodín, stačí ten a ZORA povie, kedy vznikol. Ochranu disku, ktorú Windows pritom zapne, „Vrátiť zmeny“ zase vypne, body ostávajú. Keď sa bod vytvoriť nedá, ZORA to povie a pokračuje.
+- Nová verzia: po otvorení okna ZORA najviac raz za deň zistí, či na stránke projektu nie je nová podpísaná verzia, a oznámi ju tenkým riadkom nad voľbami. „Stiahnuť a overiť“ ju uloží vedľa programu alebo do Stiahnutých a povie, čo ďalej; bežiaci program nevymieňa nikdy. „Teraz nie“ ju už nepripomenie.
+- Počas nastavovania, vracania, inštalácie a čakania na reštart, s právami správcu ani bez otázok sa novú verziu ZORA zisťovať nepokúša. Kým projekt nemá podpisové kľúče, nepripojí sa kvôli nej vôbec.
+- V „Nastaveniach“ sa zisťovanie dá vypnúť, spustiť hneď a vidno, kedy sa naposledy podarilo. Vypnutie platí pre konto a ukladá sa do profilu; staršie profily platia ďalej.
+- Skripty na podpis pracujú s vlastníkovou kópiou kľúčov mimo repozitára. Podpísať sa dá iba vydanie zo značky, ktoré verí presne jeho dvom kľúčom, a pred zverejnením sa overí, či ho prijme aj predošlá verzia. Poradie vydaní už nezávisí od hodín vlastníka, určuje ho číslo verzie.
+- Po zverejnení stiahne GitHub vydanie z tej istej adresy ako ZORA a overí ho jej kódom. Návod na vydanie je po krokoch.
+- Nová voľba „Bod obnovenia pred zmenami“, vopred zaškrtnutá: skôr než sa počítač zmení, vznikne vo Windows bod, ku ktorému sa dá vrátiť aj bez ZORY. Úspech ZORA hlási, iba keď bod naozaj pribudol; ak už je v počítači bod mladší ako 24 hodín, stačí ten a ZORA povie, kedy vznikol. Ochranu disku, ktorú Windows pritom zapne, „Vrátiť zmeny“ zase vypne, body ostávajú. Keď ju niekto vypol alebo sa bod vytvoriť nedá, ZORA to povie a pokračuje.
 - V behu, ktorý počítač nemení, bod nevznikne a Windows sa kvôli nemu na povolenie nepýta.
 - Tri voľby napájania zo siete, na batérii sa nemení nič: „Wi-Fi na plný výkon v zásuvke“ je vopred zaškrtnutá a počítača bez Wi-Fi sa netýka. „USB bez uspávania v zásuvke“ navrhne rozbor stolnému počítaču, „PCI Express bez úspory v zásuvke“ iba výkonnému stolnému.
 - „Odobrať starý protokol SMB 1“: vopred zaškrtnutá nie je a okno pri nej ukáže stopy, že ho ešte niečo môže používať. „Vrátiť zmeny“ zapne presne tie časti, ktoré boli zapnuté. Zmena platí po reštarte.

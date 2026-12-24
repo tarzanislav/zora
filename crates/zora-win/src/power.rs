@@ -24,6 +24,9 @@ const NO_BATTERY: u8 = 128;
 /// `BatteryFlag`: nevie sa. Hodnoty napájania na batérii sa vtedy berú do úvahy.
 const UNKNOWN_BATTERY: u8 = 255;
 
+/// Nastavenie „Úsporný režim“ karty Wi-Fi.
+pub(crate) const WIFI: &str = "12bbebe6-58d6-4636-95bb-3217ef867c1a";
+
 type ReadValue =
     unsafe extern "system" fn(HKEY, *const GUID, *const GUID, *const GUID, *mut u32) -> u32;
 type WriteValue =

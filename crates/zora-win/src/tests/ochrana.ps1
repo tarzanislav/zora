@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $windows = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $klienti = (Get-ItemProperty "$windows\SPP\Clients" -ErrorAction SilentlyContinue).'{09F7EDC5-294E-4180-AF6A-FB0E6A0E9513}'
 "interval = $((Get-ItemProperty "$windows\SystemRestore" -ErrorAction SilentlyContinue).RPSessionInterval)"
+"pouzita = $((Get-ItemProperty "$windows\SystemRestore" -ErrorAction SilentlyContinue).SRInitDone)"
 "zvazky = $(@($klienti | Where-Object { $_ }) -join ' ')"
 $body = try { @(Get-CimInstance -Namespace root/default SystemRestore) } catch { "body nejdu precitat: $_" }
 "body = $(($body | ForEach-Object { if ($_ -is [string]) { $_ } else { "$($_.SequenceNumber) '$($_.Description)' $($_.CreationTime) typ $($_.RestorePointType)" } }) -join '; ')"

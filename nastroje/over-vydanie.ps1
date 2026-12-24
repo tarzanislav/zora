@@ -1,15 +1,14 @@
 ﻿#Requires -Version 5.1
 <#
-Overí podpísané vydanie: Zora.exe, zora-vydanie.json a zora-vydanie.podpis v jednom priečinku.
-Podpis overí dvakrát, cez Windows tak ako ZORA a vlastným výpočtom, ktorý od Windows nezávisí.
+Overí podpísané vydanie v priečinku ZORA-podpis\vydanie: Zora.exe, zora-vydanie.json a zora-vydanie.podpis.
+Podpis overí dvakrát, cez Windows tak ako ZORA a vlastným výpočtom, ktorý od Windows nezávisí. Potom
+zistí, či by ho prijalo aj posledné zverejnené vydanie, ktorého Zora.exe máš v priečinku ZORA-podpis.
 Nič nemení, nesťahuje ani neposiela a Zora.exe nespúšťa.
 
-  over-vydanie.ps1 -Priecinok C:\Vydanie
+  over-vydanie.ps1
+  over-vydanie.ps1 -Prve    iba pri úplne prvom vydaní, keď ešte žiadne predošlé nie je
 #>
-param(
-    [Parameter(Mandatory = $true)] [string] $Priecinok,
-    [string] $SuborKlucov
-)
+param([switch] $Prve)
 . (Join-Path $PSScriptRoot 'spolocne.ps1')
 
 # ---- Vlastné overenie ECDSA (FIPS 186-5) na krivke P-256 (SP 800-186) ----
@@ -68,17 +67,28 @@ function PlatiPodlaVypoctu([string] $Kluc, [string] $Sprava, [string] $Podpis) {
 
 # ---- Overenie vydania ----
 
-$Priecinok = (Resolve-Path -LiteralPath $Priecinok).ProviderPath
-$verejne = CitajSuborKlucov $SuborKlucov
-$program = CitajProgram $Priecinok $verejne
-$sprava = Odtlacok (CitajZoznam $Priecinok $program)
-$platne = foreach ($zaznam in CitajPodpisy $Priecinok $verejne) {
-    $windows = PlatiPodlaWindows $verejne[$zaznam.Meno] $sprava $zaznam.Podpis
-    if ($windows -ne (PlatiPodlaVypoctu $verejne[$zaznam.Meno] $sprava $zaznam.Podpis)) { throw 'Windows a vlastný výpočet sa nezhodli. Nezverejňuj to.' }
+$kluce = CitajMojeKluce
+$program = CitajProgram $Nove
+PorovnajKluce $program $kluce
+$sprava = Odtlacok (CitajZoznam $program)
+$platne = foreach ($zaznam in CitajPodpisy $kluce) {
+    $windows = PlatiPodlaWindows $kluce[$zaznam.Meno] $sprava $zaznam.Podpis
+    if ($windows -ne (PlatiPodlaVypoctu $kluce[$zaznam.Meno] $sprava $zaznam.Podpis)) { throw 'Windows a vlastný výpočet sa nezhodli. Nezverejňuj to.' }
     if (-not $windows) { throw "Podpis kľúčom $($zaznam.Meno) neplatí. Nezverejňuj to." }
     $zaznam.Meno
 }
 if (-not $platne) { throw 'Chýba podpis známym kľúčom. Nezverejňuj to.' }
+
+if ($Prve) {
+    if (Test-Path -LiteralPath $Predosle) { throw "Toto nie je prvé vydanie, v priečinku $Moje už jedno je. Spusti to bez -Prve." }
+} else {
+    if (-not (Test-Path -LiteralPath $Predosle)) { throw "Zora.exe posledného zverejneného vydania daj do priečinka $Moje. Iba pri úplne prvom vydaní pridaj -Prve." }
+    $stare = CitajProgram $Predosle
+    if ([version] $stare.Verzia -ge [version] $program.Verzia) { throw "Posledné vydanie má verziu $($stare.Verzia), nové musí mať vyššiu než $($program.Verzia)." }
+    $prijme = CitajPodpisy $stare.Kluce | Where-Object { PlatiPodlaWindows $stare.Kluce[$_.Meno] $sprava $_.Podpis }
+    if (-not $prijme) { throw "ZORA $($stare.Verzia) by toto vydanie neprijala, žiadny z podpisov nepozná. Podpíš ho aj kľúčom, ktorému verila. Nezverejňuj to." }
+    "Prijme ho aj ZORA $($stare.Verzia)."
+}
 
 "V PORIADKU: ZORA $($program.Verzia), commit $($program.Commit)"
 "SHA-256 Zora.exe: $($program.Odtlacok)"

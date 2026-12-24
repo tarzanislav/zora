@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::catalog::{Edition, Operation, PowerOperation, Setting, StartupOperation};
+use crate::catalog::{Edition, Operation, Setting, StartupOperation};
 use crate::record::Change;
 use crate::state::{Place, State};
 use crate::system::{Reading, System, SystemError, Windows};
@@ -137,17 +137,13 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
             left_out.push(reason.to_owned());
             continue;
         }
-        if let Operation::Power(PowerOperation {
-            needs_wifi: true, ..
-        }) = operation
-            && system.has_wifi() == Some(false)
-        {
-            left_out.push("počítač nemá Wi-Fi".to_owned());
-            continue;
-        }
         let Some(place) = operation.place() else {
             return Status::Unknown("ZORA tento úkon ešte nevie vykonať".to_owned());
         };
+        if let Some(reason) = system.obstacle(&place) {
+            left_out.push(reason);
+            continue;
+        }
         let now = match system.read(&place) {
             Ok(Reading::Found(state)) => state,
             Ok(Reading::Absent(reason)) => {

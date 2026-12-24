@@ -34,7 +34,7 @@ fn done(notes: &[&str]) -> Saved {
 
 impl Bench {
     fn save(&self, draft: Draft) -> Result<Saved, String> {
-        save(&self.host(), draft, &self.catalog)
+        save(&self.host(), draft, true, &self.catalog)
     }
 
     /// Beh bez otázok: kód a záznam. S právami správcu namiesto záznamu krátky výsledok a overenie,
@@ -222,13 +222,13 @@ fn unusable_folder_offers_another_place() {
     let mut host = bench.host();
     host.beside = Some(bench.beside.0.join("zmizol"));
     let wanted = draft(Shelf::Program, "Zora", &[(EXTENSIONS, None)]);
-    let saved = save(&host, wanted.clone(), &bench.catalog);
+    let saved = save(&host, wanted.clone(), true, &bench.catalog);
     assert!(matches!(saved, Ok(Saved::Elsewhere { .. })), "{saved:?}");
     let wanted = Draft {
         shelf: Shelf::Account,
         ..wanted
     };
-    assert_eq!(save(&host, wanted, &bench.catalog), Ok(done(&[])));
+    assert_eq!(save(&host, wanted, true, &bench.catalog), Ok(done(&[])));
 }
 
 /// Odkaz namiesto súboru aj priečinka: nečíta sa cez neho ani nezapisuje.

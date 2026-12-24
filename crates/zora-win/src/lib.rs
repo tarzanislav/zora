@@ -7,7 +7,8 @@
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA samu seba a s právami správcu
 //! overený inštalátor alebo odinštalátor ([`launch`]). Prieskumníka vie požiadať, aby ukázal súbor, ten
-//! sa však pritom neotvorí, a bez práv správcu vie otvoriť tri miesta v Nastaveniach.
+//! sa však pritom neotvorí, a bez práv správcu vie otvoriť tri miesta v Nastaveniach a stránku s novou
+//! verziou ZORY.
 //!
 //! Ostatné časti majú `unsafe` zakázané. Tu je povolené, ale každý blok musí mať komentár
 //! `SAFETY` s dôvodom, prečo je volanie bezpečné; stráži to clippy (pozri `Cargo.toml`).
@@ -109,8 +110,15 @@ impl System for ThisComputer {
         network::active_name().ok()
     }
 
-    fn has_wifi(&self) -> Option<bool> {
-        facts::wifi()
+    fn obstacle(&self, place: &Place) -> Option<String> {
+        match place {
+            // Nastavenie je v pláne napájania aj bez karty.
+            Place::Power { setting, .. } if setting == power::WIFI => {
+                (facts::wifi() == Some(false)).then(|| "počítač nemá Wi-Fi".to_owned())
+            }
+            Place::RestorePoint => restore_point::obstacle(),
+            _ => None,
+        }
     }
 
     fn remark(&self, place: &Place) -> Option<String> {

@@ -65,8 +65,9 @@ pub trait System {
         None
     }
 
-    /// Či má počítač Wi-Fi. `None`: nedá sa zistiť, potom sa berie, akoby ju mal.
-    fn has_wifi(&self) -> Option<bool> {
+    /// Prečo sa miesto na tomto počítači nemá meniť, hoci jeho stav sa prečítať dá, napríklad že počítač
+    /// nemá Wi-Fi. Na vrátenie toho, čo sa už zmenilo, to vplyv nemá.
+    fn obstacle(&self, _place: &Place) -> Option<String> {
         None
     }
 

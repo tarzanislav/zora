@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use zora_core::apply::Outcome;
-use zora_core::catalog::Operation;
+use zora_core::catalog::{Operation, Scope};
 use zora_core::describe::Words;
 use zora_core::plan::{NotApplicable, Status, plan};
 use zora_core::record::Record;
-use zora_core::revert::RevertOutcome;
+use zora_core::revert::{RevertOutcome, revert};
 use zora_core::smb1::Part;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
@@ -71,10 +71,10 @@ fn state_of_the_protocol_is_readable() {
     assert!(names.len() == 4 && names.iter().all(|name| name.starts_with("SMB1Protocol")));
 }
 
-/// Počítač, o ktorom sa vie, či má Wi-Fi.
-struct Radio(Memory, Option<bool>);
+/// Počítač, ktorému niečo chýba.
+struct Without(Memory, Option<&'static str>);
 
-impl System for Radio {
+impl System for Without {
     fn windows(&self) -> Result<Windows, SystemError> {
         self.0.windows()
     }
@@ -83,29 +83,34 @@ impl System for Radio {
         self.0.read(place)
     }
 
-    fn has_wifi(&self) -> Option<bool> {
-        self.1
+    fn obstacle(&self, _: &Place) -> Option<String> {
+        self.1.map(ToOwned::to_owned)
     }
 
-    fn write(&mut self, _: &Place, _: &State) -> Result<(), SystemError> {
-        Err(SystemError::Denied)
+    fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
+        self.0.write(place, state)
     }
 }
 
+/// Bez karty Wi-Fi sa nemení nič. Čo sa zmenilo, kým v počítači bola, sa však vráti.
 #[test]
-fn wifi_setting_needs_a_wifi_card() {
+fn setting_without_its_part_is_left_out_but_still_returns() {
     let catalog = real_catalog();
     let setting = find(&catalog, POWER[0]);
-    let computer = || {
-        let place = places(setting).remove(0);
-        Memory::new(vec![(place, power(&[(BALANCED, 2, Some(3))]))])
-    };
-    let status = |wifi| plan(&Radio(computer(), wifi), [setting]).remove(0).status;
-    let absent = NotApplicable::Absent("počítač nemá Wi-Fi".to_owned());
-    assert_eq!(status(Some(false)), Status::NotApplicable(absent));
-    for wifi in [Some(true), None] {
-        assert!(matches!(status(wifi), Status::Change(_)));
-    }
+    let place = places(setting).remove(0);
+    let original = power(&[(BALANCED, 2, Some(3))]);
+    let mut system = Memory::new(vec![(place.clone(), original.clone())]);
+    let (_, record) = outcome(&mut system, setting);
+    let missing = "počítač nemá Wi-Fi";
+    let mut system = Without(system, Some(missing));
+    let results = revert(&mut system, Scope::Computer, &catalog, &record, &mut |_| {});
+    assert_eq!(results[0].outcome, RevertOutcome::Restored);
+    assert_eq!(system.0.get(&place), Some(&original));
+    let status = |system: &Without| plan(system, [setting]).remove(0).status;
+    let absent = NotApplicable::Absent(missing.to_owned());
+    assert_eq!(status(&system), Status::NotApplicable(absent));
+    system.1 = None;
+    assert!(matches!(status(&system), Status::Change(_)));
 }
 
 #[test]

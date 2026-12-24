@@ -1,4 +1,4 @@
-//! Tvar údajov v katalógu. Polia sú povinné (okrem `ac`, `dc` a `needs_wifi` pri napájaní a `excludes`) a neznáme
+//! Tvar údajov v katalógu. Polia sú povinné (okrem `ac` a `dc` pri napájaní a `excludes`) a neznáme
 //! pole je chyba, aby sa preklep v katalógu nikdy nestratil potichu.
 
 use std::fmt;
@@ -277,9 +277,6 @@ pub struct PowerOperation {
     pub ac: Option<u32>,
     /// Hodnota pri napájaní z batérie; bez nej sa nemení.
     pub dc: Option<u32>,
-    /// Či sa týka iba počítača s Wi-Fi. V pláne napájania je nastavenie aj bez nej.
-    #[serde(default)]
-    pub needs_wifi: bool,
 }
 
 /// Nastavenie časového pásma.

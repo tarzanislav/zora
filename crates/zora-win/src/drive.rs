@@ -82,8 +82,8 @@ impl System for Connector {
         ThisComputer.time_zone_name(id)
     }
 
-    fn has_wifi(&self) -> Option<bool> {
-        ThisComputer.has_wifi()
+    fn obstacle(&self, place: &Place) -> Option<String> {
+        ThisComputer.obstacle(place)
     }
 
     fn remark(&self, place: &Place) -> Option<String> {

@@ -999,6 +999,7 @@ new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
     byId("warning").hidden = !warnings.length;
     accountProblem = overview.account_problem;
     startHelp(overview);
+    startUpdates(overview.updates);
     // Programy na inštaláciu a upratovanie nie sú nastavenia, idú až za programy po štarte.
     const isLast = ({ programs, cleanup }) => programs || cleanup;
     overview.groups.filter((group) => !isLast(group)).forEach(addGroup);
@@ -1013,7 +1014,8 @@ new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
     overview.groups.filter(isLast).forEach(addGroup);
     busy = false;
     // Zora.json vedľa programu zmení predvolený výber ešte pred zistením stavu (profile.js).
-    return startProfile();
+    await startProfile();
+    checkVersion(false);
   })
   .catch((error) => {
     byId("note").textContent = `Zoznam volieb sa nepodarilo načítať. ${error}`;

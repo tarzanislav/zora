@@ -45,6 +45,11 @@ jobs:
         run: |
           cargo xtask all
           cargo xtask release "$ZNACKA"
+      # Iba tu dostane program značku vydania. Bez nej ho skript vlastníka nepodpíše.
+      - name: Značka do programu
+        env:
+          ZNACKA: ${{ github.ref_name }}
+        run: echo "ZORA_ZNACKA=$ZNACKA" >> "$GITHUB_ENV"
       - name: Zostavenie a ochrany hotového programu
         uses: ./.github/actions/zostavenie
       - name: Súbory vydania

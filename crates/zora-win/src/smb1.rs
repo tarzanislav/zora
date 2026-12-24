@@ -99,8 +99,8 @@ impl Session {
     pub(crate) fn open() -> Result<Self, SystemError> {
         // SAFETY: DismInitialize má podľa Microsoftu presne tento typ.
         let initialize = unsafe { transmute::<Function, Initialize>(dism(s!("DismInitialize"))?) };
-        // DISM si do dočasného priečinka skopíruje program, ktorý beží s právami správcu. V tom, ktorý
-        // určuje konto, by mu mohlo niečo podstrčiť knižnicu; do System32 zapíše iba správca.
+        // DISM vie používať dočasný priečinok a spúšťa si pomocný program s právami správcu. V priečinku,
+        // ktorý určuje konto, by mu niekto mohol podstrčiť knižnicu; do System32 zapíše iba správca.
         let folder = wide_path(system_folder()?.as_os_str())?;
         // SAFETY: nula znamená, že sa zapisujú iba chyby, nulový ukazovateľ je predvolené miesto na ne
         // a `folder` je ukončený nulou.

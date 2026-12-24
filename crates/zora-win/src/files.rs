@@ -8,9 +8,11 @@ use std::ptr;
 
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE,
-    GetDiskFreeSpaceExW,
+    GetDiskFreeSpaceExW, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
+use zora_core::system::SystemError;
 
+use crate::error::check_bool;
 use crate::security::wide_path;
 
 /// Voľné miesto na disku, na ktorom je tento priečinok.
@@ -38,6 +40,13 @@ pub fn lock_file(path: &Path) -> io::Result<File> {
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .open(path)
+}
+
+/// Premenuje súbor. Keď cieľ už je, neurobí nič; `std::fs::rename` by ho prepísal.
+pub fn rename_new(from: &Path, to: &Path) -> Result<(), SystemError> {
+    let (from, to) = (wide_path(from.as_os_str())?, wide_path(to.as_os_str())?);
+    // SAFETY: obe cesty sú ukončené nulou a volanie prežijú.
+    check_bool(unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) })
 }
 
 /// Otvorí disk s týmto písmenom iba na otázky o ňom. Obsah sa takto čítať nedá, preto netreba práva

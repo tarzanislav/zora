@@ -1,6 +1,7 @@
 //! Ochrana disku s Windows a bod obnovenia.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread::sleep;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use windows_sys::Win32::Foundation::{
     ERROR_ACCESS_DISABLED_BY_POLICY, ERROR_SERVICE_DISABLED, ERROR_SUCCESS,
@@ -37,6 +38,13 @@ const CLASS: &str = "SystemRestore";
 
 /// Pod týmto názvom uvidí človek bod v Obnovovaní systému.
 const TITLE: &str = "ZORA: pred zmenami";
+
+const OFF: &str = "ochrana disku s Windows je vypnutá, bez nej bod nevznikne; zapneš ju \
+                   v Nastaveniach, časť Systém, Informácie, Ochrana systému";
+
+/// Ako dlho sa čaká, kým sa nový bod objaví v zozname. Na pomalom disku to trvá najdlhšie.
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
+const PAUSE: Duration = Duration::from_millis(500);
 
 type SetPoint = unsafe extern "system" fn(*const RESTOREPOINTINFOW, *mut STATEMGRSTATUS) -> BOOL;
 
@@ -124,12 +132,23 @@ pub(crate) fn write(protection: Protection) -> Result<(), SystemError> {
     }
 }
 
-fn create() -> Result<(), SystemError> {
+/// Prečo bod nevznikne. Vypnutú ochranu Windows s bodom zapne, iba kým sa ešte nikdy nepoužila; kto ju
+/// vypol neskôr, tomu ostane vypnutá.
+pub(crate) fn obstacle() -> Option<String> {
+    let number = |name| match registry::read(Hive::LocalMachine, SYSTEM_RESTORE, name) {
+        Ok(Some(RegistryData::Dword(number))) => Some(number),
+        _ => None,
+    };
     if is_safe_mode() {
-        return Err(SystemError::Other(
-            "v núdzovom režime Windows body obnovenia nevytvára".to_owned(),
-        ));
+        Some("v núdzovom režime Windows body obnovenia nevytvára".to_owned())
+    } else if number("SRInitDone") == Some(1) && number("RPSessionInterval") == Some(0) {
+        Some(OFF.to_owned())
+    } else {
+        None
     }
+}
+
+fn create() -> Result<(), SystemError> {
     let before = points()?;
     // SAFETY: názov funkcie je stály a ukončený nulou.
     let set = unsafe { function("SrClient.dll", s!("SRSetRestorePointW")) }?;
@@ -142,12 +161,23 @@ fn create() -> Result<(), SystemError> {
         let _ = change(set, END_SYSTEM_CHANGE, number);
         Ok(())
     })?;
-    if is_added(&before, &points()?) {
-        Ok(())
-    } else {
-        Err(SystemError::Other(
-            "Windows hlási úspech, ale nový bod v zozname nie je".to_owned(),
-        ))
+    // Úspech znamená iba to, že Windows prácu prijal; bod sa v zozname objaví neskôr.
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let added = is_added(&before, &points()?);
+        if added && is_protected()? == Some(true) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return if added {
+                Ok(())
+            } else {
+                Err(SystemError::Other(
+                    "Windows hlási úspech, ale nový bod v zozname nie je".to_owned(),
+                ))
+            };
+        }
+        sleep(PAUSE);
     }
 }
 
@@ -176,11 +206,7 @@ fn change(
         ERROR_ACCESS_DISABLED_BY_POLICY => Err(SystemError::Other(
             "body obnovenia vypol správca počítača politikou".to_owned(),
         )),
-        ERROR_SERVICE_DISABLED => Err(SystemError::Other(
-            "ochrana disku s Windows je vypnutá; zapneš ju v Nastaveniach, časť Informácie, Ochrana \
-             systému"
-                .to_owned(),
-        )),
+        ERROR_SERVICE_DISABLED => Err(SystemError::Other(OFF.to_owned())),
         _ => Err(error(code)),
     }
 }
@@ -200,11 +226,8 @@ fn is_safe_mode() -> bool {
     unsafe { GetSystemMetrics(SM_CLEANBOOT) != 0 }
 }
 
-/// Prečo nový bod netreba alebo nevznikne.
+/// Prečo nový bod netreba.
 pub(crate) fn remark() -> Option<String> {
-    if is_safe_mode() {
-        return Some("Počítač beží v núdzovom režime, v ňom bod nevznikne".to_owned());
-    }
     // Bez práv správcu sa zoznam prečítať nedá, zbytočne by sa naň čakalo.
     if !is_administrator().ok()? {
         return None;

@@ -41,6 +41,7 @@ mod profiles;
 mod programs;
 mod report;
 mod startup;
+mod updates;
 
 use account::Account;
 use apps::NO_APPS;
@@ -56,23 +57,26 @@ static STOP: AtomicBool = AtomicBool::new(false);
 const CONFIG: &str = include_str!("../tauri.conf.json");
 const CAPABILITY: &str = include_str!("../capabilities/main.json");
 const BUILD: &str = include_str!("../build.rs");
-const MAIN: &str = include_str!("main.rs");
+/// Všetky príkazy stránky.
+const MAIN: &str = concat!(include_str!("main.rs"), include_str!("updates.rs"));
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 6] = [
+const SCRIPTS: [&str; 7] = [
     include_str!("../ui/help.js"),
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
     include_str!("../ui/audit.js"),
     include_str!("../ui/startup.js"),
     include_str!("../ui/cleanup.js"),
+    include_str!("../ui/updates.js"),
 ];
-const STYLES: [&str; 6] = [
+const STYLES: [&str; 7] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
     include_str!("../ui/audit.css"),
     include_str!("../ui/startup.css"),
     include_str!("../ui/help.css"),
     include_str!("../ui/cleanup.css"),
+    include_str!("../ui/updates.css"),
 ];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
@@ -123,6 +127,11 @@ fn window_has_only_known_commands() {
         "clear_diaries",
         "preview_report",
         "save_report",
+        "check_version",
+        "fetch_version",
+        "skip_version",
+        "keep_checking",
+        "show_release",
     ];
     let list = BUILD.split_once("COMMANDS: &[&str] = &[").unwrap().1;
     let list = list
@@ -166,6 +175,12 @@ fn window_has_only_known_commands() {
         ("clear_diaries", 0),
         ("preview_report", 1),
         ("save_report", 2),
+        // Ktorú verziu stiahnuť, odkiaľ a kam, stránka povedať nevie.
+        ("check_version", 1),
+        ("fetch_version", 0),
+        ("skip_version", 0),
+        ("keep_checking", 1),
+        ("show_release", 0),
     ] {
         let start = MAIN.find(&format!("fn {command}(")).unwrap();
         let header = &MAIN[start..][..MAIN[start..].find('{').unwrap()];
@@ -183,6 +198,7 @@ fn window_has_only_known_commands() {
             "on: bool",
             "note: String",
             "shown: bool",
+            "asked: bool",
             "item: Item",
         ];
         let known = known.iter().filter(|input| header.contains(*input));
@@ -229,6 +245,7 @@ fn page_has_no_inline_code_or_remote_content() {
         "audit.js",
         "startup.js",
         "cleanup.js",
+        "updates.js",
     ] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }

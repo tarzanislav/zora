@@ -64,6 +64,7 @@ fn point_is_really_new_and_the_protection_goes_back() {
     let mut note = |what: &str| {
         let tell = independent();
         let state = [
+            "pouzita",
             "interval",
             "zvazky",
             "body",
@@ -78,6 +79,7 @@ fn point_is_really_new_and_the_protection_goes_back() {
             state.join(", ")
         ));
     };
+    note("stroj sám od seba");
     // Na čistom stroji je vypnutá. Skúša sa práve tento prípad.
     powershell(&[
         "-Command",
@@ -112,21 +114,6 @@ fn point_is_really_new_and_the_protection_goes_back() {
         second.left_out
     ));
 
-    let results = revert(
-        &mut ThisComputer,
-        Scope::Computer,
-        &catalog,
-        &record,
-        &mut |_| {},
-    );
-    let reverted: Vec<_> = results.into_iter().map(|result| result.outcome).collect();
-    note(&format!("po vrátení, {reverted:?}"));
-    let last = points().unwrap();
-
-    // Ochrana je zase vypnutá a bod z dneška ostal: čo na to Windows.
-    let third = run(&mut Record::default());
-    note(&format!("tretí raz, {:?}", third.outcome));
-
     // Zakázané politikou.
     let policy = r"HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore";
     powershell(&[
@@ -141,7 +128,27 @@ fn point_is_really_new_and_the_protection_goes_back() {
         point: Some(true),
     });
     powershell(&["-Command", &format!("Remove-Item '{policy}' -Recurse")]);
-    lines.push(format!("politika: {forbidden:?}, {refused:?}"));
+    note(&format!("politika, {forbidden:?}, {refused:?}"));
+
+    let results = revert(
+        &mut ThisComputer,
+        Scope::Computer,
+        &catalog,
+        &record,
+        &mut |_| {},
+    );
+    let reverted: Vec<_> = results.into_iter().map(|result| result.outcome).collect();
+    note(&format!("po vrátení, {reverted:?}"));
+    let last = points().unwrap();
+
+    // Ochrana je zase vypnutá a bod z dneška ostal. Druhý raz ju už Windows sám nezapne.
+    let third = run(&mut Record::default());
+    let direct = crate::restore_point::write(Protection {
+        on: true,
+        point: Some(true),
+    });
+    note(&format!("tretí raz, {:?}, {direct:?}", third.outcome));
+
     message("notice", "Bod obnovenia", &lines);
 
     assert_eq!(first.outcome, Outcome::Changed);
@@ -157,14 +164,10 @@ fn point_is_really_new_and_the_protection_goes_back() {
     assert!(second.left_out[0].contains("mladší ako 24 hodín"));
     assert_eq!(reverted, [RevertOutcome::Restored]);
     assert_eq!(last, after);
-    assert!(matches!(forbidden, Ok(Reading::Absent(_))) && refused.is_err());
-    ThisComputer
-        .write(
-            &Place::RestorePoint,
-            &State::RestorePoint(Protection {
-                on: false,
-                point: None,
-            }),
-        )
-        .unwrap();
+    assert!(matches!(forbidden, Ok(Reading::Absent(_))));
+    assert!(format!("{refused:?}").contains("politikou"), "{refused:?}");
+    assert!(format!("{direct:?}").contains("je vypnutá"), "{direct:?}");
+    assert!(
+        matches!(&third.outcome, Outcome::NotApplicable(reason) if reason.to_string().contains("je vypnutá"))
+    );
 }

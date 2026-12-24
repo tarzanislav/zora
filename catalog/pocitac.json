@@ -19,7 +19,7 @@
       "recommended": true,
       "name": "Bod obnovenia pred zmenami",
       "description": "Skôr než ZORA niečo v počítači zmení, vytvorí vo Windows bod obnovenia. Keby počítač potom nefungoval dobre, vrátiš sa k nemu cez Obnovovanie systému, aj keď ZORU nespustíš. Bod vznikne iba vtedy, keď sa počítač naozaj mení. Ak už je v ňom bod mladší ako 24 hodín, stačí ten.",
-      "side_effect": "Bod zaberie miesto na disku a chvíľu trvá. Ak je ochrana disku s Windows vypnutá, vytvorenie bodu ju zapne; Vrátiť zmeny ju zase vypne, body však ZORA nemaže. Keď sa bod vytvoriť nedá, ZORA to povie a pokračuje, svoje zmeny vie vrátiť aj bez neho.",
+      "side_effect": "Bod zaberie miesto na disku a chvíľu trvá. Ochranu disku s Windows, ktorá sa ešte nepoužila, vytvorenie bodu zapne; Vrátiť zmeny ju zase vypne, body však ZORA nemaže. Keď ju niekto vypol, bod nevznikne. ZORA to povie a pokračuje, svoje zmeny vie vrátiť aj bez neho.",
       "restart": "none",
       "scope": "computer",
       "editions": ["home", "pro", "pro-education", "education", "enterprise"],
@@ -249,7 +249,7 @@
       "reversible": true,
       "weakens_security": false,
       "operations": [
-        { "power": { "subgroup": "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1", "setting": "12bbebe6-58d6-4636-95bb-3217ef867c1a", "ac": 0, "dc": null, "needs_wifi": true } }
+        { "power": { "subgroup": "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1", "setting": "12bbebe6-58d6-4636-95bb-3217ef867c1a", "ac": 0, "dc": null } }
       ]
     },
     {
