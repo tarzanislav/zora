@@ -116,6 +116,27 @@ Voľby pre programy, ktoré sa po prihlásení spúšťajú samy, v katalógu ni
 - **Miniaplikácie:** politiku `AllowNewsAndInterests` a hodnotu `TaskbarDa` chráni Windows (ovládač UCPD) aj pred programom s právami správcu. ZORA túto ochranu neobchádza, preto takú voľbu nemá.
 - **Lepkavé klávesy:** ich skratku ZORA nemení, keď je funkcia zapnutá, ani pri vracaní. Kto ju potrebuje, nesmie prísť o ovládanie klávesnice.
 
+## Bod obnovenia
+
+Voľba „Bod obnovenia pred zmenami“ dá človeku cestu späť, ktorá od ZORY nezávisí. Rozhodovanie je v `crates/zora-core/src/restore_point.rs`, volania v `crates/zora-win/src/restore_point.rs` a `wmi.rs`.
+
+- **Vytvára ho iba skrytá časť** ako prvú vec behu, ktorý počítač naozaj mení, nech okno pošle voľby v akomkoľvek poradí. Zmenou je aj inštalácia programu. V behu bez zmien bod nevznikne a kvôli samotnému bodu sa Windows na povolenie nepýta.
+- **Úspechu od Windows sa neverí.** Keď je v počítači bod mladší ako 24 hodín, Windows nový nevytvorí, a predsa hlási úspech. ZORA preto porovná zoznam bodov pred volaním a po ňom a rozhoduje poradové číslo. Mladší bod ukáže ako hotový aj s jeho časom. Limit 24 hodín nemení.
+- **Ochrana disku s Windows** sa s prvým bodom môže zapnúť sama. ZORA prečíta jej stav pred volaním aj po ňom, okno to povie vopred aj v súhrne a „Vrátiť zmeny“ ju zase vypne. Pôvodný stav je v zázname ešte pred volaním, takže to platí aj po páde. Samu od seba ju ZORA nezapína a body nemaže nikdy.
+- **Keď sa bod vytvoriť nedá** (politika správcu, vypnutá ochrana, núdzový režim, málo miesta), ZORA povie prečo a pokračuje. Každú zmenu vie vrátiť aj bez neho zo svojho záznamu; zastavenie by nechalo bez nastavenia práve počítače, kde ochranu niekto vypol zámerne.
+- **Windows pritom program volá späť.** Kto to smie, určuje zoznam od Microsoftu: systém, jeho služby a správca. `SrClient.dll` sa berie iba zo `System32`.
+- **WMI** sa použije iba tam, kde iné rozhranie nie je: zoznam bodov, vypnutie ochrany a stav SMB 1 bez práv správcu. Otázky sú stále texty v programe.
+
+## Protokol SMB 1
+
+Voľbu „Odobrať starý protokol SMB 1“ ZORA vopred nezaškrtne: starému sieťovému úložisku alebo kopírke by zobrala spojenie. Vo Windows 11 býva protokol vypnutý, vtedy je „Už nastavené“.
+
+- **Stopy používania** ukáže okno pri voľbe: udalosť 32002 v denníku `SmbClient/Security`, sieťové disky a pripojenia konta a priečinky, ktoré počítač zdieľa. Podľa nich ho navrhne alebo nenavrhne aj rozbor počítača. Žiadna stopa nie je dôkaz, že ho nepoužíva nič, a ZORA to povie.
+- **Odobratie a vrátenie** robí skrytá časť cez DISM API z pevne určenej súčasti `SMB1Protocol`; názov od okna neprijme. „Treba reštart“ nie je chyba. Uprostred sa zrušiť nedá, stav po zrušení by nebol známy, preto také tlačidlo okno nemá.
+- **Vrátia sa presne tie časti, ktoré boli zapnuté.** Kto mal iba prístup k iným zariadeniam, tomu sa zdieľanie z tohto počítača nezapne.
+- **Čo sa sľúbiť nedá:** keď súbory protokolu v počítači už nie sú, Windows ich nemusí stiahnuť a vrátenie sa nepodarí. ZORA to povie a záznam ostane.
+- DISM si do dočasného priečinka kopíruje program, ktorý beží s právami správcu. ZORA mu preto určí priečinok, kam bežné konto nezapíše.
+
 ## Keď sa beh vrátiť nedá
 
 Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skoršie.
@@ -290,6 +311,7 @@ Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kó
 - Ak si pripojil sieťový disk: údaje k serveru v Správcovi poverení s poznámkou „ZORA“ a `HKCU\Network\<písmeno>`. Oboje zmizne po vrátení. Prieskumník si môže disk poznačiť aj sám.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh` a po páde skrytej časti `PoslednaChyba`. Keď skrytú časť niečo ukončí hneď po začatí behu, ostane po nej prázdny záznam; pri vracaní sa preskočí.
 - Ak ZORA pridala program: `HKLM\SOFTWARE\Zora\Programy\<označenie>` s názvom, verziou a miestom v zozname nainštalovaných. Zmizne po odinštalovaní cez ZORU. Po výpadku počas inštalácie aj priečinok `Program Files\Zora-<číslice>`, uprace ho ďalšia inštalácia alebo odinštalovanie.
+- Bod obnovenia, ak ho ZORA vytvorila; zmaže ho Windows, keď potrebuje miesto, alebo človek v Ochrane systému.
 - Prázdny kľúč v `…\Explorer\StartupApproved`, ak pred vypnutím programu nebol. Keď program po vypnutí odinštaluješ, ostane po ňom aj poznámka Windows, rovnako ako po Správcovi úloh.
 - Prázdne kľúče politík v `HKLM\SOFTWARE\Policies`, ak pred nastavením neboli. Hodnoty sa pri vrátení zmažú, prázdny kľúč nič nemení.
 - Priečinok `logy` vedľa programu, ak sa tam dá zapisovať, a profily, ktoré si tam človek uložil. Nič iné tam ZORA nedáva.
@@ -341,5 +363,6 @@ Základ budúcej aktualizácie. Okno ho zatiaľ nepoužíva a nič sa nesťahuje
 - Programy na každom systéme: čítanie zoznamu, vek, porovnanie verzií, dĺžka a zmenený obsah prenosu, odmietnuté označenia, výber odinštalátora a výsledok podľa kódu aj nájdeného programu.
 - Programy na jednorazovom Windows 11: `crates/zora-cli/tests/programy.ps1` s vlastným malým inštalátorom prejde útoky z tabuľky, sťahovanie zo skúšobného servera, zabité okno aj skrytú časť, dva behy naraz, limit, balík MSI, povolenie od iného konta správcu a odinštalovanie. Pravé programy zo zoznamu stiahne, nainštaluje a odinštaluje `crates/zora-cli/tests/zoznam.ps1` a prvý z nich v okne hotového programu `app/tests/programy.ps1`, iba pri zmene zoznamu a raz týždenne.
 - Upratovanie na každom systéme: zakázané balíky, prísne čítanie zoznamu aj záznamu, chyba Windows, bežiaca aplikácia a balík, ktorý medzitým zanikol. Na jednorazovom Windows 11 `app/tests/aplikacie.ps1`: odobratie dvoch aplikácií, vrátenie s vypnutou sieťou, bežiaca aplikácia, balík, ktorý má už iba iné konto, a balík, ktorý niekto odstránil všetkým; čo konto má, hovorí PowerShell.
+- Bod obnovenia a SMB 1 na každom systéme: poradie, beh bez zmien, úspech bez nového bodu, prerušený beh, podvrhnutý záznam. Na jednorazovom Windows 11 `crates/zora-win/src/tests/restore_point.rs` a `smb1.rs`: či bod naozaj vznikol, hovorí zoznam bodov aj tieňové kópie, stav súčasti `dism.exe` aj WMI. Čo sa prejaví až po reštarte, sa tam overiť nedá.
 - V okne: prehliadač so zástupným programom a údajmi zo skutočného kódu okna.
 - Na jednorazovom Windows: kanál, držanie súboru a záznamy v registri (`crates/zora-win/src/tests.rs` a `tests/`) a celá cesta aj s útokmi z tabuľky (`crates/zora-cli/tests/skryta-cast.ps1`). Že okno bez potvrdenia počítač nemení, kontroluje `app/tests/okno.ps1`; celé nastavenie, vrátenie, odmietnuté povolenie, dve okná a násilné ukončenie `app/tests/nastavenie.ps1`. Pri ikonách a zvukoch sa výsledok porovná aj s tým, čo ukazujú a zapisujú vlastné okná Windows (`app/tests/okna-windows.ps1`). Sieťový disk skúša `app/tests/disk.ps1`: pripojenie, stav po novom prihlásení, chyby a vrátenie. Výsledok porovná s tým, čo urobí `cmdkey` a `net use`. Server je tam ten istý počítač a k nemu sa Windows hlási prihláseným kontom, nech sú údaje zapamätané akokoľvek; či použije tie zapamätané, preto overí vlastný skúšobný server na inom porte, ktorý sa tvári ako iný počítač (`crates/zora-win/src/tests/cudzi-server.rs`). Nakoniec sa hľadá heslo vo všetkých súboroch ZORY, WebView2 aj v dočasných. Profil a beh bez otázok pod kontom, s právami správcu, pod kontom SYSTEM aj bez človeka pri obrazovke skúša `app/tests/profil.ps1`. Programy po štarte skúšajú vlastné neškodné položky na všetkých piatich miestach (`crates/zora-win/src/tests/programy.ps1`): celú cestu cez UAC aj podvrhnutú žiadosť o vypnutie Zabezpečenia Windows `skryta-cast.ps1`, okno a stranu Spustenie v Nastaveniach `nastavenie.ps1`, profil `profil.ps1`.

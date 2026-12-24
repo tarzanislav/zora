@@ -138,7 +138,7 @@
       "recommended": false,
       "name": "Odobrať starý protokol SMB 1",
       "description": "SMB 1 je starý spôsob zdieľania súborov a tlačiarní v sieti so známymi slabinami, cez ktoré sa šíria útoky. Novšie zariadenia ho nepotrebujú. Vo Windows 11 býva vypnutý, ostať mohol po prechode zo staršieho Windows. Novších verzií SMB sa voľba netýka.",
-      "side_effect": "Sieťové úložisko, tlačiareň alebo kopírka, ktorá vie iba SMB 1, prestane s počítačom fungovať a v okne Sieť sa nemusia ukázať staršie počítače. ZORA ukáže stopy jeho používania, keď nejaké nájde; ak žiadne nie sú, istota to nie je. Vrátiť zmeny protokol zapne znova, tiež až po reštarte.",
+      "side_effect": "Sieťové úložisko, tlačiareň alebo kopírka, ktorá vie iba SMB 1, prestane s počítačom fungovať a v okne Sieť sa nemusia ukázať staršie počítače. ZORA ukáže stopy jeho používania, keď nejaké nájde; ak žiadne nie sú, istota to nie je. Vrátiť zmeny protokol zapne znova, tiež až po reštarte; keď jeho súbory v počítači už nie sú, podariť sa to nemusí.",
       "restart": "computer",
       "scope": "computer",
       "editions": ["home", "pro", "pro-education", "education", "enterprise"],

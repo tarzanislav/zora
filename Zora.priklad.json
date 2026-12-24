@@ -3,6 +3,9 @@
   "vzhlad": "horizon",
   "volby": [
     {
+      "id": "pocitac.bod-obnovenia"
+    },
+    {
       "id": "pocitac.casove-pasmo"
     },
     {

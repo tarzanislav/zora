@@ -341,7 +341,7 @@ function drawAbout() {
 
   const now = element("div", "now", element("h3", "", "Stav"));
   const state = finding && sentence({ label: labelOf(picked), reason: finding.reason });
-  now.append(element("p", `state ${finding?.kind ?? ""}`, state ?? waiting()));
+  now.append(element("p", `state ${finding?.kind ?? ""}`, state ?? waiting(picked)));
   if (finding?.values.length) {
     const values = finding.values.map(([name, value]) => ({ name, from: value, to: value }));
     const rows = together(values).map(({ names, from }) =>
@@ -398,7 +398,7 @@ function together(changes) {
   return merged;
 }
 
-const waiting = () => (busy ? "Zisťuje sa…" : "Nezistené");
+const waiting = ({ waits }) => (busy || waits ? "Zisťuje sa…" : "Nezistené");
 const ended = (text) => (text.endsWith(".") ? text : `${text}.`);
 const sentence = ({ label, reason }) => ended(reason ? `${label}: ${reason}` : label);
 const leftOut = (finding) => (finding?.left_out ?? []).map((why) => ended(`Časť sa vynechá: ${why}`));
@@ -728,22 +728,33 @@ async function inspect(ids) {
   problem = "";
   refresh();
   const choices = ids.map((id) => choiceOf(settings.get(id)));
-  // Stav, ktorý Windows zisťuje dlho, nezdrží ostatné. Posúdiť spolu treba iba výber.
+  // Pri celom zozname stav, ktorý Windows zisťuje dlho, nezdrží ostatné. Výber sa posudzuje spolu.
   const isLate = ({ id }) => ids.length === settings.size && settings.get(id).view.late;
   try {
     await look(choices.filter((choice) => !isLate(choice)));
-    const late = choices.filter(isLate);
-    if (late.length) {
-      refresh();
-      drawAbout();
-      await look(late);
-    }
   } catch (error) {
     problem = `Stav sa nepodarilo zistiť. ${error}`;
   }
   busy = false;
+  if (!problem) choices.filter(isLate).forEach(lookLater);
   refresh();
   drawAbout();
+}
+
+/** Zistí stav jednej voľby, kým človek už pracuje s ostatnými. */
+async function lookLater(choice) {
+  const setting = settings.get(choice.id);
+  setting.finding = undefined;
+  setting.waits = true;
+  try {
+    [setting.finding] = await invoke("inspect", { choices: [choice], drive: null });
+  } catch {
+    // Ostane „Nezistené“, pred spustením sa stav zisťuje znova.
+  }
+  setting.waits = false;
+  if (mode !== "choice") return;
+  refresh();
+  if (picked === setting) drawAbout();
 }
 
 async function look(choices) {
@@ -763,7 +774,7 @@ function refresh() {
     box.checked = isChosen(setting);
     disable(box, !canChoose(setting));
     if (!["work", "summary"].includes(mode)) setting.part.className = box.checked ? "on" : "";
-    state.textContent = finding ? labelOf(setting) : waiting();
+    state.textContent = finding ? labelOf(setting) : waiting(setting);
     state.className = `state ${finding?.kind ?? ""}`;
     if (setting.field && finding) refreshField(setting);
     if (setting.drive && finding) refreshDrive(setting);

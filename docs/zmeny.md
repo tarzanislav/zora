@@ -107,3 +107,8 @@
 - Skrytá časť prijme aj označenie programu po štarte: miesto a názov. Položku si nájde a posúdi sama. Reč medzi časťami má verziu 5.
 - Keď sa aplikácia odoberá a zároveň nemá bežať na pozadí, zákaz sa jej už netýka; ZORA to povie aj v náhľade.
 - Uchová sa posledných 50 záznamov behov a 20 správ pre vývojára z každého počítača, staršie ZORA zmaže. Do denníka sa nedostane text z poľa ani pri páde programu a názov programu po štarte iba vtedy, keď ho ZORA v počítači našla.
+- Nová voľba „Bod obnovenia pred zmenami“, vopred zaškrtnutá: skôr než sa počítač zmení, vznikne vo Windows bod, ku ktorému sa dá vrátiť aj bez ZORY. Úspech ZORA hlási, iba keď bod naozaj pribudol; ak už je v počítači bod mladší ako 24 hodín, stačí ten a ZORA povie, kedy vznikol. Ochranu disku, ktorú Windows pritom zapne, „Vrátiť zmeny“ zase vypne, body ostávajú. Keď sa bod vytvoriť nedá, ZORA to povie a pokračuje.
+- V behu, ktorý počítač nemení, bod nevznikne a Windows sa kvôli nemu na povolenie nepýta.
+- Tri voľby napájania zo siete, na batérii sa nemení nič: „Wi-Fi na plný výkon v zásuvke“ je vopred zaškrtnutá a počítača bez Wi-Fi sa netýka. „USB bez uspávania v zásuvke“ navrhne rozbor stolnému počítaču, „PCI Express bez úspory v zásuvke“ iba výkonnému stolnému.
+- „Odobrať starý protokol SMB 1“: vopred zaškrtnutá nie je a okno pri nej ukáže stopy, že ho ešte niečo môže používať. „Vrátiť zmeny“ zapne presne tie časti, ktoré boli zapnuté. Zmena platí po reštarte.
+- Správa pre vývojára hovorí aj o rýchlom spustení: či počítač vie hibernovať a čo má Windows v registri.
