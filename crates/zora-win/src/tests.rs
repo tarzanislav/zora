@@ -134,7 +134,8 @@ fn whole_catalog_can_be_read() {
             if let Some(place) = operation.place()
                 && !(server && place == Place::RestorePoint)
             {
-                assert!(ThisComputer.read(&place).is_ok(), "{place:?}");
+                let now = ThisComputer.read(&place);
+                assert!(now.is_ok(), "{place:?}: {now:?}");
             }
         }
     }

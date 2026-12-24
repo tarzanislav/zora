@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use zora_core::smb1::{Part, Smb1};
 use zora_core::state::{Place, State};
+use zora_core::system::System;
 
 use super::{found, message, permitted, powershell};
 use crate::ThisComputer;
@@ -43,6 +44,17 @@ fn protocol_is_removed_and_exactly_the_same_parts_return() {
     };
     let (_, original) = step("na začiatku", None);
     let client = parts(&[Part::Protocol, Part::Client]);
+    // Windows Server ani súbory protokolu nemá a sám ich nestiahne.
+    if ThisComputer.windows().unwrap().edition.is_none() {
+        let (refused, now) = step("bez súborov", Some(&client));
+        message("notice", "SMB 1 na serveri", &lines);
+        assert!(
+            format!("{refused:?}").contains("súbory SMB 1"),
+            "{refused:?}"
+        );
+        assert_eq!(now, original);
+        return;
+    }
     let results = [
         step("zapnutý iba prístup k iným", Some(&client)),
         step("odobratý", Some(&Smb1::default())),
@@ -72,5 +84,4 @@ fn protocol_is_removed_and_exactly_the_same_parts_return() {
         assert_eq!((done, now), (Some(Ok(())), State::Smb1(wanted)));
     }
     assert_eq!(found(&Place::Smb1), original);
-    let _ = ThisComputer;
 }

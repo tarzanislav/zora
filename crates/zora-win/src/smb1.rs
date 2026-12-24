@@ -109,7 +109,9 @@ impl Session {
         Ok(session)
     }
 
-    fn is_on(&self, part: Part) -> Result<bool, SystemError> {
+    /// Stav podľa DISM: 2 vypnutá, 3 vypnutá a bez súborov, 4 nainštalovaná, 5 sa po reštarte nainštaluje,
+    /// 7 nainštalovaná sčasti. Súčasť, ktorú Windows nepozná, má nulu.
+    fn state(&self, part: Part) -> Result<i32, SystemError> {
         let name = wide(part.name())?;
         // SAFETY: DismGetFeatureInfo má podľa Microsoftu presne tento typ.
         let get = unsafe { transmute::<Function, GetInfo>(dism(s!("DismGetFeatureInfo"))?) };
@@ -118,7 +120,7 @@ impl Session {
         // na výsledok.
         let code = unsafe { get(self.0, name.as_ptr(), ptr::null(), 0, &mut info) };
         if code == UNKNOWN_FEATURE {
-            return Ok(false);
+            return Ok(0);
         }
         check(code)?;
         if info.is_null() {
@@ -130,9 +132,12 @@ impl Session {
         let delete = unsafe { transmute::<Function, Delete>(dism(s!("DismDelete"))?) };
         // SAFETY: pamäť pridelil DISM na uvoľnenie týmto volaním a ďalej sa nepoužije.
         let _ = unsafe { delete(info.cast()) };
-        // 4 nainštalovaná, 5 sa po reštarte nainštaluje, 7 nainštalovaná sčasti. Ostatné sú vypnuté
-        // alebo sa po reštarte odoberú.
-        Ok(matches!(state, 4 | 5 | 7))
+        Ok(state)
+    }
+
+    /// Či je zapnutá alebo po reštarte bude. Ktorá sa po ňom odoberie, sa počíta za vypnutú.
+    fn is_on(&self, part: Part) -> Result<bool, SystemError> {
+        Ok(matches!(self.state(part)?, 4 | 5 | 7))
     }
 
     fn read(&self) -> Result<Smb1, SystemError> {
@@ -166,11 +171,12 @@ impl Session {
 
     /// Zapne časť aj s hlavnou, bez ktorej by nefungovala.
     fn enable(&self, part: Part) -> Result<bool, SystemError> {
+        let without_files = self.state(part)? == 3;
         let name = wide(part.name())?;
         // SAFETY: DismEnableFeature má podľa Microsoftu presne tento typ.
         let enable = unsafe { transmute::<Function, Enable>(dism(s!("DismEnableFeature"))?) };
         // SAFETY: ako pri `disable`; vlastný zdroj súborov sa neurčuje a jeho počet je nula.
-        check(unsafe {
+        let done = check(unsafe {
             enable(
                 self.0,
                 name.as_ptr(),
@@ -184,7 +190,13 @@ impl Session {
                 ptr::null(),
                 ptr::null(),
             )
-        })
+        });
+        match done {
+            Err(error) if without_files => Err(SystemError::Other(format!(
+                "súbory SMB 1 už v počítači nie sú a Windows ich nestiahol ({error})"
+            ))),
+            done => done,
+        }
     }
 }
 

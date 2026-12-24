@@ -20,7 +20,7 @@ use windows::Win32::System::Wmi::{
     WBEM_FLAG_CONNECT_USE_MAX_WAIT, WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY,
     WBEM_FLAG_RETURN_WBEM_COMPLETE, WBEM_S_TIMEDOUT, WbemLocator,
 };
-use windows::core::{BSTR, Error, IUnknown, Interface, PCWSTR};
+use windows::core::{BSTR, Error, IUnknown, PCWSTR, Param};
 use zora_core::system::SystemError;
 
 use crate::error::wide;
@@ -113,8 +113,9 @@ pub(crate) fn with_callbacks<T: Send>(
     })
 }
 
-/// Volania v mene tohto programu, šifrované.
-fn secure(proxy: &IUnknown) -> Result<(), SystemError> {
+/// Volania cez toto rozhranie budú šifrované a v mene tohto programu. Platí to iba preň, na ukazovateľ
+/// na iné rozhranie toho istého objektu nie, preto sa neprevádza.
+fn secure(proxy: impl Param<IUnknown>) -> Result<(), SystemError> {
     // SAFETY: `proxy` je platný a volanie prežije.
     done(unsafe {
         CoSetProxyBlanket(
@@ -141,7 +142,7 @@ fn connect(namespace: &str) -> Result<IWbemServices, SystemError> {
     let services =
         unsafe { locator.ConnectServer(&namespace, &none, &none, &none, limit, &none, None) };
     let services = done(services)?;
-    secure(&done(services.cast())?)?;
+    secure(&services)?;
     Ok(services)
 }
 
@@ -194,7 +195,7 @@ pub(crate) fn query<T: Send>(
         let rows =
             unsafe { services.ExecQuery(&BSTR::from("WQL"), &BSTR::from(question), flags, None) };
         let rows: IEnumWbemClassObject = done(rows)?;
-        secure(&done(rows.cast())?)?;
+        secure(&rows)?;
         let mut found = Vec::new();
         loop {
             let mut row = [None];
