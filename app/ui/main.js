@@ -687,7 +687,11 @@ function progress(message) {
     show(message.id, `Sťahuje sa ${message.percent} %`);
   } else if (message.type === "started") {
     const view = viewOf(message.id);
-    const wait = view.drive ? " – čaká sa na server, môže to trvať aj minútu" : "";
+    const wait = view.drive
+      ? " – čaká sa na server, môže to trvať aj minútu"
+      : view.slow
+        ? " – robí to Windows, môže to trvať aj niekoľko minút"
+        : "";
     step.textContent = view.name + wait;
     show(message.id, "Pracuje sa…");
     find(message.id)?.scrollIntoView({ block: "nearest" });

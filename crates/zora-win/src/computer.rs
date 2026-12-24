@@ -25,7 +25,7 @@ use zora_core::system::SystemError;
 
 use crate::error::wide;
 use crate::registry::{self, Key};
-use crate::{facts, files, power, version, volume};
+use crate::{facts, files, power, smb1, version, volume};
 
 const VERSION: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
 const BIOS: &str = r"HARDWARE\DESCRIPTION\System\BIOS";
@@ -70,6 +70,7 @@ pub fn read() -> Computer {
         devices: devices(),
         basic_graphics: facts::basic_graphics(),
         wifi: facts::wifi(),
+        smb1_used: smb1::is_used(),
         startup,
         needless,
         restart: waits_for_restart(),

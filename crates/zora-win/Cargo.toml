@@ -11,8 +11,17 @@ publish.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 zora-core.workspace = true
-# Iba odobratie a vrátenie balíkov aplikácií, na ktoré iné rozhranie nie je (src/packages.rs).
-windows = { workspace = true, features = ["Management_Deployment"] }
+# Iba to, na čo iné rozhranie nie je: odobratie a vrátenie balíkov aplikácií (src/packages.rs) a WMI pre
+# ochranu systému a súčasti Windows (src/wmi.rs).
+windows = { workspace = true, features = [
+    "Management_Deployment",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Rpc",
+    "Win32_System_Variant",
+    "Win32_System_Wmi",
+] }
 windows-sys = { workspace = true, features = [
     "Wdk_System_SystemServices",
     "Win32_Devices_DeviceAndDriverInstallation",
@@ -43,6 +52,7 @@ windows-sys = { workspace = true, features = [
     "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
+    "Win32_System_Restore",
     "Win32_System_Services",
     "Win32_System_Shutdown",
     "Win32_System_StationsAndDesktops",

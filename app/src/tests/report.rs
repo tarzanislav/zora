@@ -26,6 +26,7 @@ impl Bench {
             findings,
             last_texts: [None, Some(real(r"pád v C:\Kontá\Jana\x.rs"))],
             crashes: Ok(vec![real(CRASH)]),
+            fast_startup: "hibernáciu počítač vie: áno, HiberbootEnabled: 1".to_owned(),
             current: None,
         };
         build(session, &self.host(), &facts, note)
@@ -73,6 +74,7 @@ fn report_tells_everything_in_one_text() {
     let text = bench.report(&bench.session(), state(&bench), note);
     for part in [
         "Program beží z: USB kľúč alebo karta\r\n",
+        "Rýchle spustenie: hibernáciu počítač vie: áno, HiberbootEnabled: 1\r\n",
         "Posledný beh (log-<počítač>-2026-12-22-090507.txt):\r\n    Hotovo\r\n",
         "Chyby v denníkoch nižšie: 1\r\n           7  CHYBA inspect po 5 ms: nejde\r\n",
         "Nešlo to.\r\nPotom <konto> reštartovala.\r\n",

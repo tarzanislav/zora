@@ -1,0 +1,76 @@
+//! Súčasť SMB 1 na skutočnom Windows: zapnutie, odobratie a vrátenie. Čo sa ukáže až po reštarte, sa tu
+//! overiť nedá, stroj by sa do skúšky už nevrátil.
+
+use std::time::Instant;
+
+use zora_core::smb1::{Part, Smb1};
+use zora_core::state::{Place, State};
+
+use super::{found, message, permitted, powershell};
+use crate::ThisComputer;
+use crate::smb1::{listed, remark, traces, write};
+
+/// Stav podľa dism.exe a WMI, a čo pribudlo medzi službami.
+fn independent() -> String {
+    let command = r#"
+$wmi = (Get-CimInstance Win32_OptionalFeature -Filter "Name LIKE 'SMB1Protocol%'" | Sort-Object Name | ForEach-Object { "$($_.Name.Substring(12))=$($_.InstallState)" }) -join ' '
+$dism = foreach ($n in 'SMB1Protocol', 'SMB1Protocol-Client', 'SMB1Protocol-Server', 'SMB1Protocol-Deprecation') { "$($n.Substring(12))=$((dism.exe /English /Online /Get-FeatureInfo /FeatureName:$n | Select-String '^State : (.*)$').Matches.Groups[1].Value)" }
+$sluzby = foreach ($s in 'mrxsmb10', 'srv', 'bowser', 'Browser') { "$s=$(Test-Path HKLM:\SYSTEM\CurrentControlSet\Services\$s)" }
+"WMI [$wmi] dism [$($dism -join ' ')] sluzby [$($sluzby -join ' ')] ovladac $(Test-Path $env:windir\System32\drivers\mrxsmb10.sys)"
+"#;
+    powershell(&["-Command", command]).trim().to_owned()
+}
+
+fn parts(parts: &[Part]) -> Smb1 {
+    Smb1(parts.iter().copied().collect())
+}
+
+#[test]
+#[ignore = "zapína a odoberá SMB 1"]
+fn protocol_is_removed_and_exactly_the_same_parts_return() {
+    let _one = permitted();
+    let mut lines = Vec::new();
+    let mut step = |what: &str, wanted: Option<&Smb1>| {
+        let start = Instant::now();
+        let done = wanted.map(write);
+        let time = start.elapsed().as_millis();
+        let (now, listed) = (found(&Place::Smb1), listed());
+        lines.push(format!(
+            "{what}: {done:?} za {time} ms; ZORA {now:?}, bez práv {listed:?}; {}",
+            independent()
+        ));
+        (done, now)
+    };
+    let (_, original) = step("na začiatku", None);
+    let client = parts(&[Part::Protocol, Part::Client]);
+    let results = [
+        step("zapnutý iba prístup k iným", Some(&client)),
+        step("odobratý", Some(&Smb1::default())),
+        step("vrátený", Some(&client)),
+        step("zapnuté všetko", Some(&parts(&Part::ALL))),
+        step("znova odobratý", Some(&Smb1::default())),
+    ];
+    let start = Instant::now();
+    let found_traces = traces();
+    lines.push(format!(
+        "stopy: {found_traces:?} za {} ms, {:?}",
+        start.elapsed().as_millis(),
+        remark()
+    ));
+    let start = Instant::now();
+    let _ = listed();
+    lines.push(format!("WMI za {} ms", start.elapsed().as_millis()));
+    message("notice", "SMB 1", &lines);
+    let wanted = [
+        client.clone(),
+        Smb1::default(),
+        client,
+        parts(&Part::ALL),
+        Smb1::default(),
+    ];
+    for ((done, now), wanted) in results.into_iter().zip(wanted) {
+        assert_eq!((done, now), (Some(Ok(())), State::Smb1(wanted)));
+    }
+    assert_eq!(found(&Place::Smb1), original);
+    let _ = ThisComputer;
+}

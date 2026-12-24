@@ -2,20 +2,21 @@
 //!
 //! Počítač sa tu iba číta: [`inspect`] ho dostane tak, že doň zapísať nemôže. Prácu robí `run`.
 
-use std::borrow::Cow;
+use std::borrow::{Borrow, Cow};
 use std::collections::HashSet;
 
 use serde::Serialize;
 use zora_core::apps::App;
-use zora_core::catalog::{Catalog, Scope, Setting};
+use zora_core::catalog::{Catalog, Operation, Scope, Setting};
 use zora_core::choice::Choice;
 use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
 use zora_core::drive::{Field, Form, Letter, free_letters};
 use zora_core::names::{Named, before_restart, clash};
 use zora_core::plan::{PlanItem, Status, current, plan};
-use zora_core::programs::{Program, separate};
+use zora_core::programs::{PREFIX, Program, separate};
 use zora_core::record::Change;
 use zora_core::startup::find;
+use zora_core::state::Place;
 use zora_core::system::System;
 use zora_helper::access::FolderAccess;
 use zora_helper::protocol::{SetReport, SetResult, UndoReport, UndoResult};
@@ -78,6 +79,8 @@ pub struct SettingView {
     pub drive: Option<String>,
     /// Pri programe po štarte, či ho ZORA navrhuje vypnúť; inak nič.
     pub suggested: Option<bool>,
+    /// Či ju robí Windows sám a môže to trvať aj minúty.
+    pub slow: bool,
     /// Vlastné slová pre niektoré stavy v zozname.
     pub labels: Vec<(Kind, &'static str)>,
 }
@@ -260,6 +263,7 @@ pub fn setting_view(setting: &Setting) -> SettingView {
             unique: field.name == Named::Computer,
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
+        slow: (setting.operations.iter()).any(|own| matches!(own, Operation::Special(_))),
         ..SettingView::default()
     }
 }
@@ -333,7 +337,34 @@ pub fn inspect(
     let programs = programs.into_iter();
     let programs = programs.map(|program| programs::preview(program, shop));
     let apps = apps.into_iter().map(|app| apps::preview(app, cleanup));
-    Ok(findings.chain(programs).chain(apps).collect())
+    let mut findings = findings.chain(programs).chain(apps).collect();
+    spare_point(&settings, &mut findings);
+    Ok(findings)
+}
+
+/// Bod obnovenia netreba, keď sa pri tomto výbere v počítači nič iné nezmení. `findings` sa začínajú
+/// stavom volieb `settings`.
+pub fn spare_point(settings: &[impl Borrow<Setting>], findings: &mut Vec<Finding>) {
+    let will_change = |(index, finding): (usize, &Finding)| match settings.get(index) {
+        Some(setting) => {
+            let setting = setting.borrow();
+            setting.scope == Scope::Computer
+                && !setting.is_restore_point()
+                && matches!(finding.kind, Kind::Change | Kind::Unknown)
+        }
+        None => finding.id.starts_with(PREFIX) && finding.kind == Kind::Change,
+    };
+    if findings.iter().enumerate().any(will_change) {
+        return;
+    }
+    let points = settings.iter().zip(findings).filter(|(setting, finding)| {
+        let setting: &Setting = (*setting).borrow();
+        setting.is_restore_point() && finding.kind == Kind::Change
+    });
+    for (_, finding) in points {
+        let reason = Some("v počítači sa pri tomto výbere nič nezmení".to_owned());
+        *finding = Finding::new(&finding.id, Kind::AlreadySet, "Netreba", reason);
+    }
 }
 
 /// Voľné písmená, ak voľba nejaké potrebuje.
@@ -424,11 +455,14 @@ fn finding(item: PlanItem<'_>, words: Words<'_>) -> Finding {
     let changing = setting.drive().filter(|_| kind == Kind::Change);
     let note = changing.and_then(|drive| drive.note().map(ToOwned::to_owned));
     let note = note.or_else(|| name_note(setting, kind, words));
+    let remarks = changes
+        .iter()
+        .filter_map(|change| words.system.remark(&change.place));
     Finding {
+        notes: note.into_iter().chain(remarks).collect(),
         changes: views(&changes, words),
         values,
         left_out: item.left_out,
-        notes: note.into_iter().collect(),
         today: today(setting, words),
         letters: letters(setting, words.system),
         ..Finding::new(&setting.id, kind, label, reason)
@@ -506,7 +540,10 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
                 (Kind::Failed, "Vrátené čiastočne")
             }
             UndoReport::AlreadyOriginal => {
-                notes.push(format!("{names}: pôvodný stav už platí"));
+                // Pri bode obnovenia, ktorý ochranu disku nezmenil, niet čo menovať.
+                if !names.is_empty() {
+                    notes.push(format!("{names}: pôvodný stav už platí"));
+                }
                 (Kind::AlreadySet, "Netreba vrátiť")
             }
             UndoReport::ChangedByOther(now) => {
@@ -540,6 +577,9 @@ pub fn undo_findings(results: &[UndoResult], words: Words<'_>, planned: bool) ->
                 )
             }
         };
+        if change.place == Place::RestorePoint {
+            notes.push("vytvorený bod obnovenia ostáva, ZORA body nemaže".to_owned());
+        }
         // O voľbe rozhodne jej najhoršia časť, inak tá, ktorá sa vracia.
         let weight = |kind| match kind {
             Kind::Failed => 3,
@@ -569,6 +609,8 @@ mod tests {
     use zora_core::catalog::{Edition, ServiceStart, embedded};
     use zora_core::drive::Password;
     use zora_core::names::Name;
+    use zora_core::restore_point::Protection;
+    use zora_core::smb1::{Part, Smb1};
     use zora_core::state::{Place, ServiceState, State, TimeZoneState};
     use zora_core::system::{Reading, SystemError, Windows};
 
@@ -576,6 +618,8 @@ mod tests {
     use crate::tests::apps::NO_APPS;
     use crate::tests::store::{Server, Store};
 
+    const POINT: &str = "pocitac.bod-obnovenia";
+    const SMB1: &str = "pocitac.bez-smb1";
     const ZONE: &str = "pocitac.casove-pasmo";
     const GROUP: &str = "pocitac.skupina";
     const NAME: &str = "pocitac.nazov";
@@ -619,12 +663,21 @@ mod tests {
                 Place::VolumeLabel => Reading::Found(State::Label("Windows".to_owned())),
                 Place::NetworkLogin(_) => Reading::Found(State::NetworkLogin(None)),
                 Place::NetworkDrive(_) => Reading::Found(State::NetworkDrive(None)),
+                Place::RestorePoint => Reading::Found(State::RestorePoint(Protection {
+                    on: false,
+                    point: None,
+                })),
+                Place::Smb1 => Reading::Found(State::Smb1(Smb1([Part::Protocol].into()))),
                 Place::BackgroundApp(_) | Place::Startup(_) => Reading::Absent("nie je".to_owned()),
             })
         }
 
         fn time_zone_name(&self, id: &str) -> Option<String> {
             (id == "UTC").then(|| "(UTC) Koordinovaný svetový čas".to_owned())
+        }
+
+        fn remark(&self, place: &Place) -> Option<String> {
+            (*place == Place::Smb1).then(|| "v denníku je stopa".to_owned())
         }
 
         /// Nový názov PC-01 čaká na reštart.
@@ -662,7 +715,8 @@ mod tests {
         let shown = view.groups.iter().map(|group| group.settings.len());
         assert_eq!(shown.sum::<usize>(), catalog.settings.len());
         assert_eq!(view.groups[0].name, "Počítač");
-        assert_eq!(view.groups[0].settings[0].id, ZONE);
+        assert_eq!(view.groups[0].settings[0].id, POINT);
+        assert_eq!(view.groups[0].settings[1].id, ZONE);
         assert_eq!(view.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(view.rivals, [["pocitac.spanok-v-sieti", POWER]]);
     }
@@ -670,7 +724,7 @@ mod tests {
     #[test]
     fn default_choice_comes_from_the_catalog() {
         let mut catalog = embedded().unwrap();
-        catalog.settings[0].recommended = false;
+        catalog.settings[1].recommended = false;
         let view = overview(&catalog, &[], &[], &FolderAccess::ThisAccount, None);
         let settings = view.groups.iter().flat_map(|group| &group.settings);
         let left: Vec<_> = settings.filter(|s| !s.recommended).map(|s| &s.id).collect();
@@ -726,6 +780,32 @@ mod tests {
             (view.warnings.len(), view.account_problem),
             (2, Some("Iné konto."))
         );
+    }
+
+    /// Bod sa ponúkne iba s niečím, čo počítač naozaj zmení. Voľba konta to nie je.
+    #[test]
+    fn point_is_needed_only_with_a_change_in_the_computer() {
+        for (others, needed) in [
+            (&[][..], false),
+            (&[REMOTE_REGISTRY, "konto.bez-reklam"], false),
+            (&[REMOTE_REGISTRY, ZONE], true),
+        ] {
+            let ids = [&[POINT], others].concat();
+            let found = look(Edition::Pro, &ids).unwrap().remove(0);
+            let expected = if needed { "Treba zmeniť" } else { "Netreba" };
+            assert_eq!(found.label, expected, "{others:?}");
+            assert_eq!(found.changes.len(), if needed { 2 } else { 0 });
+        }
+    }
+
+    #[test]
+    fn traces_of_the_old_protocol_are_shown_before_it_is_removed() {
+        let found = look(Edition::Pro, &[SMB1]).unwrap().remove(0);
+        assert_eq!(found.notes, ["v denníku je stopa"]);
+        assert_eq!(found.changes[0].to, "vypnutý");
+        let catalog = embedded().unwrap();
+        let slow = catalog.settings.iter().filter(|s| setting_view(s).slow);
+        assert_eq!(slow.map(|s| &*s.id).collect::<Vec<_>>(), [POINT, SMB1]);
     }
 
     #[test]

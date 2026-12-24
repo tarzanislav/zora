@@ -1,6 +1,7 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
 //! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, sieťové
-//! disky a údaje k nim, programy po štarte, aplikácie na pozadí, prehľad počítača, reštart, stiahnutie,
+//! disky a údaje k nim, programy po štarte, aplikácie na pozadí, bod
+//! obnovenia, súčasť SMB 1, prehľad počítača, reštart, stiahnutie,
 //! inštalácia a zoznam programov, balíky aplikácií konta, práva, spojenie s druhou časťou programu
 //! a overenie podpisu.
 //!
@@ -29,6 +30,7 @@ pub mod files;
 pub mod hash;
 pub mod installed;
 pub mod launch;
+mod library;
 pub mod names;
 mod network;
 pub mod packages;
@@ -39,12 +41,14 @@ pub mod process;
 mod program_file;
 pub mod records;
 mod registry;
+mod restore_point;
 pub mod screen;
 pub mod security;
 mod service;
 pub mod shell;
 pub mod shutdown;
 pub mod signature;
+mod smb1;
 mod sounds;
 pub mod startup;
 mod sticky_keys;
@@ -54,6 +58,7 @@ mod time_zone;
 pub mod vault;
 mod version;
 mod volume;
+mod wmi;
 
 pub use drive::Connector;
 use zora_core::names::Name;
@@ -90,6 +95,8 @@ impl System for ThisComputer {
             Place::NetworkDrive(letter) => return drive::read_drive(*letter),
             Place::BackgroundApp(package) => return background::read(package),
             Place::Startup(item) => return startup::read(item),
+            Place::RestorePoint => return restore_point::read(),
+            Place::Smb1 => return smb1::read(),
         };
         Ok(Reading::Found(state))
     }
@@ -100,6 +107,18 @@ impl System for ThisComputer {
 
     fn active_name(&self) -> Option<Name> {
         network::active_name().ok()
+    }
+
+    fn has_wifi(&self) -> Option<bool> {
+        facts::wifi()
+    }
+
+    fn remark(&self, place: &Place) -> Option<String> {
+        match place {
+            Place::RestorePoint => restore_point::remark(),
+            Place::Smb1 => smb1::remark(),
+            _ => None,
+        }
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
@@ -135,6 +154,8 @@ impl System for ThisComputer {
                 background::write(package, now)
             }
             (Place::Startup(item), State::Startup(mark)) => startup::write(item, mark),
+            (Place::RestorePoint, State::RestorePoint(now)) => restore_point::write(*now),
+            (Place::Smb1, State::Smb1(parts)) => smb1::write(parts),
             _ => Err(SystemError::UnexpectedType),
         }
     }

@@ -23,16 +23,18 @@ use windows_sys::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitFo
 use windows_sys::Win32::System::WindowsProgramming::{
     DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOTE, DRIVE_REMOVABLE,
 };
-use windows_sys::core::w;
+use windows_sys::core::{PCWSTR, w};
+use zora_core::catalog::{Hive, RegistryData};
 use zora_core::system::SystemError;
 
 use crate::computer::ask;
 use crate::error::{check_bool, error, last_code, wide};
 use crate::files::open_volume;
 use crate::process::Process;
+use crate::{power, registry};
 
 /// Pády a zamrznutia programu Zora.exe v denníku Windows „Aplikácia“.
-const CRASHES: windows_sys::core::PCWSTR =
+const CRASHES: PCWSTR =
     w!("*[System[(EventID=1000 or EventID=1002)] and EventData[Data='Zora.exe']]");
 
 /// Koľko najnovších pádov stačí a najdlhší z nich v bajtoch.
@@ -129,9 +131,19 @@ impl Drop for Event {
 /// Čo si Windows zapísal o páde alebo zamrznutí programu, od najnovšieho. Každý je XML od Windows aj
 /// s menom počítača a cestou k programu.
 pub fn crashes() -> Result<Vec<String>, SystemError> {
+    // SAFETY: oba texty sú stále a ukončené nulou.
+    let events = unsafe { events(w!("Application"), CRASHES) }?;
+    events.iter().map(render).collect()
+}
+
+/// Najnovšie udalosti z denníka Windows, najviac toľko, koľko stačí pádov.
+///
+/// # Safety
+/// Oba ukazovatele musia ukazovať na platný text ukončený nulou.
+unsafe fn events(log: PCWSTR, question: PCWSTR) -> Result<Vec<Event>, SystemError> {
     let flags = EvtQueryChannelPath | EvtQueryReverseDirection;
-    // SAFETY: oba texty sú stále a ukončené nulou; nulové spojenie znamená tento počítač.
-    let found = unsafe { EvtQuery(0, w!("Application"), CRASHES, flags) };
+    // SAFETY: platnosť textov zaručuje volajúci; nulové spojenie znamená tento počítač.
+    let found = unsafe { EvtQuery(0, log, question, flags) };
     if found == 0 {
         return Err(error(last_code()));
     }
@@ -156,8 +168,40 @@ pub fn crashes() -> Result<Vec<String>, SystemError> {
             code => Err(error(code)),
         };
     }
-    let events: Vec<Event> = events.into_iter().take(count as usize).map(Event).collect();
-    events.iter().map(render).collect()
+    Ok(events.into_iter().take(count as usize).map(Event).collect())
+}
+
+/// Či je v denníku Windows aspoň jedna taká udalosť.
+///
+/// # Safety
+/// Oba ukazovatele musia ukazovať na platný text ukončený nulou.
+pub(crate) unsafe fn has_event(log: PCWSTR, question: PCWSTR) -> Result<bool, SystemError> {
+    // SAFETY: platnosť textov zaručuje volajúci.
+    unsafe { events(log, question) }.map(|events| !events.is_empty())
+}
+
+/// Stav rýchleho spustenia: čo počítač vie a čo má v registri. Čo z toho Windows naozaj použije, treba
+/// ešte overiť na skutočnom počítači, preto sa to iba zapisuje do správy.
+pub fn fast_startup() -> String {
+    let key = r"SYSTEM\CurrentControlSet\Control\Session Manager\Power";
+    let value = match registry::read(Hive::LocalMachine, key, "HiberbootEnabled") {
+        Ok(Some(RegistryData::Dword(number))) => number.to_string(),
+        Ok(None) => "nie je".to_owned(),
+        Ok(Some(_)) => "iný údaj".to_owned(),
+        Err(error) => error.to_string(),
+    };
+    let hibernation = match power::hibernation() {
+        Some((supported, file)) => {
+            let yes_no = |yes| if yes { "áno" } else { "nie" };
+            format!(
+                "hibernáciu počítač vie: {}, jej súbor: {}",
+                yes_no(supported),
+                yes_no(file)
+            )
+        }
+        None => "hibernácia: nezistené".to_owned(),
+    };
+    format!("{hibernation}, HiberbootEnabled: {value}")
 }
 
 fn render(event: &Event) -> Result<String, SystemError> {

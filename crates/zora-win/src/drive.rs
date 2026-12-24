@@ -21,12 +21,14 @@ use windows_sys::Win32::Foundation::{
     ERROR_NO_NETWORK, ERROR_NO_SUCH_LOGON_SESSION, ERROR_NOT_CONNECTED, ERROR_NOT_FOUND,
     ERROR_OPEN_FILES, ERROR_PASSWORD_EXPIRED, ERROR_PASSWORD_MUST_CHANGE, ERROR_PATH_NOT_FOUND,
     ERROR_REM_NOT_LIST, ERROR_SEM_TIMEOUT, ERROR_SESSION_CREDENTIAL_CONFLICT,
-    ERROR_SMB_GUEST_LOGON_BLOCKED, ERROR_SMB1_NOT_AVAILABLE, ERROR_SUCCESS, FILETIME,
+    ERROR_SMB_GUEST_LOGON_BLOCKED, ERROR_SMB1_NOT_AVAILABLE, ERROR_SUCCESS, FILETIME, HANDLE,
     STATUS_INVALID_SIGNATURE, WIN32_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::WNet::{
-    CONNECT_TEMPORARY, CONNECT_UPDATE_PROFILE, NET_CONNECT_FLAGS, NETRESOURCEW, RESOURCETYPE_DISK,
-    WNetAddConnection2W, WNetCancelConnection2W, WNetGetConnectionW, WNetGetProviderNameW,
+    CONNECT_TEMPORARY, CONNECT_UPDATE_PROFILE, NET_CONNECT_FLAGS, NET_RESOURCE_SCOPE, NETRESOURCEW,
+    RESOURCE_CONNECTED, RESOURCE_REMEMBERED, RESOURCETYPE_ANY, RESOURCETYPE_DISK,
+    WNetAddConnection2W, WNetCancelConnection2W, WNetCloseEnum, WNetEnumResourceW,
+    WNetGetConnectionW, WNetGetProviderNameW, WNetOpenEnumW,
 };
 use windows_sys::Win32::Security::Credentials::{
     CRED_PERSIST, CRED_PERSIST_LOCAL_MACHINE, CRED_PERSIST_NONE, CRED_TYPE_DOMAIN_PASSWORD,
@@ -78,6 +80,14 @@ impl System for Connector {
 
     fn time_zone_name(&self, id: &str) -> Option<String> {
         ThisComputer.time_zone_name(id)
+    }
+
+    fn has_wifi(&self) -> Option<bool> {
+        ThisComputer.has_wifi()
+    }
+
+    fn remark(&self, place: &Place) -> Option<String> {
+        ThisComputer.remark(place)
     }
 
     fn active_name(&self) -> Option<Name> {
@@ -382,6 +392,30 @@ pub(crate) fn read_drive(letter: Letter) -> Result<Reading, SystemError> {
         (None, None) => None,
     };
     Ok(Reading::Found(State::NetworkDrive(connection)))
+}
+
+/// Či má konto pripojený alebo zapamätaný sieťový disk, priečinok či tlačiareň.
+pub(crate) fn has_connection() -> bool {
+    [RESOURCE_CONNECTED, RESOURCE_REMEMBERED]
+        .into_iter()
+        .any(is_listed)
+}
+
+fn is_listed(scope: NET_RESOURCE_SCOPE) -> bool {
+    let mut list: HANDLE = ptr::null_mut();
+    // SAFETY: nulové zariadenie znamená celý zoznam a `list` je miesto na výsledok.
+    let code = unsafe { WNetOpenEnumW(scope, RESOURCETYPE_ANY, 0, ptr::null(), &mut list) };
+    if code != ERROR_SUCCESS {
+        return false;
+    }
+    // Zarovnané miesto na jednu položku aj s jej textami.
+    let mut item = [0_u64; 2048];
+    let (mut count, mut size) = (1, size_of_val(&item) as u32);
+    // SAFETY: zoznam je otvorený, `item` je zarovnané miesto na výsledok a `size` jeho skutočná dĺžka.
+    let code = unsafe { WNetEnumResourceW(list, &mut count, item.as_mut_ptr().cast(), &mut size) };
+    // SAFETY: zoznam je otvorený a zatvára sa raz.
+    unsafe { WNetCloseEnum(list) };
+    code == ERROR_SUCCESS && count > 0
 }
 
 fn is_local(letter: Letter) -> bool {

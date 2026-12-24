@@ -106,6 +106,17 @@ pub fn crashes() -> Result<Vec<String>, String> {
     Ok(Vec::new())
 }
 
+/// Stav rýchleho spustenia.
+#[cfg(windows)]
+pub fn fast_startup() -> String {
+    zora_win::diagnostics::fast_startup()
+}
+
+#[cfg(not(windows))]
+pub fn fast_startup() -> String {
+    "nezistené".to_owned()
+}
+
 /// Či sa počítač po tomto čase vypol alebo reštartoval.
 #[cfg(windows)]
 pub fn restarted_since(time: SystemTime) -> bool {

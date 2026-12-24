@@ -17,8 +17,8 @@ use windows_sys::Win32::System::SystemInformation::{
 use zora_core::Progress;
 use zora_core::apply::{Outcome, apply};
 use zora_core::catalog::{
-    Edition, ExplorerOption, Hive, RegistryData, Scope, ServiceStart, Setting, VisualEffect,
-    embedded, load,
+    Edition, ExplorerOption, Hive, Operation, RegistryData, Scope, ServiceStart, Setting,
+    VisualEffect, embedded, load,
 };
 use zora_core::describe::Words;
 use zora_core::names::{Name, Named};
@@ -39,7 +39,9 @@ mod connection;
 mod drive;
 mod packages;
 mod programs;
+mod restore_point;
 mod signature;
+mod smb1;
 mod startup;
 
 const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";
@@ -124,10 +126,14 @@ fn time_zone_has_a_name_for_people() {
 
 #[test]
 fn whole_catalog_can_be_read() {
+    // Windows Server body obnovenia nemá.
+    let server = ThisComputer.windows().unwrap().edition.is_none();
     for setting in embedded().unwrap().settings {
         for operation in &setting.operations {
             // Písmeno sieťového disku a server určí až človek.
-            if let Some(place) = operation.place() {
+            if let Some(place) = operation.place()
+                && !(server && place == Place::RestorePoint)
+            {
                 assert!(ThisComputer.read(&place).is_ok(), "{place:?}");
             }
         }
@@ -565,6 +571,9 @@ const EXPECTED: &[(&str, &str)] = &[
     ("siet 7bc4a2f9", "0"),
     ("siet 5ca83367", "0"),
     ("siet 7648efa3", "3"),
+    ("siet 12bbebe6", "0"),
+    ("siet 48e6b7a6", "0"),
+    ("siet ee12f906", "0"),
     ("edge pozadie", "DWord 0"),
     ("edge start", "DWord 0"),
     ("prehravanie =", "DWord 255"),
@@ -711,8 +720,15 @@ fn windows_refuses_a_bad_name_without_a_change() {
 fn whole_catalog_is_set_and_reverted_exactly() {
     let _one = permitted();
     let mut catalog = embedded().unwrap().settings;
-    // Sieťový disk potrebuje server, má vlastnú skúšku. Vlastnú má aj voľba, ktorá sa s inou vylučuje.
-    catalog.retain(|setting| setting.drive_example().is_none() && setting.excludes.is_empty());
+    // Sieťový disk potrebuje server, má vlastnú skúšku. Vlastnú má aj voľba, ktorá sa s inou vylučuje, bod
+    // obnovenia a SMB 1.
+    let special = |setting: &Setting| {
+        let mut operations = setting.operations.iter();
+        operations.any(|operation| matches!(operation, Operation::Special(_)))
+    };
+    catalog.retain(|setting| {
+        setting.drive_example().is_none() && setting.excludes.is_empty() && !special(setting)
+    });
     for setting in &mut catalog {
         let example = setting.field().map(|field| field.example.clone());
         *setting = setting.filled(example.as_deref()).unwrap();
@@ -756,6 +772,9 @@ fn whole_catalog_is_set_and_reverted_exactly() {
          $data = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection';
          New-Item $data -Force | Out-Null; Set-ItemProperty $data AllowTelemetry 3 -Type DWord;
          Set-Service RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry;
+         foreach ($n in '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1 12bbebe6-58d6-4636-95bb-3217ef867c1a 2', '2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 1', '501a4d13-42af-4429-9fd1-a8218c268e20 ee12f906-d277-404b-b6da-e5fa1a576df5 2') {
+             powercfg /setacvalueindex SCHEME_CURRENT $n.Split(' ')
+         }
          $ikony = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\HideDesktopIcons';
          foreach ($kluc in 'NewStartPanel', 'ClassicStartMenu') {
              New-Item $ikony\\$kluc -Force | Out-Null;

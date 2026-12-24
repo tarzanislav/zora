@@ -91,6 +91,8 @@ pub struct Facts<'a> {
     pub last_texts: [Option<String>; 2],
     /// Záznamy Windows o páde programu.
     pub crashes: Result<Vec<String>, String>,
+    /// Čo počítač hovorí o rýchlom spustení.
+    pub fast_startup: String,
     /// Rozpísaný denník.
     pub current: Option<(String, String)>,
 }
@@ -102,6 +104,7 @@ impl<'a> Facts<'a> {
             findings,
             last_texts: site::last_texts(),
             crashes: site::crashes(),
+            fast_startup: site::fast_startup(),
             current: diary::current(),
         }
     }
@@ -168,6 +171,7 @@ pub fn build(session: &Session<'_>, host: &Host<'_>, facts: &Facts<'_>, note: &s
     for (name, value) in computer.rows() {
         report.foreign(&format!("{name}: {value}"));
     }
+    report.foreign(&format!("Rýchle spustenie: {}", facts.fast_startup));
     report.line(&computer.verdict());
 
     report.title("Voľby, programy a aplikácie");

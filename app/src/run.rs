@@ -28,7 +28,7 @@ use zora_helper::supply::{Downloads, Shop, Step};
 use crate::apps::{self, Cleanup};
 use crate::log::{self, Hidden, Log, Saved, file_name, forget_old, safe, unchanged_name};
 use crate::programs;
-use crate::view::{Finding, Kind, preview, set_finding, undo_findings};
+use crate::view::{Finding, Kind, preview, set_finding, spare_point, undo_findings};
 
 /// Čo beh potrebuje od počítača okrem [`Session`].
 #[derive(Clone)]
@@ -302,8 +302,9 @@ pub fn show(settings: &[&Setting], host: &Host<'_>, skipped: Option<&str>) -> Su
     let hidden = hidden(host, typed(settings));
     let mut run = Run::start(host, hidden, &|_| {}, &what, settings.len(), Task::Set);
     run.shown = true;
+    let mut rows = Vec::new();
     for setting in settings {
-        let row = match skipped {
+        rows.push(match skipped {
             Some(reason) if setting.scope == Scope::Account => {
                 let report = SetReport::Skipped(reason.to_owned());
                 let result = SetResult {
@@ -314,7 +315,10 @@ pub fn show(settings: &[&Setting], host: &Host<'_>, skipped: Option<&str>) -> Su
                 set_finding(&result, host.words)
             }
             _ => preview(setting, host.words),
-        };
+        });
+    }
+    spare_point(settings, &mut rows);
+    for row in rows {
         run.write_row(&row);
         run.done += 1;
         run.rows.push(row);

@@ -181,12 +181,21 @@ pub(crate) fn is_portable() -> Option<bool> {
     }
 }
 
-/// Či počítač spí v režime Modern Standby (S0).
-pub(crate) fn has_modern_standby() -> Option<bool> {
+fn capabilities() -> Option<SYSTEM_POWER_CAPABILITIES> {
     let mut capabilities = SYSTEM_POWER_CAPABILITIES::default();
     // SAFETY: `capabilities` je miesto na výsledok.
     let known = unsafe { GetPwrCapabilities(&mut capabilities) };
-    known.then_some(capabilities.AoAc)
+    known.then_some(capabilities)
+}
+
+/// Či počítač spí v režime Modern Standby (S0).
+pub(crate) fn has_modern_standby() -> Option<bool> {
+    capabilities().map(|capabilities| capabilities.AoAc)
+}
+
+/// Či počítač vie hibernovať a či je na to pripravený súbor. Bez neho niet ani rýchleho spustenia.
+pub(crate) fn hibernation() -> Option<(bool, bool)> {
+    capabilities().map(|capabilities| (capabilities.SystemS4, capabilities.HiberFilePresent))
 }
 
 /// GUID v tvare `381b4222-f694-41f0-9685-ff5bb260df2e`.
