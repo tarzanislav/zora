@@ -11,7 +11,7 @@ runs:
     - name: Zostavenie
       shell: bash
       run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
-    - name: Ochrany, verzia, commit a kľúče hotového programu
+    - name: Ochrany a pečiatka hotového programu
       shell: bash
       run: cargo xtask verify-exe target/release/Zora.exe
     - name: SHA-256

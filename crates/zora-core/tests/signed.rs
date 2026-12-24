@@ -1,74 +1,19 @@
 //! Podpísaný zoznam: čo sa prijme a čo nie. Podpis je tu napodobnený, skutočný skúša `zora-win`.
 
 use std::collections::BTreeMap;
-use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read};
 
 use serde::Deserialize;
-use zora_core::release::{Architecture, Date, Release, Version, newer};
+use zora_core::programs::Day;
+use zora_core::release::{Architecture, Release, Version, newer};
 use zora_core::signed::{
-    Content, Crypto, Digest, Keys, MAX_LIST, MAX_SIGNATURES, PublicKey, Refusal, Signature, open,
+    Content, Digest, Keys, MAX_LIST, MAX_SIGNATURES, PublicKey, Refusal, open,
 };
-use zora_core::system::SystemError;
 
-/// Napodobnený výpočet. Odtlačok závisí od každého bajtu a podpis vie vytvoriť, kto pozná kľúč.
-struct Toy;
+#[path = "parts/toy.rs"]
+mod toy;
 
-fn mix(data: &[u8]) -> [u8; 32] {
-    let mut state = [0x9e37_79b9_7f4a_7c15_u64, 1, 2, 3];
-    for (index, byte) in data.iter().enumerate() {
-        let lane = index % 4;
-        state[lane] = (state[lane] ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
-        state[(lane + 1) % 4] ^= state[lane].rotate_left(29);
-    }
-    let mut bytes = [0; 32];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = (state[index / 8] >> (8 * (index % 8))) as u8;
-    }
-    bytes
-}
-
-impl Crypto for Toy {
-    fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError> {
-        let mut bytes = Vec::new();
-        data.read_to_end(&mut bytes)
-            .map_err(|error| SystemError::Other(error.to_string()))?;
-        Ok((bytes.len() as u64, Digest(mix(&bytes))))
-    }
-
-    fn verify(
-        &self,
-        key: &PublicKey,
-        message: &Digest,
-        signature: &Signature,
-    ) -> Result<bool, SystemError> {
-        Ok(toy_signature(key, message) == *signature)
-    }
-}
-
-fn toy_signature(key: &PublicKey, message: &Digest) -> Signature {
-    let half = mix(&[key.0.as_slice(), &message.0].concat());
-    Signature([half, mix(&half)].concat().try_into().unwrap())
-}
-
-/// Nový kľúč pri každej skúške.
-fn new_key() -> PublicKey {
-    let random = RandomState::new();
-    let numbers: Vec<u8> = (0..8)
-        .flat_map(|n| random.hash_one(n).to_le_bytes())
-        .collect();
-    PublicKey(numbers.try_into().unwrap())
-}
-
-fn text(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Riadok, ktorým `key` podpíše zoznam.
-fn line(key: &PublicKey, list: &[u8]) -> String {
-    let signature = toy_signature(key, &Digest(mix(list)));
-    format!("{} {}\n", text(&mix(&key.0)), text(&signature.0))
-}
+use toy::{Toy, line, mix, new_key, text};
 
 struct Pair {
     main: PublicKey,
@@ -94,13 +39,12 @@ fn pair() -> Pair {
 
 const PROGRAM: &[u8] = b"obsah programu";
 
-/// Zoznam vydania 0.2.0 s poradím 7.
+/// Zoznam vydania 0.2.0.
 fn list() -> String {
     format!(
         r#"{{
   "format": 1,
   "druh": "zora-vydanie",
-  "poradie": 7,
   "vydane": "2026-12-23",
   "verzia": "0.2.0",
   "subory": [
@@ -115,9 +59,9 @@ fn list() -> String {
 
 const RUNNING: Version = Version([0, 1, 9]);
 
-/// Prijatie zoznamu tak, ako ho urobí ZORA 0.1.9, ktorá už videla poradie 7.
+/// Prijatie zoznamu tak, ako ho urobí ZORA 0.1.9, ktorá ešte žiadny nevidela.
 fn accept(keys: &Keys, list: &[u8], signatures: &[u8]) -> Result<Release, Refusal> {
-    newer(&Toy, keys, list, signatures, RUNNING, 7)
+    newer(&Toy, keys, list, signatures, RUNNING, None)
 }
 
 /// Prijatie zmeneného zoznamu, ktorý je riadne podpísaný.
@@ -150,8 +94,7 @@ fn either_key_is_enough() {
     ] {
         let release = accept(&keys.trusted, list.as_bytes(), signatures.as_bytes()).unwrap();
         assert_eq!(release.version, Version([0, 2, 0]));
-        assert_eq!(release.order, 7);
-        assert_eq!(release.date.to_string(), "2026-12-23");
+        assert_eq!(release.date, Day(20810));
         assert_eq!(release.files[0].architecture, Architecture::X64);
         assert_eq!(release.files[0].check(&Toy, PROGRAM), Ok(()));
     }
@@ -195,6 +138,8 @@ fn any_changed_missing_or_added_byte_breaks_the_signature() {
     }
     refused(&list, &signatures.to_ascii_uppercase());
     refused(&list, &[&signatures, b"\n".as_slice()].concat());
+    // Značka kódovania, akú by pridal PowerShell alebo Poznámkový blok.
+    refused(&list, &["\u{feff}".as_bytes(), &signatures].concat());
 }
 
 #[test]
@@ -237,7 +182,7 @@ fn content_is_not_read_before_the_signature() {
 }
 
 #[test]
-fn only_a_higher_version_and_not_a_lower_order_is_accepted() {
+fn only_a_higher_version_is_accepted() {
     for (version, expected) in [
         ("0.1.8", Err(Refusal::NotNewer)),
         ("0.1.9", Err(Refusal::NotNewer)),
@@ -248,9 +193,24 @@ fn only_a_higher_version_and_not_a_lower_order_is_accepted() {
         let result = signed("0.2.0", version).map(|_| ());
         assert_eq!(result, expected, "{version}");
     }
-    let order = |text: &str| signed(r#""poradie": 7"#, &format!(r#""poradie": {text}"#));
-    assert_eq!(order("6"), Err(Refusal::OlderList));
-    assert_eq!(order("202612230245").map(|r| r.order), Ok(202_612_230_245));
+}
+
+#[test]
+fn list_older_than_the_one_already_seen_is_refused() {
+    let keys = pair();
+    let list = list();
+    let signatures = line(&keys.main, list.as_bytes());
+    for (seen, expected) in [
+        ([0, 1, 9], Ok(())),
+        ([0, 2, 0], Ok(())),
+        ([0, 2, 1], Err(Refusal::OlderList)),
+        ([0, 10, 0], Err(Refusal::OlderList)),
+    ] {
+        let seen = Some(Version(seen));
+        let (list, signatures) = (list.as_bytes(), signatures.as_bytes());
+        let result = newer(&Toy, &keys.trusted, list, signatures, RUNNING, seen);
+        assert_eq!(result.map(|_| ()), expected, "{seen:?}");
+    }
 }
 
 #[test]
@@ -270,6 +230,7 @@ fn other_kind_and_newer_format_are_told_apart() {
 #[test]
 fn signed_but_wrong_content_is_refused() {
     let file = r#""nazov": "Zora.exe""#;
+    let day = r#""vydane": "2026-12-23""#;
     let second = r#"  "subory": [ { "nazov": "Zora.exe", "architektura": "arm64", "velkost": 1, "sha256": ""#;
     let second = format!("{second}{}\" }},", "0".repeat(64));
     let same_processor = second
@@ -277,16 +238,15 @@ fn signed_but_wrong_content_is_refused() {
         .replace("arm64", "x64");
     for (from, to) in [
         // opakované, neznáme a chýbajúce pole
-        (r#""poradie": 7"#, r#""poradie": 7, "poradie": 8"#),
+        (day, r#""vydane": "2026-12-23", "vydane": "2026-12-24""#),
         (r#""format": 1"#, r#""format": 1, "format": 1"#),
         (r#""druh""#, r#""druh": "zora-vydanie", "druh""#),
         (file, r#""nazov": "Zora.exe", "nazov": "Zora.exe""#),
-        (r#""poradie": 7"#, r#""poradie": 7, "cudzie": 1"#),
+        (day, r#""vydane": "2026-12-23", "poradie": 1"#),
         (file, r#""nazov": "Zora.exe", "odkaz": "x""#),
-        (r#""poradie": 7,"#, ""),
+        (r#""vydane": "2026-12-23","#, ""),
         // zlý typ a tvar
-        (r#""poradie": 7"#, r#""poradie": -7"#),
-        (r#""poradie": 7"#, r#""poradie": 7.5"#),
+        (day, r#""vydane": 20810"#),
         ("0.2.0", "0.2"),
         ("2026-12-23", "23. 12. 2026"),
         ("x64", "x86"),
@@ -344,7 +304,7 @@ struct Programs {
     format: u32,
     druh: String,
     poradie: u64,
-    plati_do: Date,
+    plati_do: Day,
     programy: BTreeMap<String, Digest>,
 }
 
@@ -367,8 +327,7 @@ fn another_kind_of_list_uses_the_same_path() {
     let signatures = line(&keys.backup, list.as_bytes());
     let (list, signatures) = (list.as_bytes(), signatures.as_bytes());
     let programs: Programs = open(&Toy, &keys.trusted, list, signatures).unwrap();
-    let day = |text: &str| Date::try_from(text.to_owned()).unwrap();
-    assert!(day("2027-03-31") <= programs.plati_do && programs.plati_do < day("2027-04-01"));
+    assert_eq!(programs.plati_do, Day(20908));
     assert_eq!(
         accept(&keys.trusted, list, signatures),
         Err(Refusal::WrongKind)
@@ -376,7 +335,7 @@ fn another_kind_of_list_uses_the_same_path() {
 }
 
 #[test]
-fn versions_and_days_have_one_spelling() {
+fn versions_have_one_spelling() {
     let version = |text: &str| Version::try_from(text.to_owned()).ok();
     assert_eq!(version("1.20.3"), Some(Version([1, 20, 3])));
     for bad in [
@@ -392,19 +351,6 @@ fn versions_and_days_have_one_spelling() {
         "1.2.4294967296",
     ] {
         assert_eq!(version(bad), None, "{bad}");
-    }
-    let day = |text: &str| Date::try_from(text.to_owned()).is_ok();
-    assert!(day("2026-01-31"));
-    for bad in [
-        "",
-        "2026-1-31",
-        "2026-13-01",
-        "2026-00-01",
-        "2026-01-32",
-        "2026/01/31",
-        "+026-01-31",
-    ] {
-        assert!(!day(bad), "{bad}");
     }
 }
 

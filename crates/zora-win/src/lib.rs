@@ -6,7 +6,8 @@
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA samu seba a s právami správcu
 //! overený inštalátor alebo odinštalátor ([`launch`]). Prieskumníka vie požiadať, aby ukázal súbor, ten
-//! sa však pritom neotvorí, a bez práv správcu vie otvoriť tri miesta v Nastaveniach.
+//! sa však pritom neotvorí, a bez práv správcu vie otvoriť tri miesta v Nastaveniach a stránku s novou
+//! verziou ZORY.
 //!
 //! Ostatné časti majú `unsafe` zakázané. Tu je povolené, ale každý blok musí mať komentár
 //! `SAFETY` s dôvodom, prečo je volanie bezpečné; stráži to clippy (pozri `Cargo.toml`).

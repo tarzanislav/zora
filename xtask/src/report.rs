@@ -73,10 +73,19 @@ impl Finding {
     }
 }
 
-/// Vypíše upozornenie, ktoré kontrolu nezastaví.
+/// Vypíše oznámenie, ktoré kontrolu nezastaví.
 pub fn notice(message: &str) {
+    say("notice", message);
+}
+
+/// Vypíše upozornenie. Kontrolu tiež nezastaví, človek si ho však má všimnúť.
+pub fn warning(message: &str) {
+    say("warning", message);
+}
+
+fn say(kind: &str, message: &str) {
     if std::env::var_os("GITHUB_ACTIONS").is_some() {
-        println!("::notice::{}", escape(message));
+        println!("::{kind}::{}", escape(message));
     } else {
         println!("{message}");
     }

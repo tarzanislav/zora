@@ -17,12 +17,15 @@ path = "src/main.rs"
 # pad-okno, pad-prikaz alebo pad-skryta-cast. Vydaná ZORA ju nikdy nemá.
 [features]
 skusobny-pad = ["zora-helper/skusobny-pad"]
+# Iba na skúšku oznámenia novej verzie, pozri crates/zora-core/Cargo.toml.
+skusobny-server = ["zora-core/skusobny-server"]
 
 [dependencies]
 serde.workspace = true
 tauri.workspace = true
 zora-core.workspace = true
 zora-helper.workspace = true
+zora-update.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 zora-win.workspace = true

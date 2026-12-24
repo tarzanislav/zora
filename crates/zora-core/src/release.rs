@@ -3,9 +3,19 @@
 use std::fmt;
 use std::io::Read;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
+use crate::programs::Day;
 use crate::signed::{Content, Crypto, Digest, Keys, Refusal, open};
+
+/// Kde sú vydania. Adresa je v programe napevno a je aj v jeho pečiatke, takže zostavu s inou
+/// prezradí `xtask verify-exe`.
+#[cfg(not(feature = "skusobny-server"))]
+pub const SITE: &str = "https://github.com/tarzanislav/zora/releases";
+
+/// Skúšobná zostava hľadá vydania iba na tomto počítači.
+#[cfg(feature = "skusobny-server")]
+pub const SITE: &str = "https://localhost/zora/releases";
 
 /// Názov zoznamu pri vydaní.
 pub const LIST: &str = "zora-vydanie.json";
@@ -20,13 +30,10 @@ pub struct Release {
     format: u32,
     #[serde(rename = "druh")]
     kind: String,
-    /// Číslo, ktoré medzi zoznamami nikdy neklesá.
-    #[serde(rename = "poradie")]
-    pub order: u64,
-    /// Deň podpisu.
+    /// Deň podpisu podľa hodín vlastníka. Je iba pre človeka, nerozhoduje o ničom.
     #[serde(rename = "vydane")]
-    pub date: Date,
-    /// Vydaná verzia.
+    pub date: Day,
+    /// Vydaná verzia. Je to zároveň poradie zoznamov.
     #[serde(rename = "verzia")]
     pub version: Version,
     /// Súbory vydania, najviac jeden pre každý druh procesora.
@@ -91,21 +98,21 @@ fn is_program_name(name: &str) -> bool {
     })
 }
 
-/// Overí zoznam a prijme ho, iba keď je v ňom vyššia verzia než `running` a jeho poradie nie je
-/// nižšie než `last_order`, najvyššie, aké ZORA doteraz videla.
+/// Overí zoznam a prijme ho, iba keď je v ňom vyššia verzia než `running` a nie je nižšia než `seen`,
+/// najvyššia, akú ZORA doteraz v podpísanom zozname videla.
 pub fn newer(
     crypto: &dyn Crypto,
     keys: &Keys,
     list: &[u8],
     signatures: &[u8],
     running: Version,
-    last_order: u64,
+    seen: Option<Version>,
 ) -> Result<Release, Refusal> {
     let release: Release = open(crypto, keys, list, signatures)?;
     if release.version <= running {
         return Err(Refusal::NotNewer);
     }
-    if release.order < last_order {
+    if Some(release.version) < seen {
         return Err(Refusal::OlderList);
     }
     Ok(release)
@@ -124,8 +131,8 @@ impl ReleaseFile {
 }
 
 /// Verzia programu, tri čísla.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct Version(pub [u32; 3]);
 
 impl TryFrom<String> for Version {
@@ -143,40 +150,15 @@ impl TryFrom<String> for Version {
     }
 }
 
+impl From<Version> for String {
+    fn from(version: Version) -> Self {
+        version.to_string()
+    }
+}
+
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [major, minor, patch] = self.0;
         write!(f, "{major}.{minor}.{patch}")
-    }
-}
-
-/// Deň v tvare `RRRR-MM-DD`. Neskorší je väčší.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
-pub struct Date(String);
-
-impl TryFrom<String> for Date {
-    type Error = &'static str;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        let number = |from: usize, to: usize| text.get(from..to)?.parse::<u32>().ok();
-        let shape = text.len() == 10
-            && text.bytes().enumerate().all(|(index, b)| match index {
-                4 | 7 => b == b'-',
-                _ => b.is_ascii_digit(),
-            });
-        let month = number(5, 7).is_some_and(|month| (1..=12).contains(&month));
-        let day = number(8, 10).is_some_and(|day| (1..=31).contains(&day));
-        if shape && month && day {
-            Ok(Self(text))
-        } else {
-            Err("deň musí mať tvar 2026-01-31")
-        }
-    }
-}
-
-impl fmt::Display for Date {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
     }
 }

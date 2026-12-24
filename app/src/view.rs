@@ -39,9 +39,22 @@ pub struct Overview {
     pub unfinished: Option<&'static str>,
     /// Či sa píše podrobný denník.
     pub diary: bool,
+    /// Zisťovanie novej verzie. Doplní ho `main`.
+    pub updates: Updates,
     pub groups: Vec<GroupView>,
     /// Dvojice volieb, ktoré sa navzájom vylučujú.
     rivals: Vec<[String; 2]>,
+}
+
+/// Zisťovanie novej verzie v Nastaveniach.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Updates {
+    /// Prečo sa zisťovať nedá.
+    pub problem: Option<&'static str>,
+    /// Či ju ZORA zisťuje sama.
+    pub on: bool,
+    /// Kedy ju naposledy zistila, deň od roku 1970.
+    pub checked: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -216,6 +229,7 @@ pub fn overview(
         account_problem,
         unfinished: None,
         diary: true,
+        updates: Updates::default(),
         groups: groups.chain(others).collect(),
         rivals: rivals(&catalog.settings),
     }

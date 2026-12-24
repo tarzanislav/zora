@@ -23,11 +23,11 @@ use crate::choice::{Choice, conflict};
 use crate::drive::{Field, Form, Password, Problem};
 use crate::startup::{Item, find};
 
-/// Podporovaná verzia formátu. Staršie sa čítajú ďalej.
-const FORMAT: u64 = 2;
-
-/// Verzia, ktorá ešte nepozná `dennik`. Zapíše sa, keď ho profil nemá, aby mu rozumela aj staršia ZORA.
-const WITHOUT_DIARY: u64 = 1;
+/// Podporované verzie formátu: prvá, s poľom `dennik` a s poľom `nova_verzia`. Zapíše sa najnižšia,
+/// ktorá stačí, aby profilu rozumela aj staršia ZORA.
+const FIRST: u64 = 1;
+const WITH_DIARY: u64 = 2;
+const WITH_UPDATES: u64 = 3;
 
 /// Najväčší súbor. Profil s celým katalógom má niekoľko KB.
 const MAX_FILE: usize = 64 * 1024;
@@ -55,6 +55,8 @@ pub struct Profile {
     pub drive: Option<Address>,
     /// Či si ZORA má písať podrobný denník; `None` znamená tak, ako je nastavená v konte.
     pub diary: Option<bool>,
+    /// Či smie ZORA sama zisťovať novú verziu. Zakázať to vie profil aj konto, povoliť proti kontu nie.
+    pub updates: Option<bool>,
 }
 
 /// Sieťový disk v profile. Miesto na heslo tu nie je, ani na to, či ho človek napísal.
@@ -118,6 +120,8 @@ struct Content {
     rezim: Option<Theme>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     dennik: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    nova_verzia: Option<bool>,
     volby: Vec<Entry>,
 }
 
@@ -217,8 +221,8 @@ impl Profile {
             );
         }
         match value.get("format").and_then(Value::as_u64) {
-            Some(WITHOUT_DIARY | FORMAT) => {}
-            Some(newer) if newer > FORMAT => {
+            Some(FIRST..=WITH_UPDATES) => {}
+            Some(newer) if newer > WITH_UPDATES => {
                 return Err("Profil je z novšej ZORY a táto mu nerozumie.".to_owned());
             }
             _ => return Err("Súbor nie je profil ZORY.".to_owned()),
@@ -308,6 +312,7 @@ impl Profile {
             choices,
             drive,
             diary: content.dennik,
+            updates: content.nova_verzia,
         };
         Ok(Loaded { profile, unknown })
     }
@@ -327,12 +332,13 @@ impl Profile {
             setting.is_some_and(|setting| setting.drive_example().is_some())
         };
         let content = Content {
-            format: if self.diary.is_some() {
-                FORMAT
-            } else {
-                WITHOUT_DIARY
+            format: match (self.updates, self.diary) {
+                (Some(_), _) => WITH_UPDATES,
+                (None, Some(_)) => WITH_DIARY,
+                (None, None) => FIRST,
             },
             dennik: self.diary,
+            nova_verzia: self.updates,
             vzhlad: self.look.clone(),
             rezim: self.theme,
             volby: entries

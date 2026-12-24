@@ -23,7 +23,9 @@ use windows_sys::Win32::Security::{
     SECURITY_ATTRIBUTES,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
-use windows_sys::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_Downloads, FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
+};
 use windows_sys::core::{GUID, PWSTR};
 use zora_core::system::SystemError;
 
@@ -133,6 +135,11 @@ pub fn describe(file: &File) -> Result<String, SystemError> {
 /// Priečinok s údajmi programov prihláseného konta na tomto počítači.
 pub fn local_app_data() -> Result<PathBuf, SystemError> {
     known_folder(&FOLDERID_LocalAppData)
+}
+
+/// Priečinok Stiahnuté prihláseného konta.
+pub fn downloads() -> Result<PathBuf, SystemError> {
+    known_folder(&FOLDERID_Downloads)
 }
 
 /// Priečinok, ktorý pozná Windows, pre konto, pod ktorým program beží.

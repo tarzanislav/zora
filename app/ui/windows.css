@@ -41,7 +41,7 @@
     display: contents;
   }
 
-  .warning {
+  #notices {
     grid-area: 1 / 2;
   }
 

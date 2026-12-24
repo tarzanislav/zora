@@ -9,6 +9,11 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+# Iba na skúšku oznámenia novej verzie: vydania sa hľadajú na tomto počítači, nie na GitHube. Vydaná
+# ZORA ju nikdy nemá, adresa je v pečiatke a stráži ju `xtask verify-exe`.
+[features]
+skusobny-server = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

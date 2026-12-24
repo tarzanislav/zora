@@ -32,6 +32,7 @@ fn everything() -> Profile {
         choices: choices.collect(),
         drive: Some(address("S", r"\\server\adresar\dokumenty", "Žofia")),
         diary: Some(false),
+        updates: Some(false),
     }
 }
 
@@ -56,24 +57,30 @@ fn profile_survives_the_way_there_and_back() {
     }
 }
 
-/// Profily bez denníka majú stále prvú verziu formátu, takže platia staršie súbory aj staršia ZORA.
+/// Bežné profily majú stále prvú verziu formátu, takže platia staršie súbory aj staršia ZORA.
 #[test]
-fn only_a_profile_about_the_diary_has_the_newer_format() {
+fn only_a_profile_that_needs_it_has_a_newer_format() {
     let catalog = catalog();
-    for (diary, format, field) in [
-        (None, 1, None),
-        (Some(false), 2, Some("\"dennik\": false")),
-        (Some(true), 2, Some("\"dennik\": true")),
+    let field = |name: &str, value: Option<bool>| {
+        value.map_or(String::new(), |value| format!("  \"{name}\": {value},\n"))
+    };
+    for (diary, updates, format) in [
+        (None, None, 1),
+        (Some(false), None, 2),
+        (Some(true), None, 2),
+        (None, Some(false), 3),
+        (Some(false), Some(true), 3),
     ] {
         let profile = Profile {
             diary,
+            updates,
             ..Profile::default()
         };
         let text = profile.to_json(&catalog, &[]).unwrap();
-        assert!(text.contains(&format!("\"format\": {format}")), "{text}");
-        assert_eq!(text.contains("dennik"), field.is_some());
-        assert!(field.is_none_or(|field| text.contains(field)));
-        assert_eq!(read(&text).unwrap().profile.diary, diary);
+        let fields = field("dennik", diary) + &field("nova_verzia", updates);
+        let expected = format!("{{\n  \"format\": {format},\n{fields}  \"volby\": []\n}}\n");
+        assert_eq!(text, expected);
+        assert_eq!(read(&text).unwrap().profile, profile);
     }
 }
 
@@ -223,8 +230,9 @@ fn wrong_file_is_refused_with_a_reason() {
         ("{}", "nie je profil"),
         (r#"{"format":"1","volby":[]}"#, "nie je profil"),
         (r#"{"format":0,"volby":[]}"#, "nie je profil"),
-        (r#"{"format":3,"nove":1}"#, "novšej ZORY"),
+        (r#"{"format":4,"nove":1}"#, "novšej ZORY"),
         (r#"{"format":2,"volby":[],"dennik":"nie"}"#, "zlú hodnotu"),
+        (r#"{"format":3,"volby":[],"nova_verzia":0}"#, "zlú hodnotu"),
         (r#"{"format":1}"#, "niečo chýba"),
         (r#"{"format":1,"volby":[],"prikaz":"x"}"#, "nepatrí"),
         (r#"{"format":1,"volby":[],"volby":[]}"#, "opakuje"),

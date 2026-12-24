@@ -129,8 +129,11 @@ input {
   background: var(--card);
 }
 
-.warning {
+#notices {
   flex: none;
+}
+
+.warning {
   display: flex;
   align-items: center;
   gap: var(--gap);

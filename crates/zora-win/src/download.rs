@@ -1,10 +1,11 @@
 //! Stiahnutie jedného súboru cez Windows (WinHTTP), iba cez https. Beží bez práv správcu.
 //!
-//! Rozhoduje dĺžka a odtlačok zo zoznamu programov, nie to, čo tvrdí server. Meno, heslo ani cookies
-//! sa neposielajú.
+//! Rozhoduje dĺžka a odtlačok zo zoznamu programov alebo podpis zoznamu verzií, nie to, čo tvrdí server.
+//! Meno, heslo ani cookies sa neposielajú, server sa dozvie iba názov ZORA a jej verziu.
 
 use std::ffi::c_void;
 use std::io::Write;
+use std::ops::RangeInclusive;
 use std::ptr;
 
 use windows_sys::Win32::Networking::WinHttp::{
@@ -24,8 +25,12 @@ use windows_sys::core::{BOOL, w};
 
 use crate::error::{last_code, wide};
 
-/// Najdlhšie čakanie na jednu odpoveď siete v milisekundách.
+/// Najdlhšie čakanie na jednu odpoveď siete v milisekundách; na malý súbor sa čaká kratšie.
 const WAIT: i32 = 30_000;
+const SHORT_WAIT: i32 = 10_000;
+
+/// Ako sa ZORA predstaví serveru.
+const AGENT: &str = concat!("ZORA/", env!("CARGO_PKG_VERSION"));
 
 /// Spojenie alebo jeho časť; zatvorí sa samo.
 struct Handle(*mut c_void);
@@ -78,12 +83,43 @@ pub fn download(
     out: &mut dyn Write,
     progress: &mut dyn FnMut(u64) -> bool,
 ) -> Result<(), String> {
+    fetch(host, path, size..=size, WAIT, out, progress)
+}
+
+/// Stiahne malý súbor, ktorého dĺžku ZORA vopred nepozná, najviac však `max` bajtov.
+pub fn download_small(
+    host: &str,
+    path: &str,
+    max: usize,
+    progress: &mut dyn FnMut(u64) -> bool,
+) -> Result<Vec<u8>, String> {
+    let mut content = Vec::new();
+    fetch(
+        host,
+        path,
+        0..=max as u64,
+        SHORT_WAIT,
+        &mut content,
+        progress,
+    )?;
+    Ok(content)
+}
+
+/// Stiahne súbor, ktorého dĺžka je v tomto rozsahu; `wait` je najdlhšie čakanie na jednu odpoveď.
+fn fetch(
+    host: &str,
+    path: &str,
+    size: RangeInclusive<u64>,
+    wait: i32,
+    out: &mut dyn Write,
+    progress: &mut dyn FnMut(u64) -> bool,
+) -> Result<(), String> {
     let text = |text: &str| wide(text).map_err(|error| error.to_string());
-    let (host, path) = (text(host)?, text(path)?);
+    let (host, path, agent) = (text(host)?, text(path)?, text(AGENT)?);
     // SAFETY: názov je ukončený nulou; server proxy určí Windows, preto sú ukazovatele nulové.
     let session = Handle::new(unsafe {
         WinHttpOpen(
-            w!("ZORA"),
+            agent.as_ptr(),
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             ptr::null(),
             ptr::null(),
@@ -91,7 +127,7 @@ pub fn download(
         )
     })?;
     // SAFETY: spojenie je otvorené, ostatné sú čísla.
-    check(unsafe { WinHttpSetTimeouts(session.0, WAIT, WAIT, WAIT, WAIT) })?;
+    check(unsafe { WinHttpSetTimeouts(session.0, wait, wait, wait, wait) })?;
     // SAFETY: spojenie je otvorené a `host` je ukončený nulou.
     let server = Handle::new(unsafe {
         WinHttpConnect(session.0, host.as_ptr(), INTERNET_DEFAULT_HTTPS_PORT, 0)
@@ -133,9 +169,9 @@ pub fn download(
             return Err(format!("súbor na serveri nie je (odpoveď {code})"));
         }
     }
-    let other = || "server má súbor inej dĺžky, než ZORA pozná".to_owned();
+    let other = || "server má súbor inej dĺžky, než má mať".to_owned();
     let announced = request.number(WINHTTP_QUERY_CONTENT_LENGTH);
-    if announced.is_some_and(|length| u64::from(length) != size) {
+    if announced.is_some_and(|length| !size.contains(&u64::from(length))) {
         return Err(other());
     }
     let mut buffer = vec![0_u8; 64 * 1024];
@@ -159,7 +195,7 @@ pub fn download(
             break;
         }
         received += part.len() as u64;
-        if received > size {
+        if received > *size.end() {
             return Err(other());
         }
         out.write_all(part).map_err(|error| error.to_string())?;
@@ -167,7 +203,7 @@ pub fn download(
             return Err("sťahovanie niekto zrušil".to_owned());
         }
     }
-    if received == size {
+    if size.contains(&received) {
         Ok(())
     } else {
         Err("spojenie sa skončilo skôr, než prišiel celý súbor".to_owned())
