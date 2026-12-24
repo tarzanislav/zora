@@ -204,6 +204,10 @@
     &:has(:nth-child(37)) {
       --columns: 8;
     }
+
+    &:has(:nth-child(65)) {
+      --columns: 9;
+    }
   }
 
   /* ---- voľby ---- */
