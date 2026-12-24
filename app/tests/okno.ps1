@@ -59,6 +59,8 @@ $chybaju = $katalog | Where-Object {
     $balik = $_.operations[0].'background-app'.package
     $balik -and $pred -notmatch "(?m)^pozadie $([regex]::Escape($balik)) ="
 } | ForEach-Object name
+$netykaSa = @(NetykaSa)
+$chybaju = @($chybaju) + @($katalog | Where-Object id -In $netykaSa | ForEach-Object name)
 try {
     $prvy = Spusti
 
@@ -71,7 +73,7 @@ try {
     $sTextom = $katalog | Where-Object { @($_.operations[0].PSObject.Properties.Name)[0] -in 'text', 'network-login' } | ForEach-Object name
     Over (@($sTextom).Count -eq 4) "volieb s textom je $(@($sTextom).Count)"
     $nezaskrtnute = $katalog | Where-Object { -not $_.recommended } | ForEach-Object name
-    $vybrane = @($katalog | Where-Object recommended).Count
+    $vybrane = @($katalog | Where-Object { $_.recommended -and $_.name -notin $chybaju }).Count
     $zle = $najdene.Keys | Where-Object {
         $stav = $najdene[$_]
         # Programy a aplikácie nikdy nie sú vopred zaškrtnuté.
@@ -165,7 +167,7 @@ try {
         $vKonte = @($katalog | Where-Object { $_.scope -eq 'account' -and $_.name -in $menene }).Count
         Over ($suhrn -match "^Zmeniť treba $($menene.Count) \w+: $($menene.Count - $vKonte) v počítači, $vKonte v konte\.") "súhrn nesedí so zoznamom ($prehlad): $suhrn"
         $texty = Texty
-        $chyba = $katalog.name | Where-Object { $_ -notin $texty -and $_ -notin $nezaskrtnute }
+        $chyba = $katalog.name | Where-Object { $_ -notin $texty -and $_ -notin $nezaskrtnute -and $_ -notin $chybaju }
         Over (-not $chyba) "v náhľade chýba: $($chyba -join ', ')"
         # register a služby slovami, nie technickým názvom a číslom
         foreach ($text in 'rozhoduje Windows', 'zakázaná', 'vypnuté pre všetky jednotky') { Over ($texty -contains $text) "v náhľade chýba <$text>" }

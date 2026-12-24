@@ -145,6 +145,14 @@ function Zatvor {
 
 function StavPocitaca { (& pwsh -NoProfile -File "$PSScriptRoot/../../crates/zora-win/src/tests/stav.ps1" | Out-String) + "kód $LASTEXITCODE" }
 
+# Voľby, ktoré sa podľa nástrojov Windows tohto stroja netýkajú: Wi-Fi bez karty (71 je Wi-Fi) a bod
+# obnovenia, keď sa ochrana systému už používala a je vypnutá, napríklad po skúškach častí bez okna.
+function NetykaSa {
+    if (-not (Get-NetAdapter -IncludeHidden | Where-Object InterfaceType -EQ 71)) { 'pocitac.wifi-naplno' }
+    $ochrana = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -ErrorAction SilentlyContinue
+    if ($ochrana.SRInitDone -eq 1 -and $ochrana.RPSessionInterval -eq 0) { 'pocitac.bod-obnovenia' }
+}
+
 function Oznam([string] $druh, [string] $nazov, [string] $text) {
     $text = $text.Trim().Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
     Write-Output "::$druh title=${nazov}::$text"

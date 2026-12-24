@@ -314,7 +314,8 @@ try {
     $sablony = Get-Content "$PSScriptRoot/../../catalog/sablony.json" -Raw | ConvertFrom-Json
     $volby = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../catalog/$_.json" -Raw | ConvertFrom-Json).settings }
     $sablona = $sablony.templates | Where-Object computer -EQ 'strong'
-    $patria = @($sablony.base.ids) + @($sablona.add.ids)
+    $netykaSa = @(NetykaSa)
+    $patria = @(@($sablony.base.ids) + @($sablona.add.ids) | Where-Object { $_ -notin $netykaSa })
     Restart-Service RemoteRegistry
     $predNavrhom = StavPocitaca
     # Dosť programov po štarte na to, aby na ne návrh upozornil; jeden je v Správcovi úloh vypnutý.
