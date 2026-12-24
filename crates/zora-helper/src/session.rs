@@ -5,10 +5,11 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use zora_core::catalog::{Scope, Setting};
+use zora_core::catalog::{Operation, Scope, Setting};
 use zora_core::choice::Choice;
 use zora_core::plan::{Status, plan};
 use zora_core::record::{ComputerRun, Record};
+use zora_core::startup::find;
 use zora_core::system::System;
 
 use crate::part::{self, Run};
@@ -24,6 +25,9 @@ use crate::{Folder, Link, Records};
 /// Najdlhšie čakanie na ďalšiu správu. Jedna voľba môže zastavovať viac služieb a pri neúspechu
 /// ich aj spúšťať späť, na každú sa čaká najviac pol minúty.
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
+
+/// O koľko minút dlhšie môže trvať voľba, pri ktorej pracuje Windows sám.
+const SLOW_MINUTES: u32 = 20;
 
 /// Pripraví programy na inštaláciu. Čo sa pripraviť nedalo, ohlási sama.
 pub type Supply<'a, 'p> = &'a mut dyn FnMut(&mut dyn FnMut(&Reply)) -> Vec<Ready<'p>>;
@@ -183,8 +187,14 @@ impl Session<'_> {
         set_account(&mut *self.system, &mut run, &drives, &mut results);
         self.system.forget_password();
         let mut ready = supply(&mut |reply| results.note(reply.clone()));
+        if ready.is_empty() && remote.iter().all(|setting| setting.is_restore_point()) {
+            for point in remote.drain(..) {
+                results.note(part::needless(point));
+            }
+        }
         if !remote.is_empty() || !ready.is_empty() {
-            let same = set_computer(&mut self.helper, &remote, &mut ready, &mut results);
+            let (helper, catalog) = (&mut self.helper, self.catalog);
+            let same = set_computer(helper, catalog, &remote, &mut ready, &mut results);
             if let Ok(run) = &mut run {
                 run.relate(relation(&*self.computer, same));
             }
@@ -205,7 +215,7 @@ impl Session<'_> {
             progress,
         };
         let request = Request::Uninstall(ids.to_vec());
-        let done = remote(&mut self.helper, &request, &mut [], &mut |reply| {
+        let done = remote(&mut self.helper, &[], &request, &mut [], &mut |reply| {
             if is_about(&reply, ids) {
                 results.note(reply);
             }
@@ -274,7 +284,7 @@ impl Session<'_> {
         };
         if let Some((record, _)) = last.computer {
             let request = Request::Undo { record, close };
-            let done = remote(&mut self.helper, &request, &mut [], &mut note);
+            let done = remote(&mut self.helper, self.catalog, &request, &mut [], &mut note);
             undone.problems.extend(done.err());
         }
         if let (Some(run), Ok(records)) = (&last.account, &self.account) {
@@ -359,6 +369,7 @@ fn is_about(reply: &Reply, programs: &[String]) -> bool {
 /// všetko, aj keď skrytá časť zlyhá. Vráti číslo, pod ktorým skrytá časť beh zapísala.
 fn set_computer(
     helper: &mut Start<'_>,
+    catalog: &[Setting],
     settings: &[&Setting],
     ready: &mut [Ready<'_>],
     results: &mut Results<'_>,
@@ -371,7 +382,7 @@ fn set_computer(
     });
     let choices = settings.iter().map(|setting| setting.choice());
     let request = Request::Set(choices.chain(wanted).collect());
-    let done = remote(helper, &request, ready, &mut |reply| {
+    let done = remote(helper, catalog, &request, ready, &mut |reply| {
         let own = match &reply {
             Reply::Started(id) => settings.iter().any(|setting| setting.id == *id),
             Reply::Set(result) => settings.iter().any(|s| s.id == result.setting),
@@ -407,10 +418,17 @@ fn set_computer(
     record
 }
 
+/// Bod obnovenia a súčasti Windows robí Windows sám a na pomalom disku mu to trvá dlho.
+fn is_slow(setting: &Setting) -> bool {
+    let mut operations = setting.operations.iter();
+    operations.any(|operation| matches!(operation, Operation::Special(_)))
+}
+
 /// Spustí skrytú časť, pošle jej žiadosť a odovzdáva jej správy, kým neskončí. Obsah programu jej
-/// pošle, iba keď si ho vypýta, a každý najviac raz.
+/// pošle, iba keď si ho vypýta, a každý najviac raz. V `catalog` sa hľadajú voľby, ktoré trvajú dlhšie.
 fn remote(
     helper: &mut Start<'_>,
+    catalog: &[Setting],
     request: &Request,
     ready: &mut [Ready<'_>],
     sink: &mut dyn FnMut(Reply),
@@ -442,6 +460,12 @@ fn remote(
                 let ready = left.remove(wanted.ok_or_else(unexpected)?);
                 send_content(&mut *link, ready.program, &mut ready.content).map_err(broken)?;
                 patience = minutes(ready.program.minutes);
+            }
+            Reply::Started(id) if started => {
+                if find(catalog, &id).is_some_and(|setting| is_slow(&setting)) {
+                    patience = minutes(SLOW_MINUTES);
+                }
+                sink(Reply::Started(id));
             }
             reply if started => sink(reply),
             _ => return Err(unexpected()),

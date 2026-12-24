@@ -4,6 +4,7 @@ mod access;
 mod helper;
 mod programs;
 mod protocol;
+mod restore_point;
 mod session;
 mod store;
 mod support;

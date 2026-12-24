@@ -89,6 +89,16 @@ impl<'a> Run<'a> {
     }
 }
 
+/// Bod obnovenia v behu, ktorý počítač nemení, by bol iba strata miesta a času.
+pub(crate) fn needless(point: &Setting) -> Reply {
+    let reason = "počítač sa v tomto behu nemení, bod obnovenia netreba".to_owned();
+    Reply::Set(SetResult {
+        setting: point.id.clone(),
+        report: SetReport::NotApplicable(reason),
+        left_out: Vec::new(),
+    })
+}
+
 /// Čo by [`undo`] urobil. Iba číta.
 pub(crate) fn preview_undo(
     system: &dyn System,

@@ -9,6 +9,7 @@ use std::thread::{self, JoinHandle};
 use zora_core::catalog::{Edition, Setting, embedded};
 use zora_core::choice::Choice;
 use zora_core::names::Name;
+use zora_core::restore_point::Protection;
 use zora_core::state::{Place, State};
 use zora_core::system::{Reading, System, SystemError, Windows};
 pub use zora_helper::Wire;
@@ -52,6 +53,8 @@ pub struct Computer {
     pub writes: Arc<Mutex<Vec<Place>>>,
     /// Názov, ktorý platí do reštartu.
     active: Option<Name>,
+    /// Miesto, ktoré Windows zmeniť nedovolí.
+    pub denied: Option<Place>,
 }
 
 impl Computer {
@@ -120,7 +123,21 @@ impl System for Computer {
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
         self.writes.lock().unwrap().push(place.clone());
+        if self.denied.as_ref() == Some(place) {
+            return Err(SystemError::Denied);
+        }
         let mut values = self.values.lock().unwrap();
+        // Bod obnovenia vie iba pribudnúť.
+        let had_point = values
+            .iter()
+            .any(|(_, state)| matches!(state, State::RestorePoint(own) if own.point == Some(true)));
+        let state = &match state {
+            State::RestorePoint(new) => State::RestorePoint(Protection {
+                point: Some(had_point || new.point == Some(true)),
+                ..*new
+            }),
+            state => state.clone(),
+        };
         values.retain(|(p, _)| p != place);
         let nothing = matches!(
             state,
