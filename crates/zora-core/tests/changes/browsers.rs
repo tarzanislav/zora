@@ -222,17 +222,14 @@ fn foreign_file_is_only_completed_and_comes_back_exactly() {
         "",
         "[]",
         "\u{feff}{}",
+        r#"{"browser":1}"#,
+        &format!(r#"{{"a":"{}"}}"#, "x".repeat(MAX_TEXT)),
     ] {
         let system = Memory::new(vec![(place.clone(), file(foreign))]);
         let (status, reasons) = left_out(&system, homepage);
         assert!(matches!(status, Status::Change(changes) if changes.len() == 3));
         assert!(reasons[0].starts_with("Chrome: "), "{foreign}: {reasons:?}");
     }
-    let system = Memory::new(vec![(place.clone(), file(r#"{"browser":1}"#))]);
-    assert!(matches!(left_out(&system, homepage).0, Status::Unknown(_)));
-    let long = format!(r#"{{"a":"{}"}}"#, "x".repeat(MAX_TEXT));
-    let system = Memory::new(vec![(place, file(&long))]);
-    assert!(matches!(left_out(&system, homepage).0, Status::Unknown(_)));
 }
 
 #[test]
@@ -289,7 +286,10 @@ fn addresses_and_names_stay_out_of_the_log() {
         system: &system,
     };
     let values = words.values(&firefox, &text(nested));
-    assert_eq!(values, [("odkazy, Firefox".to_owned(), "2 odkazy".to_owned())]);
+    assert_eq!(
+        values,
+        [("odkazy, Firefox".to_owned(), "2 odkazy".to_owned())]
+    );
     // Rovnaký počet, iný obsah.
     let changed = words.describe(&firefox, &text(nested), &text(&nested.replace('B', "C")));
     assert_eq!(changed, ["odkazy, Firefox: 2 odkazy → 2 odkazy (iné)"]);
@@ -309,9 +309,9 @@ fn blank_choice_changes_nothing_and_asks_nothing() {
 }
 
 fn list(links: &[(&str, &str)]) -> String {
-    let links = links.iter().map(|(name, address)| {
-        serde_json::json!({ "nazov": name, "adresa": address })
-    });
+    let links = links
+        .iter()
+        .map(|(name, address)| serde_json::json!({ "nazov": name, "adresa": address }));
     let links: Vec<_> = links.collect();
     serde_json::json!({ "priecinok": "Moje odkazy", "zoznam": links }).to_string()
 }
@@ -356,7 +356,10 @@ fn address_is_checked_strictly() {
         ("https://example.com/\u{202e}moc", "znak"),
     ] {
         let problem = check(bad).unwrap_err();
-        assert!(problem.contains(part) && problem.ends_with('.'), "{bad}: {problem}");
+        assert!(
+            problem.contains(part) && problem.ends_with('.'),
+            "{bad}: {problem}"
+        );
     }
     let long = |length: usize| format!("https://{}", "a".repeat(length - 8));
     assert!(check(&long(2000)).is_ok() && check(&long(2001)).is_err());

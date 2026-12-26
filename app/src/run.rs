@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use zora_core::apps::App;
+use zora_core::browsers::{secrets, typed_state};
 use zora_core::catalog::{Restart, Scope, Setting};
 use zora_core::computer::Computer;
 use zora_core::describe::{Private, Words, count, takes_effect};
@@ -341,10 +342,14 @@ pub fn refuse(host: &Host<'_>, reason: &str) {
     run.save();
 }
 
-/// Čo človek do volieb napísal: názvy a údaje o sieťovom disku.
+/// Čo človek do volieb napísal: názvy, odkazy, domovská stránka a údaje o sieťovom disku.
 pub fn typed(settings: &[&Setting]) -> impl Iterator<Item = (Place, State)> {
     let typed = settings.iter().filter_map(|setting| setting.text());
-    let typed = typed.map(|(field, text)| (field.name.place(), State::Name(Name(text.to_owned()))));
+    let typed = typed.map(|(field, text)| {
+        let name = || State::Name(Name(text.to_owned()));
+        let state = typed_state(field.name, text).unwrap_or_else(name);
+        (field.name.place(), state)
+    });
     let drives = settings.iter().filter_map(|setting| setting.drive());
     typed.chain(drives.flat_map(|drive| {
         let login = drive.user.clone().map(|user| Login {
@@ -512,7 +517,7 @@ pub fn lock(host: &Host<'_>) -> Result<Option<File>, String> {
 }
 
 /// Doplní názvy počítača, skupiny a disku, dnešné aj tie z voľby alebo zo záznamu, a server, adresár
-/// a meno sieťového disku. Mohli by prísť v texte chyby.
+/// a meno sieťového disku, odkazy a domovskú stránku. Mohli by prísť v texte chyby.
 pub fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> Hidden {
     let mut hidden = host.hidden.clone();
     // V názvoch súborov má meno počítača inú podobu.
@@ -557,7 +562,10 @@ pub fn hidden(host: &Host<'_>, names: impl Iterator<Item = (Place, State)>) -> H
                     .for_each(|part| add(part, "<server>"));
                 parts.for_each(|part| add(part, "<adresár>"));
             }
-            _ => {}
+            (place, state) => {
+                let links = secrets(&place, &state);
+                links.iter().for_each(|text| add(text, "<odkaz>"));
+            }
         }
     }
     hidden

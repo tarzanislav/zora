@@ -7,8 +7,8 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::background::Background;
 use crate::browsers::{self, Browser};
 use crate::catalog::{
-    BrowserOperation, ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, SpecialOperation,
-    TextOperation, VisualEffect, is_guid, is_time_zone_id,
+    BrowserOperation, ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme,
+    SpecialOperation, TextOperation, VisualEffect, is_guid, is_time_zone_id,
 };
 use crate::drive::{Connection, Letter, Login, Server};
 use crate::names::{Name, Named, may_be_label};

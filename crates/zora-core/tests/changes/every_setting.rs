@@ -13,10 +13,10 @@ use zora_core::state::{Place, State, TimeZoneState};
 
 use crate::memory::Memory;
 use crate::sounds::sounds;
-use crate::{browsers, drive};
 use crate::{
     BALANCED, SAVER, outcome, places, power, protection, real_catalog, run, service, smb1, undo,
 };
+use crate::{browsers, drive};
 
 /// Východiská jedného miesta; prvé je vždy už nastavený stav.
 fn starts(operation: &Operation) -> Vec<State> {

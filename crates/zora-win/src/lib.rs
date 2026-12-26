@@ -1,7 +1,7 @@
 //! Jediné miesto, kde ZORA volá Windows: register, služby, napájanie, časové pásmo, vizuálne
 //! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, sieťové
 //! disky a údaje k nim, programy po štarte, aplikácie na pozadí, bod
-//! obnovenia, súčasť SMB 1, prehľad počítača, reštart, stiahnutie,
+//! obnovenia, súčasť SMB 1, počiatočné nastavenia prehliadačov, prehľad počítača, reštart, stiahnutie,
 //! inštalácia a zoznam programov, balíky aplikácií konta, práva, spojenie s druhou časťou programu
 //! a overenie podpisu.
 //!
@@ -19,6 +19,7 @@
 #![warn(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod background;
+mod browsers;
 pub mod computer;
 pub mod console;
 mod desktop;
@@ -98,6 +99,7 @@ impl System for ThisComputer {
             Place::Startup(item) => return startup::read(item),
             Place::RestorePoint => return restore_point::read(),
             Place::Smb1 => return smb1::read(),
+            Place::InitialPreferences(browser) => return browsers::read(*browser),
         };
         Ok(Reading::Found(state))
     }
@@ -125,14 +127,22 @@ impl System for ThisComputer {
         match place {
             Place::RestorePoint => restore_point::remark(),
             Place::Smb1 => smb1::remark(),
+            Place::InitialPreferences(browser) => browsers::remark(*browser),
             _ => None,
         }
+    }
+
+    fn is_own(&self, place: &Place, state: &State) -> bool {
+        browsers::is_own(place, state)
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
         match (place, state) {
             (Place::Registry { hive, key, value }, State::Registry(data)) => {
                 registry::write(*hive, key, value, data.as_ref())?;
+                if data.is_none() {
+                    browsers::tidy(*hive, key)?;
+                }
                 desktop::icons_changed(*hive, key)
             }
             (Place::Service(name), State::Service(state)) => service::write(name, state),
@@ -164,6 +174,9 @@ impl System for ThisComputer {
             (Place::Startup(item), State::Startup(mark)) => startup::write(item, mark),
             (Place::RestorePoint, State::RestorePoint(now)) => restore_point::write(*now),
             (Place::Smb1, State::Smb1(parts)) => smb1::write(parts),
+            (Place::InitialPreferences(browser), State::File(text)) => {
+                browsers::write(*browser, text.as_deref())
+            }
             _ => Err(SystemError::UnexpectedType),
         }
     }

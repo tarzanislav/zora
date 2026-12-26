@@ -56,6 +56,12 @@ pub fn open_settings(page: Page) -> Result<(), SystemError> {
         Page::OptionalUpdates => "ms-settings:windowsupdate-optionalupdates",
         Page::Storage => "ms-settings:storagesense",
         Page::StartupApps => "ms-settings:startupapps",
+        Page::DefaultChrome => "ms-settings:defaultapps?registeredAppMachine=Google%20Chrome",
+        Page::DefaultEdge => "ms-settings:defaultapps?registeredAppMachine=Microsoft%20Edge",
+        // Firefox sa Windowsu hlási aj s kódom svojho priečinka v Program Files.
+        Page::DefaultFirefox => {
+            "ms-settings:defaultapps?registeredAppMachine=Firefox-308046B0AF4A39CB"
+        }
     })
 }
 

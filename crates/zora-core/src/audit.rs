@@ -31,6 +31,12 @@ pub enum Page {
     Storage,
     /// Programy po štarte.
     StartupApps,
+    /// Predvolený prehliadač: stránka Chrome. Zmeniť ho Windows dovolí iba človeku.
+    DefaultChrome,
+    /// To isté pre Edge.
+    DefaultEdge,
+    /// To isté pre Firefox.
+    DefaultFirefox,
 }
 
 /// Jedna rada: čo a prečo.

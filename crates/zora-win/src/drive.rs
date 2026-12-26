@@ -90,6 +90,10 @@ impl System for Connector {
         ThisComputer.remark(place)
     }
 
+    fn is_own(&self, place: &Place, state: &State) -> bool {
+        ThisComputer.is_own(place, state)
+    }
+
     fn active_name(&self) -> Option<Name> {
         ThisComputer.active_name()
     }

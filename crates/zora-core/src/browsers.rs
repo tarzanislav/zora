@@ -52,7 +52,7 @@ impl Browser {
     }
 
     /// Kľúč s politikami prehliadača v `HKLM`.
-    fn policies(self) -> &'static str {
+    pub fn policies(self) -> &'static str {
         match self {
             Self::Chrome => r"SOFTWARE\Policies\Google\Chrome",
             Self::Edge => r"SOFTWARE\Policies\Microsoft\Edge",
@@ -147,14 +147,16 @@ impl Links {
             link: None,
         };
         // Chyba od `serde_json` by obsah citovala.
-        let links: Self = serde_json::from_str(text)
-            .map_err(|_| whole("Zoznam odkazov sa nedá prečítať."))?;
+        let links: Self =
+            serde_json::from_str(text).map_err(|_| whole("Zoznam odkazov sa nedá prečítať."))?;
         if links.list.is_empty() {
             return Err(whole("Pridaj aspoň jeden odkaz."));
         }
         if links.list.len() > MAX_LINKS {
             let (own, max) = (links.list.len(), MAX_LINKS);
-            return Err(whole(&format!("Odkazov môže byť najviac {max}, tu ich je {own}.")));
+            return Err(whole(&format!(
+                "Odkazov môže byť najviac {max}, tu ich je {own}."
+            )));
         }
         check_name(&links.folder).map_err(|problem| whole(&format!("Priečinok: {problem}.")))?;
         for (index, link) in links.list.iter().enumerate() {
@@ -242,7 +244,10 @@ fn is_server(server: &str) -> bool {
     };
     let address = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
     let is_part = |part: &str| {
-        !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || "-_".contains(c))
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || "-_".contains(c))
     };
     let digits = |port: &str| port.bytes().all(|b| b.is_ascii_digit());
     port.is_none_or(|port| digits(port) && port.parse::<u16>().is_ok_and(|port| port != 0))
@@ -323,17 +328,24 @@ fn with_homepage(file: Option<&str>, address: &str) -> Option<String> {
 fn is_taken(operation: &Operation, now: &State) -> bool {
     match (now, operation) {
         (State::Registry(None) | State::File(None), _) => false,
-        (State::File(Some(file)), Operation::Browser(BrowserOperation { text: Some(text), .. })) => {
-            let Ok(Value::Object(root)) = serde_json::from_str(file) else {
-                return true;
-            };
-            startup_page(text).into_iter().any(|(part, name, data)| {
-                let place = match part {
-                    "" => root.get(name),
-                    part => root.get(part).and_then(|part| part.get(name)),
+        (
+            State::File(Some(file)),
+            Operation::Browser(BrowserOperation {
+                text: Some(text), ..
+            }),
+        ) => {
+            let root: Value = serde_json::from_str(file).unwrap_or_default();
+            let differs = |(part, name, data): (&str, &str, Value)| {
+                let part = if part.is_empty() {
+                    Some(&root)
+                } else {
+                    root.get(part)
                 };
-                place.is_some_and(|own| *own != data)
-            })
+                part.and_then(|part| part.get(name))
+                    .is_some_and(|own| *own != data)
+            };
+            // Ani súbor, ktorý sa doplniť nedá, sa neprepíše.
+            operation.goal(now).is_none() || startup_page(text).into_iter().any(differs)
         }
         _ => operation.goal(now).as_ref() != Some(now),
     }
@@ -452,22 +464,38 @@ pub(crate) fn private(state: &State) -> &'static str {
 
 /// Čo by z odkazov a domovskej stránky prezradil text chyby: adresy a dlhšie názvy. Krátky názov by
 /// zmizol aj z viet programu.
-pub fn secrets(state: &State) -> Vec<String> {
-    let links = match state {
-        State::Registry(Some(RegistryData::String(policy))) => read(policy),
-        _ => None,
+pub fn secrets(place: &Place, state: &State) -> Vec<String> {
+    let Some((what, _)) = at(place) else {
+        return Vec::new();
+    };
+    let (links, homepage) = match (what, state) {
+        (Named::Homepage, state) => (None, homepage(state)),
+        (_, State::Registry(Some(RegistryData::String(policy)))) => (read(policy), None),
+        _ => (None, None),
     };
     let links = links.into_iter().flat_map(|(folder, links)| {
         let names = links.into_iter().flatten();
         [folder].into_iter().chain(names)
     });
-    let all = links.chain(homepage(state));
+    let all = links.chain(homepage);
     all.filter(|text| text.chars().count() > 3).collect()
 }
 
-/// To isté z textu, ktorý napísal človek alebo prišiel v profile.
-pub fn typed_secrets(what: Named, text: &str) -> Vec<String> {
-    goal(what, Some(text), &State::Registry(None)).map_or_else(Vec::new, |state| secrets(&state))
+/// Stav, ktorý by z textu vznikol v registri; `None` pri názvoch, tie do prehliadača nepatria.
+pub fn typed_state(what: Named, text: &str) -> Option<State> {
+    what.is_in_browsers()
+        .then(|| goal(what, Some(text), &State::Registry(None)))?
+}
+
+/// Texty z napísaného zoznamu odkazov, aj keď v ňom je chyba. Pri inom texte žiadne.
+pub fn typed_links(text: &str) -> Vec<String> {
+    let links: Option<Links> = serde_json::from_str(text).ok();
+    let links = links.into_iter().flat_map(|links| {
+        let list = links.list.into_iter();
+        let list = list.flat_map(|link| [link.name, link.address]);
+        [links.folder].into_iter().chain(list)
+    });
+    links.collect()
 }
 
 /// Čo je v prehliadačoch dnes, aj s názvami odkazov. Je to iba pre okno, do záznamu to nepatrí.

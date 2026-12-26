@@ -33,6 +33,7 @@ use tauri::ipc::Channel;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use zora_core::audit::Page;
+use zora_core::browsers::typed_links;
 use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
@@ -128,7 +129,11 @@ impl Work {
 
 /// Texty, ktoré človek napísal do polí. Do denníka sa nedostanú ani v chybe. Heslo tu nie je.
 fn typed(choices: &[Choice], drive: Option<&Form>) -> Vec<String> {
-    let texts = choices.iter().filter_map(|choice| choice.text.clone());
+    let texts = choices.iter().flat_map(|choice| {
+        let text = choice.text.clone();
+        text.into_iter()
+            .flat_map(|text| [typed_links(&text), vec![text]].concat())
+    });
     let drive = drive.into_iter().flat_map(|form| {
         let parts = form.path.split('\\').chain(form.user.split(['\\', '@']));
         let whole = [&form.path, &form.user].map(String::clone);
@@ -411,7 +416,7 @@ fn signature(item: Item) -> Result<&'static str, String> {
     diary::command("signature", &[], || Ok(program::signature(&item)))
 }
 
-/// Otvorí jedno z troch miest v Nastaveniach Windows. Adresu pozná iba program.
+/// Otvorí jedno zo šiestich miest v Nastaveniach Windows. Adresu pozná iba program.
 #[tauri::command(async)]
 fn open_settings(page: Page) -> Result<(), String> {
     diary::command("open_settings", &[], || program::open_settings(page))

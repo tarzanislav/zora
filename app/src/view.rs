@@ -7,6 +7,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 use zora_core::apps::App;
+use zora_core::browsers::{Links, today as in_browsers};
 use zora_core::catalog::{Catalog, Operation, Scope, Setting};
 use zora_core::choice::Choice;
 use zora_core::describe::{Difference, Private, Words, takes_effect, technical};
@@ -109,6 +110,8 @@ pub struct FieldView {
     example: String,
     /// Či text patrí iba jednému počítaču, takže do spoločného profilu nepatrí.
     unique: bool,
+    /// Či je to zoznam odkazov; stránka ho posiela ako JSON.
+    links: bool,
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -134,6 +137,8 @@ pub struct Finding {
     pub letters: Vec<Letter>,
     /// Ktoré pole sieťového disku treba opraviť.
     pub wrong: Option<Field>,
+    /// Ktorý odkaz treba opraviť, od nuly.
+    pub wrong_link: Option<usize>,
     /// Či inštalátor programu žiada reštart.
     #[serde(skip)]
     pub restart: bool,
@@ -154,6 +159,7 @@ impl Finding {
             today: None,
             letters: Vec::new(),
             wrong: None,
+            wrong_link: None,
             restart: false,
         }
     }
@@ -279,6 +285,7 @@ pub fn setting_view(setting: &Setting) -> SettingView {
             hint: field.hint.clone(),
             example: field.example.clone(),
             unique: field.name == Named::Computer,
+            links: field.name == Named::Links,
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
         slow: (setting.operations.iter()).any(|own| matches!(own, Operation::Special(_))),
@@ -341,15 +348,21 @@ pub fn inspect(
             },
             Err(problem) => problem,
         };
-        let label = if wrong.is_some() {
-            "Oprav údaje"
-        } else {
-            "Oprav názov"
+        let what = setting.field().map(|field| field.name);
+        let text = choices.iter().find(|choice| choice.id == setting.id);
+        let text = text.and_then(|choice| choice.text.as_deref());
+        let links = text.filter(|_| what == Some(Named::Links));
+        let label = match what {
+            Some(Named::Links) => "Oprav odkazy",
+            Some(Named::Homepage) => "Oprav adresu",
+            _ if wrong.is_some() => "Oprav údaje",
+            _ => "Oprav názov",
         };
         Finding {
             today: today(setting, words),
             letters: letters(setting, system),
             wrong,
+            wrong_link: links.and_then(|text| Links::parse(text).err()?.link),
             ..Finding::new(&setting.id, Kind::Invalid, label, Some(problem))
         }
     });
@@ -414,9 +427,12 @@ fn known<'a>(catalog: &'a [Setting], choices: &[Choice]) -> Option<Vec<Cow<'a, S
     choices.iter().map(find).collect()
 }
 
-/// Dnešný názov pri voľbe s textom, aj s tým, ktorý ho po reštarte nahradí.
+/// Dnešný názov, odkazy alebo stránka pri voľbe s textom, názov aj s tým, ktorý ho po reštarte nahradí.
 fn today(setting: &Setting, words: Words<'_>) -> Option<String> {
-    setting.field()?;
+    let what = setting.field()?.name;
+    if what.is_in_browsers() {
+        return in_browsers(words.system, what);
+    }
     let (place, now) = current(words.system, setting).pop()?;
     let (_, set) = words.values(&place, &now).pop()?;
     Some(match before_restart(words.system, setting) {
@@ -687,7 +703,9 @@ mod tests {
                     point: None,
                 })),
                 Place::Smb1 => Reading::Found(State::Smb1(Smb1([Part::Protocol].into()))),
-                Place::BackgroundApp(_) | Place::Startup(_) => Reading::Absent("nie je".to_owned()),
+                Place::BackgroundApp(_) | Place::Startup(_) | Place::InitialPreferences(_) => {
+                    Reading::Absent("nie je".to_owned())
+                }
             })
         }
 

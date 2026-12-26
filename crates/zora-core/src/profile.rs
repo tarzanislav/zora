@@ -309,7 +309,11 @@ impl Profile {
                 (None, Some(_)) => "text k nej v profile nepatrí.",
                 (Some(field), Some(own)) if let Err(problem) = field.name.check(own) => {
                     // Chyba v názve cituje jeho znaky, chyba v odkazoch a adrese nič.
-                    let hint = if field.name.is_in_browsers() { &problem } else { &field.hint };
+                    let hint = if field.name.is_in_browsers() {
+                        &problem
+                    } else {
+                        &field.hint
+                    };
                     let name = &setting.name;
                     return Err(format!(
                         "{name} (voľba č. {number}): text v profile nespĺňa pravidlá. {hint}"

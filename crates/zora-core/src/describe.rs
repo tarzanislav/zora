@@ -6,8 +6,8 @@ use std::fmt;
 use crate::background::{Background, Mode};
 use crate::browsers;
 use crate::catalog::{
-    BrowserOperation, ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting,
-    SpecialOperation, StartupOperation, TextOperation, VisualEffect,
+    BrowserOperation, ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart,
+    Setting, SpecialOperation, StartupOperation, TextOperation, VisualEffect,
 };
 use crate::names::Named;
 use crate::smb1::Part;
@@ -72,11 +72,18 @@ pub fn technical(operation: &Operation) -> Option<String> {
             if name.is_in_browsers() =>
         {
             match operation.place()? {
-                Place::Registry { hive: root, key, value } => {
+                Place::Registry {
+                    hive: root,
+                    key,
+                    value,
+                } => {
                     format!(r"{}\{key}\{value} (REG_SZ)", hive(root))
                 }
                 Place::InitialPreferences(browser) => {
-                    format!("súbor initial_preferences vedľa programu {}", browser.name())
+                    format!(
+                        "súbor initial_preferences vedľa programu {}",
+                        browser.name()
+                    )
                 }
                 _ => return None,
             }

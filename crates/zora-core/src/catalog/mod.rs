@@ -8,10 +8,11 @@ mod model;
 mod validate;
 
 pub use model::{
-    BackgroundOperation, BrowserOperation, Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group,
-    Hive, Operation, PowerOperation, RegistryData, RegistryOperation, RegistryWord, Restart, Scope,
-    ServiceOperation, ServiceStart, Setting, SoundScheme, SpecialOperation, StartupOperation,
-    SystemParameterOperation, TextOperation, TimeZoneOperation, VisualEffect,
+    BackgroundOperation, BrowserOperation, Catalog, CatalogFile, Edition, ExplorerOperation,
+    ExplorerOption, Group, Hive, Operation, PowerOperation, RegistryData, RegistryOperation,
+    RegistryWord, Restart, Scope, ServiceOperation, ServiceStart, Setting, SoundScheme,
+    SpecialOperation, StartupOperation, SystemParameterOperation, TextOperation, TimeZoneOperation,
+    VisualEffect,
 };
 pub(crate) use validate::{
     FIRST_WINDOWS_11_BUILD, check_text, is_guid, is_time_zone_id, is_valid_id,

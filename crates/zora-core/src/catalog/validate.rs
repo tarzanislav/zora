@@ -258,7 +258,10 @@ fn check_setting(setting: &Setting, out: &mut Vec<String>) {
         Operation::Browser(own) => Some(own.name),
         _ => None,
     });
-    if copies.into_iter().any(|copy| !copy.is_in_browsers() || Some(copy) != what) {
+    if copies
+        .into_iter()
+        .any(|copy| !copy.is_in_browsers() || Some(copy) != what)
+    {
         out.push("text pre ďalší prehliadač nemá vo voľbe svoje pole".to_owned());
     }
     for (index, operation) in setting.operations.iter().enumerate() {

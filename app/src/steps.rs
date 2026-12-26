@@ -72,6 +72,10 @@ impl<S: System> System for Watched<S> {
         self.0.remark(place)
     }
 
+    fn is_own(&self, place: &Place, state: &State) -> bool {
+        self.0.is_own(place, state)
+    }
+
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {
         let start = Instant::now();
         let result = self.0.write(place, state);
@@ -121,6 +125,10 @@ mod tests {
             Some("poznámka".to_owned())
         }
 
+        fn is_own(&self, _: &Place, _: &State) -> bool {
+            true
+        }
+
         fn write(&mut self, _: &Place, _: &State) -> Result<(), SystemError> {
             Err(SystemError::Denied)
         }
@@ -135,5 +143,6 @@ mod tests {
         let place = &Place::RestorePoint;
         assert_eq!(system.obstacle(place).as_deref(), Some("prekážka"));
         assert_eq!(system.remark(place).as_deref(), Some("poznámka"));
+        assert!(system.is_own(place, &State::Registry(None)));
     }
 }
