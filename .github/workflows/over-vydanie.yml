@@ -1,0 +1,50 @@
+name: Overenie vydania
+
+# Po zverejnení stiahne súbory z tej istej adresy ako ZORA a overí ich jej kódom: podpis, odtlačok, značku
+# vydania a či by ich prijala aj predošlá verzia. Chybu ukáže, vydanie nemení (docs/vydanie.md).
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  overenie:
+    name: Zverejnené súbory
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # predošlé vydanie sa nájde podľa značiek
+          fetch-depth: 0
+      - name: Stiahnutie
+        env:
+          ADRESA: ${{ github.server_url }}/${{ github.repository }}/releases/latest/download
+        run: |
+          # Adresa najnovšieho vydania sa po zverejnení zmení až o chvíľu.
+          sleep 60
+          mkdir "$RUNNER_TEMP/vydanie"
+          cd "$RUNNER_TEMP/vydanie"
+          for subor in zora-vydanie.json zora-vydanie.podpis Zora.exe; do
+            curl --fail --silent --show-error --location --proto '=https' --max-filesize 100000000 \
+              --output "$subor" "$ADRESA/$subor"
+          done
+      # Overuje kód a kľúče toho istého vydania, nie dnešnej hlavnej vetvy.
+      - name: Kód vydania
+        run: |
+          verzia="$(sed -nE 's/^ *"verzia": "([0-9]+\.[0-9]+\.[0-9]+)",?\r?$/\1/p' "$RUNNER_TEMP/vydanie/zora-vydanie.json")"
+          git checkout --quiet --detach "v$verzia"
+          rustup toolchain install
+      - name: Overenie kódom ZORY
+        run: cargo xtask signed "$RUNNER_TEMP/vydanie"
