@@ -314,12 +314,14 @@ fn startup_page(address: &str) -> [(&'static str, &'static str, Value); 5] {
     ]
 }
 
+/// Počiatočné nastavenia zo súboru. Inštalátor Chrome pred ne píše značku kódovania, tá do JSON nepatrí.
+fn preferences(file: &str) -> Option<Map<String, Value>> {
+    serde_json::from_str(file.trim_start_matches('\u{feff}')).ok()
+}
+
 /// Súbor doplnený o domovskú stránku. `None`, keď to nie sú počiatočné nastavenia prehliadača.
 fn with_homepage(file: Option<&str>, address: &str) -> Option<String> {
-    let mut root: Map<String, Value> = match file {
-        None => Map::new(),
-        Some(text) => serde_json::from_str(text).ok()?,
-    };
+    let mut root = file.map_or_else(|| Some(Map::new()), preferences)?;
     for (part, name, data) in startup_page(address) {
         let place = match part {
             "" => &mut root,
@@ -343,15 +345,13 @@ fn is_taken(operation: &Operation, now: &State) -> bool {
                 text: Some(text), ..
             }),
         ) => {
-            let root: Value = serde_json::from_str(file).unwrap_or_default();
+            let root = preferences(file).unwrap_or_default();
             let differs = |(part, name, data): (&str, &str, Value)| {
-                let part = if part.is_empty() {
-                    Some(&root)
-                } else {
-                    root.get(part)
+                let own = match part {
+                    "" => root.get(name),
+                    part => root.get(part).and_then(|part| part.get(name)),
                 };
-                part.and_then(|part| part.get(name))
-                    .is_some_and(|own| *own != data)
+                own.is_some_and(|own| *own != data)
             };
             // Ani súbor, ktorý sa doplniť nedá, sa neprepíše.
             operation.goal(now).is_none() || startup_page(text).into_iter().any(differs)
@@ -445,10 +445,7 @@ fn read(policy: &str) -> Option<(String, Vec<[String; 2]>)> {
 fn homepage(state: &State) -> Option<String> {
     match state {
         State::Registry(Some(RegistryData::String(address))) => Some(address.clone()),
-        State::File(Some(file)) => {
-            let file: Value = serde_json::from_str(file).ok()?;
-            Some(file.get("homepage")?.as_str()?.to_owned())
-        }
+        State::File(Some(file)) => Some(preferences(file)?.get("homepage")?.as_str()?.to_owned()),
         _ => None,
     }
 }

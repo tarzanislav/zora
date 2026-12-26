@@ -205,13 +205,16 @@ fn foreign_file_is_only_completed_and_comes_back_exactly() {
     let catalog = real_catalog();
     let homepage = find(&catalog, HOMEPAGE);
     let place = Place::InitialPreferences(Browser::Chrome);
-    let original = "{ \"distribution\" : {\"skip_first_run_ui\":true},\r\n \"browser\":{\"a\":1} }";
+    // Inštalátor Chrome necháva na začiatku súboru značku kódovania.
+    let original =
+        "\u{feff}{ \"distribution\" : {\"skip_first_run_ui\":true},\r\n \"browser\":{\"a\":1} }";
     let mut system = Memory::new(vec![(place.clone(), file(original))]);
     let (result, record) = outcome(&mut system, homepage);
     assert_eq!(result, Outcome::Changed);
     let Some(State::File(Some(made))) = system.get(&place).cloned() else {
         panic!("súbor zmizol");
     };
+    assert!(made.starts_with('{'), "{made}");
     for part in [
         "skip_first_run_ui",
         "\"a\": 1",
@@ -229,7 +232,6 @@ fn foreign_file_is_only_completed_and_comes_back_exactly() {
         r#"{"session":{"restore_on_startup":5}}"#,
         "",
         "[]",
-        "\u{feff}{}",
         r#"{"browser":1}"#,
         &format!(r#"{{"a":"{}"}}"#, "x".repeat(MAX_TEXT)),
     ] {
