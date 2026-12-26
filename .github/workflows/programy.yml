@@ -1,0 +1,82 @@
+name: Programy zo zoznamu
+
+# Sťahuje pravé súbory od vydavateľov, dokopy viac než gigabajt. Celý zoznam preto skúša iba raz
+# týždenne a na požiadanie; vtedy zistí aj to, že vydavateľ súbor na tej istej adrese vymenil alebo
+# zmazal. Pri zmene na vetve skúša iba programy, ktoré sa zmenili.
+on:
+  push:
+    branches: ['skuska/**']
+    paths:
+      - catalog/programy.json
+      - crates/zora-cli/tests/zoznam.ps1
+      - app/tests/programy.ps1
+      - .github/workflows/programy.yml
+  schedule:
+    - cron: '23 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      iba:
+        description: Označenia programov oddelené medzerou; prázdne znamená celý zoznam
+
+permissions:
+  contents: read
+
+concurrency:
+  group: programy-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  programy:
+    name: Pravé programy (${{ matrix.stroj }})
+    runs-on: ${{ matrix.stroj }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        stroj: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      # Upozorní na programy, ktorým starne dátum overenia.
+      - name: Vek zoznamu
+        if: matrix.stroj == 'windows-latest'
+        run: cargo xtask catalog
+      - name: Zostavenie
+        run: cargo build -p zora-cli --locked 2>&1 | sed -E -f .github/anotacie.sed
+      # Zoznam pred nahratím. Nová vetva ho nemá, tá sa porovná s hlavnou.
+      - name: Zoznam pred zmenou
+        if: github.event_name == 'push'
+        env:
+          PRED: ${{ github.event.before }}
+        run: |
+          git fetch --quiet --depth=1 origin "$PRED" || { git fetch --quiet --depth=1 origin main; }
+          git show FETCH_HEAD:catalog/programy.json > "$RUNNER_TEMP/predtym.json"
+      # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa skúška odmietne spustiť.
+      - name: Stiahnuť, nainštalovať, odinštalovať
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+          IBA: ${{ inputs.iba }}
+        run: |
+          $predtym = "$env:RUNNER_TEMP/predtym.json"
+          ./crates/zora-cli/tests/zoznam.ps1 -Cli target/debug/zora-cli.exe -Iba $env:IBA -Predtym $(if (Test-Path $predtym) { $predtym })
+      # To isté v okne hotového programu; stačí na jednom z nich.
+      - name: Zostavenie okna
+        if: matrix.stroj == 'windows-11-arm'
+        run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
+      - name: Program cez okno
+        if: matrix.stroj == 'windows-11-arm'
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/programy.ps1 -Zora target/release/Zora.exe
