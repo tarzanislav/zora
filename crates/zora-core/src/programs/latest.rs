@@ -116,6 +116,11 @@ pub trait Evidence {
     /// Celý obsah súboru od začiatku.
     fn content(&self) -> Result<Box<dyn Read + '_>, String>;
 
+    /// Prúd `\5DigitalSignature` zloženého súboru. Podpis balíka MSI tento prúd nekryje, preto sa doň
+    /// dá dopísať značka s nastaveniami inštalácie bez porušenia podpisu, a to aj v inom sektore než
+    /// surové bajty alebo za nulou. Číta sa cez Windows, iba na čítanie, z tej istej držanej kópie.
+    fn signature_stream(&self) -> Result<Vec<u8>, String>;
+
     /// Prečíta údaje z balíka MSI. Volá sa, až keď je jasné, kto ho podpísal.
     fn package(&self) -> Result<Package, String>;
 }
@@ -183,20 +188,25 @@ impl Program {
         if !known(&signature.stamp_issuers) {
             return Err("súbor má podpis bez časovej pečiatky, ktorú ZORA pozná".to_owned());
         }
+        let added = || {
+            format!("súbor podpísal {signer}, ale niekto doň pridal vlastné nastavenia inštalácie")
+        };
+        // Bez kontroly neznámej podoby by sa pridané nastavenia nedali spoznať.
+        let unknown = || {
+            "súbor si číta nastavenia inštalácie inak, než ZORA pozná; skús novšiu ZORU".to_owned()
+        };
+        // Najprv surovo celý súbor: značka s nastaveniami kdekoľvek v jeho bajtoch.
         match read_marks(&mut *file.content()?).map_err(|error| format!("súbor: {error}"))? {
             Marks::Empty => {}
-            Marks::Filled => {
-                return Err(format!(
-                    "súbor podpísal {signer}, ale niekto doň pridal vlastné nastavenia inštalácie"
-                ));
-            }
-            // Bez tejto kontroly by sa pridané nastavenia nedali spoznať.
-            Marks::Unknown => {
-                return Err(
-                    "súbor si číta nastavenia inštalácie inak, než ZORA pozná; skús novšiu ZORU"
-                        .to_owned(),
-                );
-            }
+            Marks::Filled => return Err(added()),
+            Marks::Unknown => return Err(unknown()),
+        }
+        // Potom prúd podpisu, ktorý podpis nekryje. Značku v ňom čítame podľa dvoch bajtov dĺžky a celú,
+        // aj za nulou: tam ju surové prezretie nevidí a nemusí ani ležať súvisle s okolím.
+        match marks_in_signature(&file.signature_stream()?) {
+            Marks::Empty => {}
+            Marks::Filled => return Err(added()),
+            Marks::Unknown => return Err(unknown()),
         }
         let package = file.package()?;
         let same = |found: &str, wanted: &str| found.eq_ignore_ascii_case(wanted);
@@ -277,6 +287,27 @@ fn read_marks(content: &mut dyn Read) -> io::Result<Marks> {
         }
         seen.drain(..done);
     }
+}
+
+/// Čo je v prúde podpisu za značkami. Na rozdiel od surového prezretia prečíta dĺžku z dvoch bajtov
+/// (poradie od najvyššieho) a prezrie celú hodnotu, aj to, čo je za prvou nulou. Pravý súbor má za
+/// značkou dĺžku nula; čokoľvek s nastavením (znakom `=`) sa odmietne.
+fn marks_in_signature(stream: &[u8]) -> Marks {
+    let mut marks = Marks::Unknown;
+    let mut at = 0;
+    while let Some(next) = stream[at..].iter().position(|byte| *byte == MARK[0]) {
+        at += next;
+        if let Some([high, low, value @ ..]) = stream[at..].strip_prefix(MARK) {
+            let length = usize::from(u16::from_be_bytes([*high, *low]));
+            let value = value.get(..length).unwrap_or(value);
+            if value.contains(&b'=') {
+                return Marks::Filled;
+            }
+            marks = Marks::Empty;
+        }
+        at += 1;
+    }
+    marks
 }
 
 /// Overí v zozname výnimku samu: kto ju má a či sa zhoduje s tým, čo je tu v kóde.
@@ -364,5 +395,32 @@ mod tests {
         assert_eq!(marks(&content), Some(Marks::Empty));
         content[CHUNK + 50_000] = b'=';
         assert_eq!(marks(&content), Some(Marks::Filled));
+    }
+
+    /// Značka s dvoma bajtmi dĺžky hodnoty (poradie od najvyššieho) a hodnotou. Dĺžky v skúške sú malé.
+    fn with_length(value: &[u8]) -> Vec<u8> {
+        let length = [(value.len() >> 8) as u8, value.len() as u8];
+        [b"podpis", MARK, &length, value, b"zvysok"].concat()
+    }
+
+    #[test]
+    fn signature_stream_reads_the_whole_declared_length() {
+        // Pravá podoba: za značkou je dĺžka nula.
+        assert_eq!(marks_in_signature(&with_length(b"")), Marks::Empty);
+        assert_eq!(marks_in_signature(b"iba podpis bez znacky"), Marks::Unknown);
+        // Nastavenie schované za nulou. Surové prezretie by sa pri nule zastavilo a nič by nenašlo.
+        let hidden = with_length(b"\0&etoken=cudzia-sprava");
+        assert_eq!(marks(&hidden), Some(Marks::Empty));
+        assert_eq!(marks_in_signature(&hidden), Marks::Filled);
+        // Za dvoma bajtmi dĺžky sa `=` nehľadá, iba v hodnote s touto dĺžkou.
+        assert_eq!(
+            marks_in_signature(&with_length(b"brand=ABC")),
+            Marks::Filled
+        );
+        // Dĺžka kratšia než nastavenie ho zakryť nedá: číta sa celá uvedená dĺžka.
+        let mut short = [MARK, &[0, 2], b"xx=y"].concat();
+        assert_eq!(marks_in_signature(&short), Marks::Empty);
+        short[MARK.len() + 1] = 4;
+        assert_eq!(marks_in_signature(&short), Marks::Filled);
     }
 }

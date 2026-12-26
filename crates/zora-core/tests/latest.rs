@@ -12,6 +12,8 @@ use zora_core::programs::{
 const CHROME: &str = "program.chrome";
 /// Prázdna značka, akú má v sebe pravý inštalátor.
 const EMPTY_MARK: &[u8] = b"...Gact2.0Omaha\0\0\0...";
+/// Prúd podpisu pravého súboru: za značkou je dĺžka nula.
+const EMPTY_STREAM: &[u8] = b"podpis...Gact2.0Omaha\0\0...";
 const CODE: &str = "{0A1B2C3D-0000-1111-2222-333344445555}";
 
 fn on(processor: Processor) -> Program {
@@ -25,6 +27,7 @@ struct File {
     size: u64,
     signature: Result<Signature, String>,
     content: Vec<u8>,
+    stream: Vec<u8>,
     package: Package,
     read: RefCell<Vec<&'static str>>,
 }
@@ -51,6 +54,7 @@ impl File {
                 stamp_issuers: chain(&latest.authority),
             }),
             content: EMPTY_MARK.to_vec(),
+            stream: EMPTY_STREAM.to_vec(),
             package: Package {
                 code: CODE.to_owned(),
                 upgrade_code: program.installed.upgrade_code.clone().unwrap(),
@@ -80,6 +84,11 @@ impl Evidence for File {
         Ok(Box::new(&self.content[..]))
     }
 
+    fn signature_stream(&self) -> Result<Vec<u8>, String> {
+        self.read.borrow_mut().push("prúd podpisu");
+        Ok(self.stream.clone())
+    }
+
     fn package(&self) -> Result<Package, String> {
         self.read.borrow_mut().push("balík");
         Ok(self.package.clone())
@@ -95,7 +104,10 @@ fn verified_program_has_the_version_and_the_code_from_the_file() {
     );
     let file = File::good(&program);
     let exact = program.verify(&file).unwrap();
-    assert_eq!(*file.read.borrow(), ["dĺžka", "podpis", "obsah", "balík"]);
+    assert_eq!(
+        *file.read.borrow(),
+        ["dĺžka", "podpis", "obsah", "prúd podpisu", "balík"]
+    );
     assert_eq!(exact.exact_version(), Some("160.0.8200.2"));
     assert_eq!(exact.title(), format!("{} 160.0.8200.2", program.name));
     assert_eq!(exact.installed.key.as_deref(), Some(CODE));
@@ -149,6 +161,7 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
     refused(&program, added, "vlastné nastavenia", 3);
     refused(&program, |f| f.content.clear(), "inak, než ZORA pozná", 3);
 
+    // K balíku sa dostane až po surovom obsahu aj prúde podpisu, preto je čítaní päť.
     let pack = |change: fn(&mut Package)| move |f: &mut File| change(&mut f.package);
     for change in [
         (|p| p.product.push_str(" Beta")) as fn(&mut Package),
@@ -156,11 +169,11 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
         |p| p.upgrade_code = CODE.to_owned(),
         |p| p.upgrade_code.clear(),
     ] {
-        refused(&program, pack(change), "nie je to Google Chrome", 4);
+        refused(&program, pack(change), "nie je to Google Chrome", 5);
     }
     for platform in ["Arm64;1033", "Intel;1033", ";1033", "", "x64x;1033"] {
         let change = move |f: &mut File| f.package.platform = platform.to_owned();
-        refused(&program, change, "procesora", 4);
+        refused(&program, change, "procesora", 5);
     }
     for version in [
         "158.9.9999.999",
@@ -171,15 +184,39 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
         "160.0.8200.2 ",
     ] {
         let change = move |f: &mut File| f.package.version = version.to_owned();
-        refused(&program, change, "najmenej", 4);
+        refused(&program, change, "najmenej", 5);
     }
     refused(
         &program,
         pack(|p| p.version = "1".repeat(40)),
         "najmenej",
-        4,
+        5,
     );
-    refused(&program, pack(|p| p.code = "x".to_owned()), "kód balíka", 4);
+    refused(&program, pack(|p| p.code = "x".to_owned()), "kód balíka", 5);
+}
+
+#[test]
+fn settings_hidden_in_the_signature_stream_are_refused() {
+    let program = on(Processor::X64);
+    let with_length = |value: &[u8]| {
+        let length = u16::try_from(value.len()).unwrap().to_be_bytes();
+        [b"podpis", &b"Gact2.0Omaha"[..], &length, value].concat()
+    };
+    // Surovo je súbor čistý, ale v prúde podpisu je nastavenie schované za nulou. Surové prezretie by
+    // sa pri nule zastavilo; prúd sa číta podľa dĺžky a celý.
+    let mut file = File::good(&program);
+    file.stream = with_length(b"\0&etoken=cudzia-sprava");
+    let reason = program.verify(&file).unwrap_err();
+    assert!(reason.contains("vlastné nastavenia"), "{reason}");
+    assert_eq!(
+        *file.read.borrow(),
+        ["dĺžka", "podpis", "obsah", "prúd podpisu"]
+    );
+    // Prúd bez značky ZORA tiež odmietne: číta si ju inak, než pozná.
+    let mut file = File::good(&program);
+    file.stream = b"iba podpis".to_vec();
+    let reason = program.verify(&file).unwrap_err();
+    assert!(reason.contains("inak, než ZORA pozná"), "{reason}");
 }
 
 #[test]

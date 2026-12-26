@@ -258,6 +258,10 @@ impl Evidence for Vault {
         self.sealed()?.reader()
     }
 
+    fn signature_stream(&self) -> Result<Vec<u8>, String> {
+        self.sealed()?.signature_stream()
+    }
+
     fn package(&self) -> Result<Package, String> {
         self.sealed()?.package()
     }

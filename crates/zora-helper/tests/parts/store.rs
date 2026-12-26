@@ -117,6 +117,11 @@ impl Evidence for Signed {
         Ok(Box::new(&self.0[..]))
     }
 
+    fn signature_stream(&self) -> Result<Vec<u8>, String> {
+        // Prúd podpisu s prázdnou značkou, akú má pravý inštalátor.
+        Ok(b"podpis...Gact2.0Omaha\0\0...".to_vec())
+    }
+
     fn package(&self) -> Result<Package, String> {
         Ok(Package {
             code: self.line(4),
@@ -416,6 +421,10 @@ impl Evidence for Folder {
 
     fn content(&self) -> Result<Box<dyn Read + '_>, String> {
         Ok(Box::new(self.content.as_deref().ok_or("chýba súbor")?))
+    }
+
+    fn signature_stream(&self) -> Result<Vec<u8>, String> {
+        self.signed()?.signature_stream()
     }
 
     fn package(&self) -> Result<Package, String> {

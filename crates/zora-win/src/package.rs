@@ -4,12 +4,18 @@
 //! Volá sa aj s právami správcu, preto sa z balíka číta iba málo a až po overení podpisu: Windows Installer
 //! ho otvorí ako databázu na čítanie, nič z neho nespustí.
 
+use std::ffi::c_void;
 use std::fs::File;
 use std::io::{Read, Seek};
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr;
 
+use windows::Win32::System::Com::StructuredStorage::{IStorage, STGFMT_DOCFILE, StgOpenStorageEx};
+use windows::Win32::System::Com::{
+    STATFLAG_NONAME, STATSTG, STGM_READ, STGM_SHARE_DENY_WRITE, STGM_SHARE_EXCLUSIVE,
+};
+use windows::core::{Interface, PCWSTR};
 use windows_sys::Win32::Foundation::{
     CERT_E_CHAINING, CERT_E_REVOKED, CERT_E_UNTRUSTEDROOT, HANDLE, S_OK, TRUST_E_BAD_DIGEST,
     TRUST_E_EXPLICIT_DISTRUST, TRUST_E_NOSIGNATURE, WIN32_ERROR,
@@ -111,9 +117,84 @@ impl Evidence for SignedPackage<'_> {
         self.reader()
     }
 
+    fn signature_stream(&self) -> Result<Vec<u8>, String> {
+        signature_stream(self.path)
+            .map_err(|error| format!("prúd podpisu balíka sa nedá prečítať: {error}"))
+    }
+
     fn package(&self) -> Result<Package, String> {
         read(self.path).map_err(|error| format!("súbor sa nedá prečítať ako balík MSI: {error}"))
     }
+}
+
+/// Najväčší prúd podpisu, aký ZORA prečíta; pravý má rádovo desiatky kilobajtov. Chráni pred neúmernou
+/// pamäťou pri podvrhnutom súbore.
+const MAX_SIGNATURE: usize = 16 << 20;
+
+/// Chyba volania knižnice `windows`.
+fn com(error: windows::core::Error) -> SystemError {
+    SystemError::Other(error.message())
+}
+
+/// Prečíta prúd `\5DigitalSignature` zloženého súboru cez Structured Storage, iba na čítanie. Tento
+/// prúd podpis balíka MSI nekryje, preto sa doň dá dopísať značka bez porušenia podpisu.
+fn signature_stream(path: &Path) -> Result<Vec<u8>, SystemError> {
+    let file = wide_path(path.as_os_str())?;
+    let name = wide("\u{5}DigitalSignature")?;
+    let mut raw: *mut c_void = ptr::null_mut();
+    // SAFETY: `file` je ukončený nulou, `IStorage::IID` patrí k žiadanému rozhraniu a `raw` je miesto
+    // na výsledok; možnosti, zabezpečenie ani vyhradený údaj netreba. DOCFILE otvorí aj súbor s väčšími
+    // sektormi; otvára sa iba na čítanie a iné zapisovanie sa nepustí.
+    unsafe {
+        StgOpenStorageEx(
+            PCWSTR(file.as_ptr()),
+            STGM_READ | STGM_SHARE_DENY_WRITE,
+            STGFMT_DOCFILE,
+            0,
+            None,
+            None,
+            &IStorage::IID,
+            &mut raw,
+        )
+    }
+    .map_err(com)?;
+    // SAFETY: po úspechu `raw` ukazuje na objekt `IStorage`, ktorý táto hodnota prevezme a raz uvoľní.
+    let storage = unsafe { IStorage::from_raw(raw) };
+    // SAFETY: `name` je ukončený nulou; vyhradené ukazovatele sú nulové a prúd sa otvára iba na čítanie.
+    let stream = unsafe {
+        storage.OpenStream(
+            PCWSTR(name.as_ptr()),
+            None,
+            STGM_READ | STGM_SHARE_EXCLUSIVE,
+            0,
+        )
+    }
+    .map_err(com)?;
+    let mut stat = STATSTG::default();
+    // SAFETY: `stat` je miesto na výsledok; meno prúdu sa nepýta, preto ho Windows neprideľuje.
+    unsafe { stream.Stat(&mut stat, STATFLAG_NONAME) }.map_err(com)?;
+    let size = usize::try_from(stat.cbSize).unwrap_or(usize::MAX);
+    if size > MAX_SIGNATURE {
+        return Err(SystemError::Other(
+            "prúd podpisu balíka je neúmerne veľký".to_owned(),
+        ));
+    }
+    let mut buffer = vec![0_u8; size];
+    let mut done = 0;
+    while done < size {
+        let mut got = 0_u32;
+        let left = (size - done).min(u32::MAX as usize) as u32;
+        // SAFETY: zapisuje sa do `buffer` v jeho medziach, `left` je zvyšná dĺžka a `got` miesto na počet.
+        unsafe { stream.Read(buffer[done..].as_mut_ptr().cast(), left, Some(&mut got)) }
+            .ok()
+            .map_err(com)?;
+        if got == 0 {
+            break;
+        }
+        done += got as usize;
+    }
+    buffer.truncate(done);
+    Ok(buffer)
 }
 
 /// Kto súbor podpísal, z podrobností o práve overenom podpise. `None`, keď niektorý certifikát nie je bez
