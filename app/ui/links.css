@@ -112,11 +112,9 @@
   }
 }
 
-/* Prehliadače sú tlačidlá priamo vo vete. */
+/* Prehliadače sú tlačidlá priamo vo vete pod domovskou stránkou. */
 .browsers {
-  padding-top: 8px;
-  color: var(--muted);
-  font-size: 14px;
+  font-weight: normal;
 
   .quiet {
     min-height: 24px;
@@ -129,9 +127,9 @@
   }
 }
 
-[data-look="tiles"] .group > .browsers {
-  grid-column: 1 / -1;
-  padding-top: 0;
+/* Medzi dlaždicami by veta nechala prázdne miesto. */
+[data-look="tiles"] #settings .part:has(.browsers) {
+  order: 1;
 }
 
 /* Názov a adresa sa vedľa seba zmestia iba na celú šírku. */

@@ -120,6 +120,7 @@ function addGroup({ name, settings: views, programs, cleanup }) {
       list.append(element("li", "part", part));
     }
     list.append(row);
+    if (view.field?.what === "homepage") list.append(defaultBrowser());
   }
   if (programs) {
     const remove = element("button", "remove quiet", "Odinštalovať programy, ktoré pridala ZORA");
@@ -129,7 +130,6 @@ function addGroup({ name, settings: views, programs, cleanup }) {
     section.append(element("div", "under", remove, added.download));
   }
   if (cleanup) addCleanup(added, cleanup);
-  if (views.some(({ field }) => field?.what === "homepage")) section.append(defaultBrowser());
   button.addEventListener("click", () => {
     pick(added.settings[0]);
     list.scrollTop = 0;

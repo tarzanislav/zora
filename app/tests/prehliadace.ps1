@@ -107,6 +107,8 @@ try {
     Over ($kod -eq 0) "beh: kód $kod, $text"
     foreach ($tajne in 'example', 'Odkaz č', $priecinok) { Over (-not $text.Contains($tajne)) "vo výsledku behu je $tajne" }
     $po = StavPocitaca
+    $subory = @($po -split "`r?`n" -match "initial_preferences = $domov ")
+    Over ($subory.Count -eq 2) "súbor pre prvé otvorenie nemá Chrome aj Edge: $(($po -split "`r?`n" -match 'initial_preferences') -join '; ')"
     foreach ($nazov in $prehliadace.Keys) {
         $vidno, $stranka = Otvor $nazov $prehliadace[$nazov]
         Over $vidno "$nazov priečinok s odkazmi neukázal; $stranka"

@@ -188,5 +188,6 @@ function defaultBrowser() {
   const text = "Predvolený prehliadač smieš zmeniť iba ty. Otvor Nastavenia pre ";
   const then = " a klikni v nich na prvé tlačidlo hore.";
   // Čiarka nesmie ostať sama na začiatku riadka.
-  return element("p", "browsers", text, element("span", "", chrome, ","), " ", edge, " alebo ", firefox, then);
+  const sentence = element("p", "browsers", text, element("span", "", chrome, ","), " ", edge, " alebo ", firefox, then);
+  return element("li", "part", sentence);
 }
