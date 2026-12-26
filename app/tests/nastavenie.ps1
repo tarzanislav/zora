@@ -383,7 +383,10 @@ try {
     # Hodnoty a služby volieb zo šablóny platia, ostatné sa nepohli.
     $operacie = { param($ktore) $volby | Where-Object { ($_.id -in $patria) -eq $ktore } | ForEach-Object operations }
     foreach ($o in & $operacie $true) {
-        foreach ($r in @($o.registry; $o.policy) -ne $null) { $riadok = "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)"; Over ($riadok -in $riadky) "zo šablóny neplatí $riadok" }
+        foreach ($r in @($o.registry; $o.policy) -ne $null) {
+            $riadok = "katalog $($r.hive)\$($r.key)\$($r.value) = $(if ($null -ne $r.data.string) { "String $($r.data.string)" } else { "DWord $($r.data.dword)" })"
+            Over ($riadok -in $riadky) "zo šablóny neplatí $riadok"
+        }
         if ($o.service) { Over ("katalog sluzba $($o.service.name) = Disabled Stopped" -in $riadky -or "katalog sluzba $($o.service.name) = nie je" -in $riadky) "zo šablóny neplatí služba $($o.service.name)" }
     }
     $predRiadky = $predNavrhom -split "`r?`n"
