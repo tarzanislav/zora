@@ -529,6 +529,9 @@ Pokus 'cudzí zápis o balíku v konte: balík sa nenainštaluje ani neodinštal
 
 # ---- program bez pevného odtlačku ----
 
+# Na strojoch GitHubu Chrome už býva a nainštalovaný by ZORA nechala tak.
+Get-ChildItem $zoznam | Where-Object { $_.GetValue('DisplayName') -eq 'Google Chrome' } | ForEach-Object { MsiPriamo "/x $($_.PSChildName)" }
+
 Pokus 'podpis namiesto odtlačku: nestačí meno Google ani podpis, ktorému Windows verí' {
     # Balík sa vo všetkom vydáva za Chrome a podpísaný je menom Google, iba vlastným certifikátom. Tomu
     # počítač verí, tak ako keby si dôveru pridal program konta.
