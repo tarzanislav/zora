@@ -1,6 +1,7 @@
 //! Kontroly ZORY. Spúšťajú sa príkazom `cargo xtask <kontrola>`, rovnako u vývojára aj na GitHube.
 
 mod catalog;
+mod package;
 mod pe;
 mod privacy;
 mod release;
@@ -16,6 +17,9 @@ Použitie: cargo xtask <kontrola>
 
   privacy             únik osobných a sieťových údajov, zakázané súbory
   catalog             správnosť katalógu nastavení a či nechýba voľba zo staršej verzie
+  package <súbor> [x64|arm64]
+                      stiahnutý balík programu bez pevného odtlačku podľa pravidiel zo zoznamu a kto ho
+                      podpísal (iba Windows)
   verify-exe <cesta>  ochrany zostaveného súboru Zora.exe a jeho pečiatka: verzia, commit, značka vydania,
                       adresa vydaní a verejné kľúče
   all [cesta]         všetko naraz; Zora.exe iba vtedy, keď je uvedená cesta
@@ -38,6 +42,10 @@ fn main() -> ExitCode {
     let ok = match args[..] {
         ["privacy"] => run("privacy", privacy::check(&root)),
         ["catalog"] => run("catalog", catalog::check(&root)),
+        ["package", path] => run("package", package::check(Path::new(path), None)),
+        ["package", path, processor] => {
+            run("package", package::check(Path::new(path), Some(processor)))
+        }
         ["verify-exe", path] => run_program_checks(&root, Path::new(path)),
         ["release", tag] => run("release", release::before_build(&root, tag)),
         ["signed", folder] => run("signed", release::signed(&root, Path::new(folder))),

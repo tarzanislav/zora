@@ -78,6 +78,11 @@ $vsetky = @(foreach ($pravy in ($povodny | ConvertFrom-Json).programs) {
     $jeden
 })
 $programy += $vsetky
+# Chrome je v zozname presne ako naozaj. Iba smie mať aj malý súbor, aby skúšobné balíky odmietol podpis,
+# nie dĺžka. Pravé súbory od Google skúša zoznam.ps1.
+$chrome = @(($povodny | ConvertFrom-Json).programs | Where-Object id -EQ 'program.chrome')[0]
+$chrome.latest.sizes = @(1, 500000000)
+$programy += $chrome
 try {
     [IO.File]::WriteAllText($subor, ([ordered]@{ format = 1; number = 1; programs = $programy } | ConvertTo-Json -Depth 5))
     cargo build -p zora-cli --locked
@@ -137,46 +142,6 @@ Add-Type -Namespace Zora -Name Premenne -UsingNamespace System.Text -MemberDefin
         return Encoding.Unicode.GetString(Citaj(proces, premenne, dlzka)).Split('\0', StringSplitOptions.RemoveEmptyEntries);
     }
 '@
-
-# Vydáva sa za okno: hovorí so skrytou časťou jej rečou. Na výzvu pošle, čo vráti $obsah; $null znamená,
-# že sa odpojí. Vráti správy a kód skrytej časti.
-function Utok([string[]] $mena, [scriptblock] $obsah) {
-    $kluc = NahodnyKluc
-    $kanal = [IO.Pipes.NamedPipeServerStream]::new("zora-$kluc", 'InOut', 1, 'Byte', 'Asynchronous', 65536, 65536)
-    $spravy = [Collections.Generic.List[object]]::new()
-    function Citaj([int] $pocet) {
-        $data = [byte[]]::new($pocet)
-        for ($mam = 0; $mam -lt $pocet; $mam += $citanie.Result) {
-            $citanie = $kanal.ReadAsync($data, $mam, $pocet - $mam)
-            $koniec = try { -not $citanie.Wait(120000) } catch { $true }
-            if ($koniec -or $citanie.Result -eq 0) { return $null }
-        }
-        , $data
-    }
-    function Posli([byte[]] $data) { try { $null = $kanal.WriteAsync($data, 0, $data.Length).Wait(60000) } catch { } }
-    try {
-        $proces = Start-Process "$program\zora-cli.exe" "--skryta-cast $kluc" -PassThru -WindowStyle Hidden
-        $null = $proces.Handle
-        Over $kanal.WaitForConnectionAsync().Wait(30000) 'skrytá časť sa nepripojila'
-        while ($hlavicka = Citaj 4) {
-            $sprava = ([Text.Encoding]::UTF8.GetString((Citaj ([BitConverter]::ToInt32($hlavicka, 0)))) | ConvertFrom-Json).message
-            $spravy.Add($sprava)
-            if ($sprava -eq 'ready') {
-                $ziadost = @{ version = 5; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
-                $text = [Text.Encoding]::UTF8.GetBytes($ziadost)
-                Posli ([BitConverter]::GetBytes($text.Length) + $text)
-            } elseif ($sprava -eq 'confirming') {
-                Klikni (CakajNaOkienko $proces) 6
-            } elseif ($sprava.content) {
-                $data = & $obsah $sprava.content
-                if ($null -eq $data) { break }
-                Posli $data
-            } elseif ($sprava -eq 'finished') { break }
-        }
-    } finally { $kanal.Dispose() }
-    Over $proces.WaitForExit(60000) 'skrytá časť neskončila'
-    [pscustomobject]@{ Spravy = $spravy; Kod = $proces.ExitCode; Text = ($spravy | ConvertTo-Json -Depth 9 -Compress) }
-}
 
 # Skúška, ktorá zlyhala uprostred, nesmie pokaziť ďalšiu: zavrie okienko a ukončí, čo po nej beží.
 function Pokus([string] $nazov, [scriptblock] $telo) {
@@ -521,6 +486,90 @@ Pokus 'novšia verzia balíka MSI pod iným názvom je už v počítači' {
         }
         Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Zaznam balik)) 'nainštalovala sa staršia verzia'
     } finally { MsiPriamo "/x $kodNovsieho" }
+}
+Pokus 'cudzí zápis o balíku v konte: balík sa nenainštaluje ani neodinštaluje' {
+    Copy-Item $balik "$vedla\balik-1.0.msi" -Force
+    # Kód v registri služby Windows Installer má časti zapísané odzadu.
+    $cislice = $kodBalika -replace '[{}-]'
+    $odzadu = { param($od, $kolko) $znaky = $cislice.Substring($od, $kolko).ToCharArray(); [Array]::Reverse($znaky); -join $znaky }
+    $zabaleny = (& $odzadu 0 8) + (& $odzadu 8 4) + (& $odzadu 12 4) + -join (0..7 | ForEach-Object { & $odzadu (16 + 2 * $_) 2 })
+    $zapis = "HKCU:\Software\Microsoft\Installer\Products\$zabaleny"
+    $podvrhni = {
+        New-Item $zapis -Force | Out-Null
+        New-Item "HKCU:\Software\Microsoft\Installer\Features\$zabaleny" -Force | Out-Null
+        foreach ($udaj in @('ProductName', 'Skuska balika', 'String'), @('PackageCode', ('0' * 32), 'String'), @('Language', 1033, 'DWord'), @('Version', 16777216, 'DWord'), @('Assignment', 0, 'DWord'),
+            @('AdvertiseFlags', 388, 'DWord'), @('InstanceType', 0, 'DWord'), @('AuthorizedLUAApp', 0, 'DWord'), @('Transforms', "$praca\podvrh.mst", 'String')) { Set-ItemProperty $zapis $udaj[0] $udaj[1] -Type $udaj[2] }
+    }
+    $zrus = { Remove-Item $zapis, "HKCU:\Software\Microsoft\Installer\Features\$zabaleny" -Recurse -Force -ErrorAction SilentlyContinue }
+    try {
+        # Kontrola skúšky: Windows Installer pri inštalácii pre celý počítač podľa zápisu konta naozaj otvára
+        # cudziu úpravu balíka.
+        & $podvrhni
+        $null = Start-Process "$env:SystemRoot\System32\msiexec.exe" "/i `"$balik`" /qn /norestart ALLUSERS=1 /l*v $praca\podvrh.txt" -PassThru -Wait
+        Over ((Get-Content "$praca\podvrh.txt" -Raw).Contains("$praca\podvrh.mst")) 'podvrh nefunguje, skúška nič neskúša'
+        Obsahuje (AkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.balik --naozaj") 'vlastný zápis Windows Installera'
+        # Zápis vznikne, až keď človek číta okienko.
+        & $zrus
+        $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav program.balik --naozaj" 'beh'
+        $okienko = CakajNaOkienko $proces
+        & $podvrhni
+        Klikni $okienko 6
+        Obsahuje (Dokonci $proces 'beh') 'vlastný zápis Windows Installera'
+        Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Zaznam balik)) 'balík sa nainštaloval aj s podvrhom'
+        & $zrus
+        Obsahuje (Beh 'nastav program.balik') 'nainštalovaný a overený'
+        & $podvrhni
+        Obsahuje (Beh 'odinstaluj') 'vlastný zápis Windows Installera'
+        Over ((Test-Path "$zoznam\$kodBalika") -and [bool] (Zaznam balik)) 'balík sa odinštaloval aj s podvrhom'
+    } finally { & $zrus }
+    Obsahuje (Beh 'odinstaluj') 'odinštalovaný'
+    Over (-not (Test-Path "$zoznam\$kodBalika") -and -not (Test-Path $zaznamy)) 'balík ostal'
+    Cisto
+}
+
+# ---- program bez pevného odtlačku ----
+
+Pokus 'podpis namiesto odtlačku: nestačí meno Google ani podpis, ktorému Windows verí' {
+    # Balík sa vo všetkom vydáva za Chrome a podpísaný je menom Google, iba vlastným certifikátom. Tomu
+    # počítač verí, tak ako keby si dôveru pridal program konta.
+    $podvrh = "$praca\chrome-podvrh.msi"
+    $rodina = $chrome.installed.upgrade_code
+    & (Get-Command pwsh).Source -NoProfile -NonInteractive -File "$PSScriptRoot\balik.ps1" $podvrh '{5A2D3F60-7C1B-4E52-9A44-0C6D1E2F3A61}' 'Google Chrome' '999.0.1.1' $rodina 'Google LLC'
+    Over ($LASTEXITCODE -eq 0) 'balík MSI sa nevyrobil'
+    $nepodpisany = [IO.File]::ReadAllBytes($podvrh)
+    $odmietni = { param([byte[]] $obsah, [string] $preco)
+        $script:obsah = $obsah
+        $odpoved = Utok chrome { $script:obsah }
+        Over ($odpoved.Text -match "`"failed`":`"[^`"]*$preco" -and $odpoved.Text -notmatch 'confirming') "čakal som <$preco>: $($odpoved.Text)"
+        Over ($odpoved.Kod -eq 0 -and -not (Zaznam chrome)) $odpoved.Text
+        Cisto
+    }
+    & $odmietni $nepodpisany 'nie je podpísaný'
+    & $odmietni ([byte[]]::new(5000)) 'súbor'
+    $meno = 'CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US'
+    $certifikat = New-SelfSignedCertificate -Type CodeSigningCert -Subject $meno -CertStoreLocation Cert:\LocalMachine\My
+    $dovera = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+    $dovera.Open('ReadWrite'); $dovera.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($certifikat.RawData))
+    try {
+        $podpis = Set-AuthenticodeSignature $podvrh $certifikat -HashAlgorithm SHA256
+        Over ($podpis.Status -eq 'Valid') "podpis podvrhu nie je platný, skúška nič neskúša: $($podpis.Status) $($podpis.StatusMessage)"
+        $podpisany = [IO.File]::ReadAllBytes($podvrh)
+        & $odmietni $podpisany 'certifikačná autorita'
+        $zmeneny = [byte[]] $podpisany.Clone()
+        $kde = [Text.Encoding]::Latin1.GetString($zmeneny).IndexOf('SourceDir')
+        Over ($kde -gt 0) 'v balíku nie je čo zmeniť'
+        $zmeneny[$kde] = $zmeneny[$kde] -bxor 1
+        & $odmietni $zmeneny 'po podpísaní zmenil'
+    } finally {
+        $dovera.Remove($certifikat); $dovera.Dispose()
+        Remove-Item "Cert:\LocalMachine\My\$($certifikat.Thumbprint)"
+    }
+}
+Pokus 'program bez pevného odtlačku nemôže mať hocijakú dĺžku' {
+    # Dĺžka sa posiela pred obsahom; na zlú skrytá časť neodpovie a skončí.
+    $odpoved = Utok chrome { Posli ([BitConverter]::GetBytes([long] 500000001)); $null }
+    Over ($odpoved.Kod -eq 1 -and $odpoved.Text -notmatch 'confirming' -and -not (Zaznam chrome)) $odpoved.Text
+    Cisto
 }
 Pokus 'povolenie od iného konta správcu: okienko, oddelená plocha aj odinštalovanie' {
     net localgroup Administrators zora-skuska3 /add | Out-Null

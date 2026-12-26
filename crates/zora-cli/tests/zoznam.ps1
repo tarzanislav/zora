@@ -21,6 +21,7 @@ Copy-Item $Cli "$program\zora-cli.exe"
 Copy-Item "$PSScriptRoot/../../../app/zora.manifest" "$program\zora-cli.exe.manifest"
 function Zoznam([string] $subor) { @((Get-Content $subor -Raw | ConvertFrom-Json).programs) }
 $programy = Zoznam "$PSScriptRoot/../../../catalog/programy.json"
+$pocet = $programy.Count
 # Najmenší program ide vždy, inak by zmena samotnej skúšky neskúsila nič; skúša sa potom aj v okne.
 $najmensi = ($programy | Sort-Object size)[0].id
 if ($Iba) { $programy = @($programy | Where-Object id -In ($Iba.Split(' ') + $najmensi)) }
@@ -114,12 +115,64 @@ function VlastnostBalika([string] $balik, [string] $meno) {
     Volaj (Volaj $pohlad InvokeMethod Fetch $null) GetProperty StringData @(1)
 }
 
+# Služby a úlohy, ktorými sa aktualizujú programy Google.
+function Aktualizator {
+    [bool] (Get-Service GoogleUpdater* -ErrorAction SilentlyContinue) -or [bool] (Get-ScheduledTask | Where-Object TaskName -Like 'GoogleUpdater*')
+}
+
+# Program bez pevného odtlačku: súbory, ktoré majú pravý a platný podpis Google, a predsa sa nainštalovať
+# nesmú. Pošle ich skrytej časti ten, kto by ovládol okno.
+function Podvrhy($jeden) {
+    $subor = "$praca\chrome-$procesor.msi"
+    $pravy = [IO.File]::ReadAllBytes($subor)
+    $stiahni = { param([string] $adresa) Invoke-WebRequest $adresa -OutFile "$praca\iny.msi"; Over ((Get-AuthenticodeSignature "$praca\iny.msi").Status -eq 'Valid') "podpis: $adresa"; , [IO.File]::ReadAllBytes("$praca\iny.msi") }
+    $odmietni = { param([string] $co, [byte[]] $obsah, [string] $preco)
+        $script:obsah = $obsah
+        $odpoved = Utok chrome { $script:obsah }
+        Over ($odpoved.Text -match "`"failed`":`"[^`"]*$preco" -and $odpoved.Text -notmatch 'confirming') "${co}: čakal som <$preco>: $($odpoved.Text)"
+        Over ($odpoved.Kod -eq 0 -and -not (Test-Path "$pf\Google\Chrome") -and -not (Test-Path HKLM:\SOFTWARE\Zora\Programy)) "${co}: $($odpoved.Text)"
+        Over (-not (Get-ChildItem $pf -Directory | Where-Object Name -Match '^Zora-')) "${co}: ostal chránený priečinok"
+    }
+
+    # Kto dopíše nastavenia inštalátora medzi nuly na konci balíka, podpis nepokazí. Google si ich odtiaľ číta.
+    $text = 'appguid={8A69D345-D564-463C-AFF1-A69D9E530F96}&appname=Google Chrome&needsAdmin=True&ap=zora'
+    $znacka = [Text.Encoding]::ASCII.GetBytes("Gact2.0Omaha`0$([char] $text.Length)$text")
+    $podvrh = [byte[]] $pravy.Clone()
+    $znacka.CopyTo($podvrh, $podvrh.Length - $znacka.Length - 4)
+    [IO.File]::WriteAllBytes("$praca\podvrh.msi", $podvrh)
+    Over ((Get-AuthenticodeSignature "$praca\podvrh.msi").Status -eq 'Valid') 'Windows dopísaný text už odmieta sám, skúška nič neskúša'
+    & $odmietni 'dopísané nastavenia' $podvrh 'vlastné nastavenia inštalácie'
+
+    $podvrh = [byte[]] $pravy.Clone()
+    $podvrh[$podvrh.Length / 2] = $podvrh[$podvrh.Length / 2] -bxor 1
+    & $odmietni 'zmenený bajt' $podvrh 'po podpísaní zmenil'
+    $podvrh = $null
+    $iny = & $stiahni $(if ($procesor -eq 'x64') { $jeden.latest.url_arm64 } else { $jeden.url })
+    & $odmietni 'balík pre iný procesor' $iny 'iný druh procesora'
+    $iny = & $stiahni 'https://dl.google.com/dl/chrome/install/beta/googlechromebetastandaloneenterprise64.msi'
+    & $odmietni 'iný program od Google' $iny 'nie je to Google Chrome: je v ňom Google Chrome Beta'
+    $iny = $null
+
+    # Súbor vedľa programu platí rovnako ako stiahnutý. Keď ho človek v okienku nepotvrdí, neurobí sa nič.
+    New-Item -ItemType Directory "$program\Zora-programy" -Force | Out-Null
+    Copy-Item $subor "$program\Zora-programy"
+    $proces = SpustiAkoKonto (Prihlaseny) "& $program\zora-cli.exe nastav $($jeden.id) --naozaj" 'beh'
+    $okienko = CakajNaOkienko $proces 5
+    Over (-not (Test-Path "$env:LOCALAPPDATA\Zora\programy\*")) 'súbor sa sťahoval, hoci je vedľa programu'
+    Klikni $okienko 7
+    Obsahuje (Dokonci $proces 'beh') 'nikto nepotvrdil'
+    Over (-not (Test-Path "$pf\Google\Chrome")) 'nainštalovalo sa bez súhlasu'
+    'dopísané nastavenia s platným podpisom, zmenený bajt, iný procesor, Chrome Beta'
+}
+
 # ---- programy ----
+
+$procesor = if ((Get-CimInstance Win32_Processor).Architecture -eq 12) { 'arm64' } else { 'x64' }
 
 foreach ($jeden in $programy) {
     Skuska "$($jeden.name) $($jeden.version)" {
         # Na stroji GitHubu býva program už nainštalovaný.
-        $uz = Nainstalovane | Where-Object { $_.PSChildName -eq $jeden.installed.key -or $_.DisplayName -like "$($jeden.installed.name) *" } | Select-Object -First 1
+        $uz = Nainstalovane | Where-Object { $_.PSChildName -eq $jeden.installed.key -or $_.DisplayName -eq $jeden.installed.name -or $_.DisplayName -like "$($jeden.installed.name) *" } | Select-Object -First 1
         if ($uz) {
             if ($uz.WindowsInstaller -eq 1) { Start-Process msiexec.exe "/x $($uz.PSChildName) /qn /norestart" -Wait }
             else { Start-Process ([regex]::Match($uz.UninstallString, '^"?(.+?\.exe)"?').Groups[1].Value) $jeden.uninstall -Wait }
@@ -127,9 +180,15 @@ foreach ($jeden in $programy) {
             Vyprsi 'zmazanie pôvodného programu' 60 { Remove-Item "$pf\$($jeden.folder)" -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path "$pf\$($jeden.folder)") }
             # Zoznam a priečinok zmiznú skôr než to, čo k programu patrilo inde.
             Start-Sleep 10
+            # Aktualizátor Google inak odíde sám, na strojoch GitHubu má však zakázané služby.
+            $aktualizator = Get-ChildItem "${env:ProgramFiles(x86)}\Google\GoogleUpdater" -Recurse -Filter updater.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($jeden.latest -and $aktualizator) {
+                Start-Process $aktualizator.FullName '--uninstall --system' -Wait
+                Vyprsi 'odchod pôvodného aktualizátora Google' 60 { -not (Aktualizator) }
+            }
         }
         $ciel = "$pf\$($jeden.folder)"
-        $meno = "$($jeden.id -replace '^program\.')-$($jeden.version).$(if ($jeden.kind -eq 'msi') { 'msi' } else { 'exe' })"
+        $meno = "$($jeden.id -replace '^program\.')-$(if ($jeden.latest) { $procesor } else { $jeden.version }).$(if ($jeden.kind -eq 'msi') { 'msi' } else { 'exe' })"
         $subor = "$praca\$meno"
         # Zvyšok po predošlom programe, ktorý skúškou neprešiel.
         if (Test-Path HKLM:\SOFTWARE\Zora\Programy) { $null = Beh 'odinstaluj' }
@@ -146,21 +205,38 @@ foreach ($jeden in $programy) {
         }
         $stiahnute = [Math]::Round($hodiny.Elapsed.TotalSeconds)
         Copy-Item "$env:LOCALAPPDATA\Zora\programy\$meno" $subor
+        $miestoOkienka = MiestoOkienka $okienko
         $hodiny.Restart()
         Klikni $okienko 6
         $vystup = Dokonci $proces 'beh' 40
         $trvalo = [Math]::Round($hodiny.Elapsed.TotalSeconds)
-        Obsahuje $vystup 'nainštalovaný a overený'
-        Obsahuje $script:text "$($jeden.name) $($jeden.version) – $($jeden.publisher)"
+        $verzia = if ($jeden.latest) { VlastnostBalika $subor ProductVersion } else { $jeden.version }
+        Obsahuje $vystup "nainštalovaný a overený, verzia $verzia"
+        Obsahuje $script:text "$($jeden.name) $verzia – $($jeden.publisher)"
 
         $hash = (Get-FileHash $subor).Hash.ToLower()
-        Over ((Get-Item $subor).Length -eq $jeden.size -and $hash -eq $jeden.sha256) "ZORA prijala iný súbor: $((Get-Item $subor).Length) bajtov, $hash"
+        $dlzka = (Get-Item $subor).Length
+        if ($jeden.latest) {
+            # Pevný odtlačok nemá. Tie isté pravidlá ako skrytá časť overí aj kontrola zoznamu a povie, kto
+            # súbor podpísal: zmena podpisovateľa alebo koreňa je tu chyba.
+            $kontrola = (cargo xtask package $subor $procesor) -join ' '
+            Over ($LASTEXITCODE -eq 0) "súbor nespĺňa pravidlá zo zoznamu: $kontrola"
+            foreach ($cast in 'vopred', 'služby', 'aktualiz') { Obsahuje $script:text $cast }
+            # S celým zoznamom sa má okienko zmestiť na malú obrazovku, pozri programy.ps1.
+            $vyska = $miestoOkienka.Vyska + 15 * ($pocet - 1)
+            Over ($miestoOkienka.CelyText -and $vyska -le 472 -and $miestoOkienka.Sirka -le 911) "okienko $($miestoOkienka | ConvertTo-Json -Compress), s celým zoznamom $vyska"
+            $kontrola += "; okienko $($miestoOkienka.Sirka) × $($miestoOkienka.Vyska), s celým zoznamom $vyska"
+        } else {
+            $kontrola = $null
+            Over ($dlzka -eq $jeden.size -and $hash -eq $jeden.sha256) "ZORA prijala iný súbor: $dlzka bajtov, $hash"
+        }
         $podpis = Get-AuthenticodeSignature $subor
         $kto = if ($podpis.SignerCertificate) { $podpis.SignerCertificate.GetNameInfo('SimpleName', $false) }
         Over ($kto -eq $jeden.signer -and $podpis.Status -eq $(if ($jeden.signer) { 'Valid' } else { 'NotSigned' })) "podpis: $($podpis.Status) <$kto>, v zozname <$($jeden.signer)>"
         if ($jeden.kind -eq 'msi') {
             $kody = 'ProductCode', 'UpgradeCode' | ForEach-Object { VlastnostBalika $subor $_ }
-            Over ($kody[0] -eq $jeden.installed.key -and $kody[1] -eq $jeden.installed.upgrade_code) "kódy balíka: $($kody -join ' '), v zozname $($jeden.installed.key) $($jeden.installed.upgrade_code)"
+            $kluc = if ($jeden.latest) { (Get-ItemProperty "$($zoznamy[0])\$($kody[0])" -ErrorAction SilentlyContinue).PSChildName } else { $jeden.installed.key }
+            Over ($kody[0] -eq $kluc -and $kody[1] -eq $jeden.installed.upgrade_code) "kódy balíka: $($kody -join ' '), v zozname $($jeden.installed.key) $($jeden.installed.upgrade_code)"
         }
 
         Over ([bool] (Get-ChildItem $ciel -Recurse -Filter *.exe | Select-Object -First 1)) 'v cieľovom priečinku nie je program'
@@ -182,15 +258,25 @@ foreach ($jeden in $programy) {
         $prava = @(CudziePrava $ciel 0) + @($pribudlo -match '^\+priečinok .:\\ProgramData\\[^\\]+$' | ForEach-Object { CudziePrava ($_ -replace '^\+priečinok ') 20 })
         Over (-not $prava.Count) "súbory programu smie zmeniť hocikto: $($prava[0..4] -join '; ')"
 
+        # Program sa medzitým aktualizoval sám: kód balíka ostal, verzia v zozname je iná.
+        if ($jeden.latest) {
+            Set-ItemProperty "$($zoznamy[0])\$($kody[0])" DisplayVersion '999.0.1.1'
+            Obsahuje (AkoKonto (Prihlaseny) "& $program\zora-cli.exe ukaz $($jeden.id)") 'v počítači je verzia 999.0.1.1'
+        }
         $hodiny.Restart()
         $vystup = Beh 'odinstaluj'
         $odinstalovane = [Math]::Round($hodiny.Elapsed.TotalSeconds)
         Obsahuje $vystup 'odinštalovaný'
+        if ($jeden.latest) {
+            Vyprsi 'odchod aktualizátora Google' 180 { -not (Aktualizator) }
+            $kontrola += "; aktualizátor odišiel do $([Math]::Round($hodiny.Elapsed.TotalSeconds)) s od začiatku odinštalovania"
+        }
         $ostalo = @(Rozdiel $pred (Stav))
         Over (-not ($ostalo -match '^\+(program|služba|ovládač|úloha \\(?!Microsoft\\)|po štarte|raz po prihlásení|premenná|brána)|^-(prípona|premenná|služba)')) "po odinštalovaní ostalo: $((Skratene $ostalo) -join '; ')"
         $kratko = { param($co) $text = $co -join '; '; if ($text.Length -gt 900) { $text.Substring(0, 900) + '…' } else { $text } }
-        "$hash, podpis $(if ($kto) { $kto } else { 'nemá' }); stiahnutie $stiahnute s, inštalácia $trvalo s, odinštalovanie $odinstalovane s, na disku $miesto MB; zmenil: $(& $kratko $zmeny); po odinštalovaní: $(if ($ostalo) { & $kratko (Skratene $ostalo) } else { 'ako predtým' })"
+        "$hash, podpis $(if ($kto) { $kto } else { 'nemá' }); stiahnutie $stiahnute s, inštalácia $trvalo s, odinštalovanie $odinstalovane s, na disku $miesto MB; zmenil: $(& $kratko $zmeny); po odinštalovaní: $(if ($ostalo) { & $kratko (Skratene $ostalo) } else { 'ako predtým' })$(if ($kontrola) { "; $kontrola" })"
     }
+    if ($jeden.latest) { Skuska "$($jeden.name): súbor vedľa programu a podvrhy s pravým podpisom" { Podvrhy $jeden } }
 }
 
 if ($dobre.Count) { Sprava notice "Programy zo zoznamu: prešlo $($dobre.Count)" $dobre }
