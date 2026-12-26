@@ -39,6 +39,57 @@ fn dism_works_only_in_a_folder_of_administrators() {
     assert!(host.starts_with(r"c:\windows\system32\"), "{text}");
 }
 
+/// DISM má vlastný chránený dočasný priečinok: po sebe ho uprace a zvyšok presného tvaru po páde zmaže
+/// ďalší beh, iných priečinkov sa nedotkne.
+#[test]
+#[ignore = "spúšťa DISM a zapisuje do System32"]
+fn dism_scratch_folder_is_cleaned_up() {
+    let _one = permitted();
+    let system = crate::process::system_folder().unwrap();
+    let ours = |n: &str| n.starts_with("Zora-dism-") && n != "Zora-dism-nie-nas";
+    let count = || {
+        std::fs::read_dir(&system)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|n| ours(n))
+            .count()
+    };
+    // Zvyšok po páde: priečinok presného tvaru so súborom; a cudzí priečinok, ktorého sa ZORA nesmie dotknúť.
+    let leftover = system.join("Zora-dism-00000000000000000000000000000000");
+    let keep = system.join("Zora-dism-nie-nas");
+    let _ = std::fs::remove_dir_all(&leftover);
+    let _ = std::fs::remove_dir_all(&keep);
+    std::fs::create_dir(&leftover).unwrap();
+    std::fs::write(leftover.join("podvrh.dll"), b"x").unwrap();
+    std::fs::create_dir(&keep).unwrap();
+
+    let session = Session::open().unwrap();
+    // Zvyšok presného tvaru zmizol, cudzí ostal a vznikol práve jeden nový priečinok ZORY.
+    let after_open = (leftover.exists(), keep.exists(), count());
+    drop(session);
+    // Po zatvorení spojenia (alebo najneskôr pri ďalšom behu) po sebe ZORA uprace.
+    let next = Session::open().unwrap();
+    let after_next = count();
+    drop(next);
+    message(
+        "notice",
+        "Dočasný priečinok DISM",
+        &[format!(
+            "po otvorení {after_open:?}, po ďalšom behu {after_next}"
+        )],
+    );
+    for name in [leftover, keep] {
+        let _ = std::fs::remove_dir_all(name);
+    }
+    assert_eq!(
+        after_open,
+        (false, true, 1),
+        "otvorenie neupratalo zvyšok alebo vzal cudzí priečinok"
+    );
+    assert_eq!(after_next, 1, "ďalší beh nenechal práve jeden priečinok");
+}
+
 #[test]
 #[ignore = "zapína a odoberá SMB 1"]
 fn protocol_is_removed_and_exactly_the_same_parts_return() {

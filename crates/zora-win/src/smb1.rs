@@ -5,10 +5,13 @@
 
 use std::collections::BTreeSet;
 use std::ffi::c_void;
+use std::fs;
 use std::mem::transmute;
+use std::path::{Path, PathBuf};
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{E_ACCESSDENIED, ERROR_SUCCESS_REBOOT_REQUIRED, HANDLE};
+use windows_sys::Win32::Storage::FileSystem::CreateDirectoryW;
 use windows_sys::Win32::System::Registry::KEY_QUERY_VALUE;
 use windows_sys::core::{BOOL, HRESULT, PCWSTR, s, w};
 use zora_core::catalog::Hive;
@@ -18,11 +21,11 @@ use zora_core::system::{Reading, SystemError};
 
 use crate::diagnostics::has_event;
 use crate::drive;
-use crate::error::wide;
+use crate::error::{check_bool, wide};
 use crate::library::{Function, function};
 use crate::process::{is_administrator, system_folder};
 use crate::registry::Key;
-use crate::security::wide_path;
+use crate::security::{Descriptor, random_key, wide_path};
 use crate::wmi;
 
 /// Windows, ktorý práve beží, nie obraz na disku.
@@ -93,24 +96,26 @@ fn check(code: HRESULT) -> Result<bool, SystemError> {
 }
 
 /// Otvorené spojenie s DISM; zatvorí sa samo.
-pub(crate) struct Session(u32);
+pub(crate) struct Session(u32, PathBuf);
 
 impl Session {
     pub(crate) fn open() -> Result<Self, SystemError> {
         // SAFETY: DismInitialize má podľa Microsoftu presne tento typ.
         let initialize = unsafe { transmute::<Function, Initialize>(dism(s!("DismInitialize"))?) };
         // DISM vie používať dočasný priečinok a spúšťa si pomocný program s právami správcu. V priečinku,
-        // ktorý určuje konto, by mu niekto mohol podstrčiť knižnicu; do System32 zapíše iba správca.
-        let folder = wide_path(system_folder()?.as_os_str())?;
+        // ktorý určuje konto, by mu niekto mohol podstrčiť knižnicu, preto mu ZORA dá vlastný priečinok
+        // v System32, kam zapíše iba správca a systém, a po sebe ho uprace.
+        let scratch = scratch_folder()?;
+        let folder = wide_path(scratch.as_os_str())?;
         // SAFETY: nula znamená, že sa zapisujú iba chyby, nulový ukazovateľ je predvolené miesto na ne
         // a `folder` je ukončený nulou.
         check(unsafe { initialize(0, ptr::null(), folder.as_ptr()) })?;
         // SAFETY: DismOpenSession má podľa Microsoftu presne tento typ.
         let open = unsafe { transmute::<Function, Open>(dism(s!("DismOpenSession"))?) };
-        let mut session = 0;
-        // SAFETY: `ONLINE` je ukončený nulou a `session` je miesto na výsledok; ostatné smie byť nulové.
-        let opened = unsafe { open(ONLINE, ptr::null(), ptr::null(), &mut session) };
-        let session = Self(session);
+        let mut handle = 0;
+        // SAFETY: `ONLINE` je ukončený nulou a `handle` je miesto na výsledok; ostatné smie byť nulové.
+        let opened = unsafe { open(ONLINE, ptr::null(), ptr::null(), &mut handle) };
+        let session = Self(handle, scratch);
         check(opened)?;
         Ok(session)
     }
@@ -220,6 +225,77 @@ impl Drop for Session {
             // SAFETY: patrí k úspešnému DismInitialize a volá sa raz.
             unsafe { shutdown() };
         }
+        // Až po ukončení DISM: ten dovtedy svoj dočasný priečinok ešte používa. Čo sa nepodarí teraz,
+        // uprace pri ďalšom behu `scratch_folder`.
+        let _ = fs::remove_dir_all(&self.1);
+    }
+}
+
+/// Čím sa začína názov chráneného dočasného priečinka DISM; za ním je 32 náhodných šestnástkových
+/// číslic.
+const SCRATCH_PREFIX: &str = "Zora-dism-";
+const SCRATCH_DIGITS: usize = 32;
+/// Vlastní ho skupina Administrators, práva nededí a majú ich iba správcovia a systém. Tak doň nemôže
+/// nič podstrčiť konto a DISM z neho spúšťa svoj pomocný program bezpečne.
+const SCRATCH_ACCESS: &str = "O:BAG:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// Založí nový chránený dočasný priečinok pre DISM v System32 a predtým uprace priečinky presného tvaru,
+/// čo tam ostali po páde. Iných priečinkov sa nedotkne.
+fn scratch_folder() -> Result<PathBuf, SystemError> {
+    let root = system_folder()?;
+    clean_scratch(&root);
+    let random = random_key()?;
+    let name = format!(
+        "{SCRATCH_PREFIX}{}",
+        random.get(..SCRATCH_DIGITS).unwrap_or_default()
+    );
+    let folder = root.join(name);
+    let descriptor = Descriptor::new(SCRATCH_ACCESS)?;
+    let attributes = descriptor.attributes();
+    let path = wide_path(folder.as_os_str())?;
+    // SAFETY: `path` je ukončená nulou a `attributes` aj `descriptor` volanie prežijú.
+    check_bool(unsafe { CreateDirectoryW(path.as_ptr(), &attributes) })?;
+    Ok(folder)
+}
+
+/// Zmaže dočasné priečinky DISM presného tvaru, čo ostali po páde. Odkaz priečinkom nie je, `file_type`
+/// ho nesleduje; iného sa funkcia nedotkne.
+fn clean_scratch(root: &Path) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let ours = entry.file_name().to_str().is_some_and(is_scratch);
+        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Či je názov práve dočasný priečinok DISM od ZORY: pevná predpona a 32 malých šestnástkových číslic.
+fn is_scratch(name: &str) -> bool {
+    let random = name.strip_prefix(SCRATCH_PREFIX);
+    random.is_some_and(|random| {
+        random.len() == SCRATCH_DIGITS
+            && random
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_scratch;
+
+    #[test]
+    fn only_the_exact_dism_folder_shape_is_cleaned() {
+        assert!(is_scratch("Zora-dism-0123456789abcdef0123456789abcdef"));
+        // Iná dĺžka, veľké písmená, iné znaky ani iná predpona neprejdú.
+        assert!(!is_scratch("Zora-dism-0123456789abcdef0123456789abcde"));
+        assert!(!is_scratch("Zora-dism-0123456789ABCDEF0123456789abcdef"));
+        assert!(!is_scratch("Zora-dism-0123456789abcdef0123456789abcdeg"));
+        assert!(!is_scratch("Zora-0123456789abcdef0123456789abcdef0123"));
+        assert!(!is_scratch("Temp"));
     }
 }
 
