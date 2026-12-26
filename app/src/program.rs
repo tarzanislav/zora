@@ -126,6 +126,11 @@ impl Program {
         data: Option<std::path::PathBuf>,
     ) -> Host<'a> {
         let computer = zora_win::names::computer_name().unwrap_or_else(|_| "PC".to_owned());
+        // Bez priečinka konta beží program s právami správcu a konto ani súbory programov nečíta.
+        let measure = match data {
+            Some(_) => zora_win::measure::measure,
+            None => zora_win::measure::free_space,
+        };
         Host {
             words: zora_core::describe::Words {
                 catalog: settings,
@@ -149,6 +154,10 @@ impl Program {
             computer,
             now: local_time(None).unwrap_or_default(),
             about: self::computer,
+            meter: crate::comparison::Meter {
+                now: zora_win::measure::now,
+                measure,
+            },
             intro: Vec::new(),
             problems: Vec::new(),
             unattended: false,

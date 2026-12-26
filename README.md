@@ -11,7 +11,7 @@ Program na jednorazové nastavenie počítača s Windows 11: vyberieš, čo chce
 3. „Spustiť vybrané“ ukáže zmeny a opýta sa. Ak treba meniť počítač, na povolenie sa opýta aj Windows.
 4. V skupine Programy vyber, čo sa má nainštalovať; na čo si pri programe dať pozor, je v jeho popise. ZORA súbory najprv stiahne a overí; po povolení Windows ukáže malé okienko so zoznamom, ten potvrď tiež. Programy, ktoré pridala, odinštaluje tlačidlo pod ich zoznamom.
 5. Skupina Upratovanie Windows odoberie z tvojho konta predinštalované hry a aplikácie aj s ich údajmi; samotné aplikácie vráti tlačidlo pod nimi, bez internetu.
-6. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho. „Vrátiť zmeny“ vráti posledný beh.
+6. V súhrne je, ako každá voľba dopadla a kde je záznam. Ak treba reštart, ponúkne ho. „Pred a po“ ukáže v číslach, čo sa na počítači naozaj zmenilo; posledné porovnanie ostáva v „Návrhu pre tento počítač“ a po reštarte sa doplní. „Vrátiť zmeny“ vráti posledný beh.
 7. „Profil“ uloží výber do súboru vedľa programu. `Zora.json` sa pri ďalšom spustení načíta sám, ostatné profily sú v zozname. Načítanie zmení iba výber. Heslo k sieťovému disku v profile nikdy nie je, po načítaní ho dopíš.
 
 ## Viac počítačov
@@ -102,7 +102,7 @@ cargo xtask all           súkromie a katalóg
 | Priečinok | Obsah |
 |---|---|
 | `catalog/` | katalóg nastavení, šablóny a zoznamy programov a aplikácií |
-| `crates/zora-core` | jadro nezávislé od systému: katalóg, šablóny a návrh, plán zmien, vykonanie, záznam a vrátenie |
+| `crates/zora-core` | jadro nezávislé od systému: katalóg, šablóny a návrh, porovnanie pred a po, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows |
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |

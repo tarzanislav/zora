@@ -17,7 +17,7 @@ use crate::log::{Hidden, create, dated, forget_old, listed};
 use crate::program::{Program, local_time};
 use crate::run::{self, Host};
 use crate::view::{Finding, inspect};
-use crate::{apps, diary, log, site};
+use crate::{apps, comparison, diary, log, site};
 
 /// Jediný parameter, s ktorým ZORA vytvorí správu bez okna.
 pub const SWITCH: &str = "--sprava";
@@ -187,6 +187,12 @@ pub fn build(session: &Session<'_>, host: &Host<'_>, facts: &Facts<'_>, note: &s
     }
     write_records(&mut report, "počítač", &*session.computer);
     write_removed(&mut report, host);
+
+    report.title("Porovnanie pred a po");
+    match comparison::last(host) {
+        Some(view) => view.lines().iter().for_each(|line| report.line(line)),
+        None => report.line("zatiaľ nie je"),
+    }
 
     let [last_run, last_error] = &facts.last_texts;
     if let Some(text) = last_run {

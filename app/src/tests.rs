@@ -38,6 +38,7 @@ mod support;
 
 pub mod apps;
 mod browsers;
+mod comparison;
 mod profiles;
 mod programs;
 mod report;
@@ -61,7 +62,7 @@ const BUILD: &str = include_str!("../build.rs");
 /// Všetky príkazy stránky.
 const MAIN: &str = concat!(include_str!("main.rs"), include_str!("updates.rs"));
 const PAGE: &str = include_str!("../ui/index.html");
-const SCRIPTS: [&str; 8] = [
+const SCRIPTS: [&str; 9] = [
     include_str!("../ui/help.js"),
     include_str!("../ui/main.js"),
     include_str!("../ui/profile.js"),
@@ -70,8 +71,9 @@ const SCRIPTS: [&str; 8] = [
     include_str!("../ui/cleanup.js"),
     include_str!("../ui/updates.js"),
     include_str!("../ui/links.js"),
+    include_str!("../ui/comparison.js"),
 ];
-const STYLES: [&str; 8] = [
+const STYLES: [&str; 9] = [
     include_str!("../ui/style.css"),
     include_str!("../ui/profile.css"),
     include_str!("../ui/audit.css"),
@@ -80,6 +82,7 @@ const STYLES: [&str; 8] = [
     include_str!("../ui/cleanup.css"),
     include_str!("../ui/updates.css"),
     include_str!("../ui/links.css"),
+    include_str!("../ui/comparison.css"),
 ];
 /// Hodnota v prepínači vzhľadu a jeho súbor.
 const LOOKS: [(&str, &str); 3] = [
@@ -121,6 +124,7 @@ fn window_has_only_known_commands() {
         "load_profile",
         "save_profile",
         "audit",
+        "comparison",
         "startup_programs",
         "signature",
         "open_settings",
@@ -169,6 +173,7 @@ fn window_has_only_known_commands() {
         ("load_profile", 2),
         ("save_profile", 1),
         ("audit", 0),
+        ("comparison", 0),
         ("startup_programs", 0),
         ("signature", 1),
         ("open_settings", 1),
@@ -250,6 +255,7 @@ fn page_has_no_inline_code_or_remote_content() {
         "cleanup.js",
         "updates.js",
         "links.js",
+        "comparison.js",
     ] {
         assert!(PAGE.contains(&format!(r#"<script src="{file}" defer></script>"#)));
     }
@@ -412,6 +418,7 @@ impl Bench {
             ]),
             now: [2026, 12, 22, 9, 5, 7],
             about,
+            meter: comparison::METER,
             intro: Vec::new(),
             problems: Vec::new(),
             unattended: false,

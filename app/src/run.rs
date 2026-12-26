@@ -27,6 +27,7 @@ use zora_helper::protocol::{ProgramResult, Reply, SetReport, SetResult, UndoResu
 use zora_helper::supply::{Downloads, Shop, Step};
 
 use crate::apps::{self, Cleanup};
+use crate::comparison::{Meter, Tracker, View};
 use crate::log::{self, Hidden, Log, Saved, file_name, forget_old, safe, unchanged_name};
 use crate::programs;
 use crate::view::{Finding, Kind, preview, set_finding, spare_point, undo_findings};
@@ -60,6 +61,8 @@ pub struct Host<'a> {
     pub now: [u16; 6],
     /// Zistí prehľad počítača, ktorým sa záznam začína.
     pub about: fn() -> Computer,
+    /// Zmeria stav pred behom a po ňom.
+    pub meter: Meter,
     /// Riadky na začiatok záznamu.
     pub intro: Vec<String>,
     /// Čo sa z výberu vynechalo ešte pred behom. Beh potom nie je celý.
@@ -102,6 +105,8 @@ pub struct Summary {
     pub retry: Vec<String>,
     /// Čo povedať človeku, než uzavrie beh, z ktorého sa niečo vrátiť nepodarilo. Inak prázdne.
     pub close: Vec<&'static str>,
+    /// Stav pred behom a po ňom, ak sa niečo zmenilo.
+    pub comparison: Option<View>,
     /// Čo sa stalo so záznamom, pre človeka.
     pub log: Vec<String>,
     /// Záznam, ktorý vie okno ukázať v Prieskumníkovi.
@@ -140,6 +145,10 @@ struct Run<'a> {
     log: Log,
     host: &'a Host<'a>,
     send: &'a dyn Fn(Progress),
+    /// Prehľad počítača zo začiatku záznamu.
+    about: Option<Computer>,
+    /// Porovnanie stavu pred behom a po ňom.
+    tracker: Option<Tracker>,
     rows: Vec<Finding>,
     undone: Vec<UndoResult>,
     done: usize,
@@ -164,7 +173,9 @@ pub fn set(
     let total = settings.len() + programs.len() + apps.len();
     let what = format!("nastavenie vybraných volieb ({total})");
     let hidden = hidden(host, typed(settings));
-    let run = RefCell::new(Run::start(host, hidden, send, &what, total, Task::Set));
+    let mut run = Run::start(host, hidden, send, &what, total, Task::Set);
+    run.tracker = Some(Tracker::set(host, run.about.as_ref()));
+    let run = RefCell::new(run);
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
         // Bez priečinka konta nie je kam zapísať, čo treba vrátiť, preto sa neodoberie nič.
@@ -257,7 +268,8 @@ pub fn uninstall(
     }
     let what = "odinštalovanie programov, ktoré pridala ZORA";
     let hidden = hidden(host, std::iter::empty());
-    let run = Run::start(host, hidden, send, what, ids.len(), Task::Uninstall);
+    let mut run = Run::start(host, hidden, send, what, ids.len(), Task::Uninstall);
+    run.tracker = Some(Tracker::undo(host));
     let run = RefCell::new(run);
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -283,7 +295,8 @@ pub fn restore(host: &Host<'_>, send: &dyn Fn(Progress)) -> Result<Summary, Stri
     }
     let what = "vrátenie odobratých aplikácií";
     let hidden = hidden(host, std::iter::empty());
-    let run = Run::start(host, hidden, send, what, removed.len(), Task::Restore);
+    let mut run = Run::start(host, hidden, send, what, removed.len(), Task::Restore);
+    run.tracker = Some(Tracker::undo(host));
     let run = RefCell::new(run);
     let result = catch_unwind(AssertUnwindSafe(|| {
         for (id, item) in &removed {
@@ -397,6 +410,7 @@ pub fn undo(
     );
     let mut run = Run::start(host, hidden, send, what, planned.len(), Task::Undo);
     run.close = close;
+    run.tracker = Some(Tracker::undo(host));
     let run = RefCell::new(run);
     let mut session = ask_aloud(session, &run);
     let result = catch_unwind(AssertUnwindSafe(|| {
@@ -615,6 +629,8 @@ impl<'a> Run<'a> {
             log: Log::start(host.data.as_deref(), file_name(&host.computer, host.now)),
             host,
             send,
+            about: None,
+            tracker: None,
             rows: Vec::new(),
             undone: Vec::new(),
             done: 0,
@@ -634,6 +650,7 @@ impl<'a> Run<'a> {
                 run.write(&format!("{name}: {value}"));
             }
             run.log.line(&computer.verdict());
+            run.about = Some(computer);
         }
         for line in &host.intro {
             run.write(line);
@@ -650,6 +667,9 @@ impl<'a> Run<'a> {
     fn note(&mut self, reply: &Reply) {
         let row = match reply {
             Reply::Started(id) => {
+                if let Some(tracker) = &mut self.tracker {
+                    tracker.change(self.host);
+                }
                 self.began = Some(Instant::now());
                 return (self.send)(Progress::Started { id: id.clone() });
             }
@@ -770,13 +790,37 @@ impl<'a> Run<'a> {
         saved
     }
 
+    /// Porovná stav pred behom a po ňom a zapíše to do záznamu.
+    fn compare(&mut self) -> Option<View> {
+        let tracker = self.tracker.take()?;
+        let done = |row: &&Finding| row.kind == Kind::Changed;
+        let changed = self
+            .rows
+            .iter()
+            .any(|row| done(&row) || !row.changes.is_empty());
+        let is_program = |row: &&Finding| row.id.starts_with(zora_core::programs::PREFIX);
+        let programs = match self.task {
+            Task::Set => Some(self.rows.iter().filter(done).filter(is_program).count()),
+            Task::Uninstall => Some(0),
+            Task::Undo | Task::Restore => None,
+        };
+        let view = tracker.finish(self.host, changed, programs)?;
+        self.log.line("");
+        for line in view.lines() {
+            self.log.line(&line);
+        }
+        Some(view)
+    }
+
     fn finish(mut self, problems: Vec<String>) -> Summary {
+        let comparison = self.compare();
         let mut summary = summarize(
             self.rows.clone(),
             self.task,
             self.host.unattended,
             self.words,
         );
+        summary.comparison = comparison;
         if self.shown {
             summary.title = SHOWN;
         }

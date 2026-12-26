@@ -19,6 +19,7 @@ use zora_core::programs::PREFIX;
 use zora_core::startup::{Item, find};
 use zora_helper::Session;
 
+use crate::comparison::View;
 use crate::diary;
 use crate::log::Hidden;
 use crate::profiles::{Shelf, is_unique, read};
@@ -140,6 +141,7 @@ pub fn perform(
             line.clone()
         }
     }));
+    lines.extend(summary.comparison.iter().flat_map(View::short));
     lines.extend(missed(&summary, &hidden));
     (code, result(&host, code, &lines, &hidden))
 }
