@@ -227,6 +227,10 @@ pub(crate) fn check_address(address: &str) -> Result<(), &'static str> {
     if address.contains(char::is_whitespace) {
         return Err("v adrese je medzera");
     }
+    // Firefox berie zvislú čiaru ako oddeľovač domovských stránok, popri jednej by tak otvoril ďalšiu.
+    if address.contains('|') {
+        return Err("v adrese nesmie byť zvislá čiara");
+    }
     // Opačnú lomku berú prehliadače ako obyčajnú, server by tak mohol byť iný, než sa zdá.
     if address.chars().any(|c| is_invisible(c) || c == '\\') {
         return Err("v adrese je znak, ktorý tam byť nemôže");

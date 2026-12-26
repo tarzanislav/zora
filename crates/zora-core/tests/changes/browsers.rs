@@ -363,6 +363,8 @@ fn address_is_checked_strictly() {
         ("https://meno:heslo@example.com", "meno ani heslo"),
         ("https://example.org@example.com/", "meno ani heslo"),
         ("https://example.org\\@example.com/", "znak"),
+        ("https://example.com/a|b", "zvislá čiara"),
+        ("https://example.com/|/about:config", "zvislá čiara"),
         ("https://example.com/a b", "medzera"),
         ("https://example.com/a\nb", "medzera"),
         ("https://example.com/\u{7}", "znak"),
@@ -388,6 +390,7 @@ fn list_is_checked_whole_and_the_wrong_link_is_told() {
         (("a\u{200b}", good.1), "znak"),
         ((&*"a".repeat(81), good.1), "80 znakov"),
         (("a", "tajne"), "začínať"),
+        (("a", "https://example.com/a|b"), "zvislá čiara"),
     ] {
         let wrong = wrong(&list(&[good, link]));
         assert_eq!(wrong.link, Some(1));
