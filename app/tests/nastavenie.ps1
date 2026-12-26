@@ -440,7 +440,7 @@ try {
         $textStartu = Log 'Hotovo'
         # Pred a po: skúška vypla presne päť programov, viac ani menej sa ukázať nesmie.
         $porovnanie = "$profil\pred-a-po"
-        Over ((Texty) -contains 'Pred a po' -and (Texty) -contains 'o 5 menej') 'v súhrne nie je, že programov po štarte je o päť menej'
+        Over ((Texty) -contains 'Pred a po' -and (MaText '^o 5 menej ')) 'v súhrne nie je, že programov po štarte je o päť menej'
         Over ($textStartu -match '(?m)^Programy po štarte: \d+ → \d+ \(o 5 menej\)' -and $textStartu -match '(?m)^Voľné miesto na disku s Windows: [\d,]+ GB → ') "porovnanie v zázname: $textStartu"
         $cisla = Get-Content $porovnanie -Raw
         foreach ($nazov in $env:USERNAME, $env:COMPUTERNAME, 'Skuska', 'Registry') { Over (-not $cisla.Contains($nazov)) "v porovnaní je názov: $cisla" }
@@ -466,7 +466,7 @@ try {
         Zatvor
         # Reštart, ktorý sa tu urobiť nedá: v súbore je, že Windows vtedy bežal dlhšie než dnes.
         $stav = Get-Content $porovnanie -Raw | ConvertFrom-Json
-        $stav.last.changed.uptime = $stav.last.after.at.uptime = 400 * 86400000
+        $stav.last.changed.uptime = $stav.last.after.at.uptime = 400L * 86400000
         $stav | ConvertTo-Json -Depth 9 | Set-Content $porovnanie
         Spusti
         $null = Pockaj 'oznámenie po reštarte' { MaText '^Počítač sa po nastavení reštartoval' } 20
@@ -477,6 +477,7 @@ try {
         Over ([Math]::Abs($sluzby.after.services - $podlaWindows) -le 10) "služieb je podľa ZORY $($sluzby.after.services), podľa Windows $podlaWindows"
         Zatvor
         Spusti
+        Start-Sleep 3
         Over (-not (MaText '^Počítač sa po nastavení reštartoval')) 'oznámenie sa opakuje'
         Zatvor
     } finally { & $programy '-Zmaz' | Out-Null }
