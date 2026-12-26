@@ -38,6 +38,7 @@ mod computer;
 mod connection;
 mod drive;
 mod measure;
+mod package;
 mod packages;
 mod programs;
 mod restore_point;

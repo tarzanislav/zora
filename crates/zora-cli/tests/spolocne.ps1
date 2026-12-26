@@ -4,6 +4,8 @@
 $uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $dobre = [Collections.Generic.List[string]]::new()
 $chyby = [Collections.Generic.List[string]]::new()
+# Číslo reči, ktorou sa skúška rozpráva so skrytou časťou; iné by odmietla hneď a skúška by nič neskúsila.
+$rec = [int] [regex]::Match((Get-Content "$PSScriptRoot/../../zora-helper/src/protocol.rs" -Raw), 'const VERSION: u32 = (\d+);').Groups[1].Value
 
 function Skuska([string] $nazov, [scriptblock] $telo) {
     try {
@@ -94,14 +96,18 @@ function CakajNaOkienko($proces, [int] $minut = 2) {
     }
     $okienko = NajdiOkienko
     Over ($okienko -ne [IntPtr]::Zero) 'okienko sa neukázalo'
-    Start-Sleep -Milliseconds 500
+    # Windows ho vytvorí skôr, než doň dá text; na zaťaženom stroji to trvá aj dlhšie.
     $text = ''
-    $cast = [IntPtr]::Zero
-    while (($cast = [Zora.Okienka]::FindWindowExW($okienko, $cast, 'Static', [NullString]::Value)) -ne [IntPtr]::Zero) {
-        $riadky = [Text.StringBuilder]::new(4096)
-        $null = [Zora.Okienka]::InternalGetWindowText($cast, $riadky, 4096)
-        $text += $riadky.ToString()
+    for ($i = 0; $i -lt 40 -and -not $text; $i++) {
+        Start-Sleep -Milliseconds 500
+        $cast = [IntPtr]::Zero
+        while (($cast = [Zora.Okienka]::FindWindowExW($okienko, $cast, 'Static', [NullString]::Value)) -ne [IntPtr]::Zero) {
+            $riadky = [Text.StringBuilder]::new(4096)
+            $null = [Zora.Okienka]::InternalGetWindowText($cast, $riadky, 4096)
+            $text += $riadky.ToString()
+        }
     }
+    Over ([bool] $text) 'okienko nemá text'
     $script:text = $text
     $okienko
 }
@@ -136,6 +142,48 @@ function Zacni([string] $prikaz, [int] $odpoved = 6, [string] $pred = '') {
     $proces
 }
 function Beh([string] $prikaz, [int] $odpoved = 6, [string] $pred = '') { Dokonci (Zacni $prikaz $odpoved $pred) 'beh' }
+
+# Vydáva sa za okno: hovorí so skrytou časťou jej rečou. Na výzvu pošle, čo vráti $obsah; $null znamená,
+# že sa odpojí. Pred obsahom programu bez pevnej dĺžky ide jeho dĺžka v ôsmich bajtoch. Vráti správy a kód
+# skrytej časti.
+function Utok([string[]] $mena, [scriptblock] $obsah) {
+    $kluc = NahodnyKluc
+    $kanal = [IO.Pipes.NamedPipeServerStream]::new("zora-$kluc", 'InOut', 1, 'Byte', 'Asynchronous', 65536, 65536)
+    $spravy = [Collections.Generic.List[object]]::new()
+    function Citaj([int] $pocet) {
+        $data = [byte[]]::new($pocet)
+        for ($mam = 0; $mam -lt $pocet; $mam += $citanie.Result) {
+            $citanie = $kanal.ReadAsync($data, $mam, $pocet - $mam)
+            $koniec = try { -not $citanie.Wait(120000) } catch { $true }
+            if ($koniec -or $citanie.Result -eq 0) { return $null }
+        }
+        , $data
+    }
+    function Posli([byte[]] $data) { try { $null = $kanal.WriteAsync($data, 0, $data.Length).Wait(60000) } catch { } }
+    try {
+        $proces = Start-Process "$program\zora-cli.exe" "--skryta-cast $kluc" -PassThru -WindowStyle Hidden
+        $null = $proces.Handle
+        Over $kanal.WaitForConnectionAsync().Wait(30000) 'skrytá časť sa nepripojila'
+        while ($hlavicka = Citaj 4) {
+            $sprava = ([Text.Encoding]::UTF8.GetString((Citaj ([BitConverter]::ToInt32($hlavicka, 0)))) | ConvertFrom-Json).message
+            $spravy.Add($sprava)
+            if ($sprava -eq 'ready') {
+                $ziadost = @{ version = $rec; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
+                $text = [Text.Encoding]::UTF8.GetBytes($ziadost)
+                Posli ([BitConverter]::GetBytes($text.Length) + $text)
+            } elseif ($sprava -eq 'confirming') {
+                Klikni (CakajNaOkienko $proces) 6
+            } elseif ($sprava.content) {
+                $data = & $obsah $sprava.content
+                if ($null -eq $data) { break }
+                if ($sprava.content -eq 'program.chrome') { Posli ([BitConverter]::GetBytes([long] $data.Length)) }
+                Posli $data
+            } elseif ($sprava -eq 'finished') { break }
+        }
+    } finally { $kanal.Dispose() }
+    Over $proces.WaitForExit(60000) 'skrytá časť neskončila'
+    [pscustomobject]@{ Spravy = $spravy; Kod = $proces.ExitCode; Text = ($spravy | ConvertTo-Json -Depth 9 -Compress) }
+}
 
 function Vyprsi([string] $naco, [int] $sekund, [scriptblock] $kym) {
     for ($i = 0; $i -lt $sekund * 4; $i++) { if (& $kym) { return }; Start-Sleep -Milliseconds 250 }

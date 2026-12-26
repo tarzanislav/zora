@@ -158,8 +158,12 @@ fn write_program(
 ) -> io::Result<bool> {
     let restart = |restart: &bool| if *restart { ", treba reštart" } else { "" };
     let (text, ok) = match report {
-        ProgramReport::Installed { restart: need } => {
-            (format!("nainštalovaný a overený{}", restart(need)), true)
+        ProgramReport::Installed {
+            version,
+            restart: need,
+        } => {
+            let text = format!("nainštalovaný a overený, verzia {version}{}", restart(need));
+            (text, true)
         }
         ProgramReport::Present(version) => {
             let text = program.map(|program| program.describe_present(version.as_deref()));

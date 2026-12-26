@@ -136,6 +136,8 @@ impl Program {
         let there = version.and_then(numbers);
         match there.zip(numbers(&self.version)).map(|(a, b)| a.cmp(&b)) {
             Some(Ordering::Equal) => Presence::Same,
+            // Bez pevnej verzie je v zozname iba tá najnižšia.
+            Some(Ordering::Greater) if self.latest.is_some() => Presence::Same,
             Some(Ordering::Greater) => Presence::Newer,
             Some(Ordering::Less) => Presence::Older,
             None => Presence::Unclear,

@@ -99,7 +99,7 @@ fn messages_survive_the_way_there_and_back() {
 
 #[test]
 fn length_has_a_hard_limit_and_is_not_trusted() {
-    let undo = br#"{"version":5,"message":{"undo":{"record":1,"close":false}}}"#;
+    let undo = br#"{"version":6,"message":{"undo":{"record":1,"close":false}}}"#;
     // Presne po strop áno, o bajt viac nie.
     let mut text = undo.to_vec();
     text.resize(MAX_REQUEST as usize, b' ');
@@ -139,34 +139,34 @@ fn truncated_message_is_an_error_at_every_byte() {
 #[test]
 fn only_exact_messages_are_understood() {
     let nested = format!(
-        r#"{{"version":5,"message":{}1{}}}"#,
+        r#"{{"version":6,"message":{}1{}}}"#,
         "[".repeat(20_000),
         "]".repeat(20_000)
     );
     for text in [
-        r#"{"version":5,"message":"spusti"}"#,
-        r#"{"version":5,"message":"quit"}"#,
-        r#"{"version":5,"message":{"run":"cmd.exe"}}"#,
-        r#"{"version":5,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
-        r#"{"version":5,"message":{"set":[1]}}"#,
-        r#"{"version":5,"message":{"set":["a"]}}"#,
-        r#"{"version":5,"message":{"set":[{"id":"a"}]}}"#,
-        r#"{"version":5,"message":{"set":[{"id":"a","text":1}]}}"#,
-        r#"{"version":5,"message":{"set":[{"id":"a","text":null,"value":"x"}]}}"#,
-        r#"{"version":5,"message":{"set":[],"undo":null}}"#,
-        r#"{"version":5,"message":{"undo":{"entries":[]}}}"#,
-        r#"{"version":5,"message":"undo"}"#,
-        r#"{"version":5,"message":{"undo":{}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":1}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":1,"close":1}}}"#,
-        r#"{"version":5,"message":{"close":{"record":1}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":-1,"close":false}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":"1","close":false}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":1,"close":false,"entries":[]}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":1,"close":false}},"record":"C:\\x"}"#,
-        r#"{"version":5,"version":5,"message":{"undo":{"record":1,"close":false}}}"#,
-        r#"{"version":5,"message":{"undo":{"record":1,"close":false}}}{"version":5,"message":{"undo":{"record":1,"close":false}}}"#,
-        r#"{"version":5}"#,
+        r#"{"version":6,"message":"spusti"}"#,
+        r#"{"version":6,"message":"quit"}"#,
+        r#"{"version":6,"message":{"run":"cmd.exe"}}"#,
+        r#"{"version":6,"message":{"set":"pocitac.edge-na-pozadi"}}"#,
+        r#"{"version":6,"message":{"set":[1]}}"#,
+        r#"{"version":6,"message":{"set":["a"]}}"#,
+        r#"{"version":6,"message":{"set":[{"id":"a"}]}}"#,
+        r#"{"version":6,"message":{"set":[{"id":"a","text":1}]}}"#,
+        r#"{"version":6,"message":{"set":[{"id":"a","text":null,"value":"x"}]}}"#,
+        r#"{"version":6,"message":{"set":[],"undo":null}}"#,
+        r#"{"version":6,"message":{"undo":{"entries":[]}}}"#,
+        r#"{"version":6,"message":"undo"}"#,
+        r#"{"version":6,"message":{"undo":{}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":1}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":1,"close":1}}}"#,
+        r#"{"version":6,"message":{"close":{"record":1}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":-1,"close":false}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":"1","close":false}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":1,"close":false,"entries":[]}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":1,"close":false}},"record":"C:\\x"}"#,
+        r#"{"version":6,"version":6,"message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":6,"message":{"undo":{"record":1,"close":false}}}{"version":6,"message":{"undo":{"record":1,"close":false}}}"#,
+        r#"{"version":6}"#,
         r#"{"message":{"undo":{"record":1,"close":false}}}"#,
         r#"{"version":2,"message":{"undo":{"record":1,"close":false}}}"#,
         r#"{"version":0,"message":{"undo":{"record":1,"close":false}}}"#,

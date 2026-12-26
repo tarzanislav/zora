@@ -1,6 +1,7 @@
-//! Edícia a zostava Windows.
+//! Edícia a zostava Windows a procesor počítača.
 
 use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+use windows_sys::Win32::System::SystemInformation::IMAGE_FILE_MACHINE_ARM64;
 use windows_sys::Win32::System::SystemInformation::{
     GetProductInfo, OSVERSIONINFOW, PRODUCT_CORE, PRODUCT_CORE_COUNTRYSPECIFIC, PRODUCT_CORE_N,
     PRODUCT_CORE_SINGLELANGUAGE, PRODUCT_EDUCATION, PRODUCT_EDUCATION_N, PRODUCT_ENTERPRISE,
@@ -9,7 +10,9 @@ use windows_sys::Win32::System::SystemInformation::{
     PRODUCT_ENTERPRISE_S_N_EVALUATION, PRODUCT_PRO_WORKSTATION, PRODUCT_PRO_WORKSTATION_N,
     PRODUCT_PROFESSIONAL, PRODUCT_PROFESSIONAL_N,
 };
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
 use zora_core::catalog::Edition;
+use zora_core::programs::Processor;
 use zora_core::system::{SystemError, Windows};
 
 use crate::error::check_bool;
@@ -17,6 +20,20 @@ use crate::error::check_bool;
 /// Pro Education a jej verzia N; knižnica tieto dve čísla nemá.
 const PRODUCT_PRO_FOR_EDUCATION: u32 = 0xA4;
 const PRODUCT_PRO_FOR_EDUCATION_N: u32 = 0xA5;
+
+/// Skutočný procesor počítača. Program pre x64 beží aj na ARM a tam ho Windows inak zatají.
+pub fn processor() -> Result<Processor, SystemError> {
+    let (mut program, mut computer) = (0, 0);
+    // SAFETY: volanie nemá podmienky, vráti stálu značku tohto programu.
+    let own = unsafe { GetCurrentProcess() };
+    // SAFETY: značka programu platí, `program` a `computer` sú miesta na výsledok.
+    check_bool(unsafe { IsWow64Process2(own, &mut program, &mut computer) })?;
+    Ok(if computer == IMAGE_FILE_MACHINE_ARM64 {
+        Processor::Arm64
+    } else {
+        Processor::X64
+    })
+}
 
 pub(crate) fn read() -> Result<Windows, SystemError> {
     let mut version = OSVERSIONINFOW {

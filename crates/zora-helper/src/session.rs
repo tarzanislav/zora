@@ -437,8 +437,11 @@ fn remote(
     let unexpected = || "skrytá časť poslala nečakanú správu".to_owned();
     let mut link = helper()?;
     let mut started = false;
-    let mut left: Vec<&mut Ready<'_>> = ready.iter_mut().collect();
     let minutes = |minutes: u32| Duration::from_secs(u64::from(minutes) * 60) + PATIENCE;
+    let installs: Vec<(String, Duration)> = (ready.iter())
+        .map(|ready| (ready.program.id.clone(), minutes(ready.program.minutes)))
+        .collect();
+    let mut left: Vec<&mut Ready<'_>> = ready.iter_mut().collect();
     // Odinštalovanie sa neohlási dopredu, preto sa naň čaká dlhšie od začiatku.
     let usual = match request {
         Request::Uninstall(_) => minutes(UNINSTALL_MINUTES),
@@ -464,6 +467,10 @@ fn remote(
             Reply::Started(id) if started => {
                 if find(catalog, &id).is_some_and(|setting| is_slow(&setting)) {
                     patience = minutes(SLOW_MINUTES);
+                }
+                // Obsah programu bez pevného odtlačku je v skrytej časti už pred otázkou.
+                if let Some((_, long)) = installs.iter().find(|(program, _)| *program == id) {
+                    patience = *long;
                 }
                 sink(Reply::Started(id));
             }

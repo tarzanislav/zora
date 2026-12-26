@@ -1,6 +1,7 @@
 //! Stiahnutie jedného súboru cez Windows (WinHTTP), iba cez https. Beží bez práv správcu.
 //!
-//! Rozhoduje dĺžka a odtlačok zo zoznamu programov alebo podpis zoznamu verzií, nie to, čo tvrdí server.
+//! Rozhoduje dĺžka a odtlačok zo zoznamu programov, podpis súboru alebo podpis zoznamu verzií, nie to, čo
+//! tvrdí server.
 //! Meno, heslo ani cookies sa neposielajú, server sa dozvie iba názov ZORA a jej verziu.
 
 use std::ffi::c_void;
@@ -15,10 +16,10 @@ use windows_sys::Win32::Networking::WinHttp::{
     WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH, WINHTTP_DISABLE_COOKIES, WINHTTP_FLAG_SECURE,
     WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_OPTION_DISABLE_FEATURE,
     WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
-    WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
-    WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption,
-    WinHttpSetTimeouts,
+    WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest,
+    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+    WinHttpSetOption, WinHttpSetTimeouts,
 };
 use windows_sys::Win32::System::Power::{ES_SYSTEM_REQUIRED, SetThreadExecutionState};
 use windows_sys::core::{BOOL, w};
@@ -74,16 +75,26 @@ impl Handle {
     }
 }
 
-/// Stiahne `path` zo servera `host` do `out`, presne `size` bajtov. `progress` dostáva počet prijatých
-/// bajtov a vráti, či pokračovať. Presmerovať smie server iba na inú adresu https.
+/// Kam smie server žiadosť presmerovať.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Redirect {
+    /// Na hociktorú adresu https.
+    Https,
+    /// Nikam.
+    Never,
+}
+
+/// Stiahne `path` zo servera `host` do `out`. Dĺžka musí byť v rozsahu `size`. `progress` dostáva počet
+/// prijatých bajtov a vráti, či pokračovať.
 pub fn download(
     host: &str,
     path: &str,
-    size: u64,
+    size: RangeInclusive<u64>,
+    redirect: Redirect,
     out: &mut dyn Write,
     progress: &mut dyn FnMut(u64) -> bool,
 ) -> Result<(), String> {
-    fetch(host, path, size..=size, WAIT, out, progress)
+    fetch(host, path, size, redirect, WAIT, out, progress)
 }
 
 /// Stiahne malý súbor, ktorého dĺžku ZORA vopred nepozná, najviac však `max` bajtov.
@@ -98,6 +109,7 @@ pub fn download_small(
         host,
         path,
         0..=max as u64,
+        Redirect::Https,
         SHORT_WAIT,
         &mut content,
         progress,
@@ -110,6 +122,7 @@ fn fetch(
     host: &str,
     path: &str,
     size: RangeInclusive<u64>,
+    redirect: Redirect,
     wait: i32,
     out: &mut dyn Write,
     progress: &mut dyn FnMut(u64) -> bool,
@@ -145,10 +158,11 @@ fn fetch(
             WINHTTP_FLAG_SECURE,
         )
     })?;
-    request.set(
-        WINHTTP_OPTION_REDIRECT_POLICY,
-        WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
-    )?;
+    let policy = match redirect {
+        Redirect::Https => WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP,
+        Redirect::Never => WINHTTP_OPTION_REDIRECT_POLICY_NEVER,
+    };
+    request.set(WINHTTP_OPTION_REDIRECT_POLICY, policy)?;
     request.set(WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES)?;
     // Údajmi prihláseného konta sa server nikdy neoverí.
     request.set(
