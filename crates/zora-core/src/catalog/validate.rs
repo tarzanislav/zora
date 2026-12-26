@@ -5,6 +5,7 @@ use std::fmt;
 
 use crate::background::is_package;
 use crate::drive::SharePath;
+use crate::names::Named;
 use crate::state::Place;
 
 use super::model::{
@@ -41,7 +42,13 @@ impl fmt::Display for Problem {
 impl std::error::Error for Problem {}
 
 /// Weby, na ktoré smie odkazovať zdroj nastavenia.
-const SOURCE_HOSTS: &[&str] = &["learn.microsoft.com", "support.microsoft.com"];
+const SOURCE_HOSTS: &[&str] = &[
+    "learn.microsoft.com",
+    "support.microsoft.com",
+    "chromeenterprise.google",
+    "support.google.com",
+    "mozilla.github.io",
+];
 
 /// Prvá zostava Windows 11.
 pub(crate) const FIRST_WINDOWS_11_BUILD: u32 = 22000;
@@ -54,6 +61,8 @@ const MAX_TEXT: usize = 800;
 /// Kľúče, pod ktoré smie zapisovať nastavenie počítača.
 const COMPUTER_KEYS: &[&str] = &[
     r"SOFTWARE\Policies\Microsoft",
+    r"SOFTWARE\Policies\Google\Chrome",
+    r"SOFTWARE\Policies\Mozilla\Firefox",
     r"SOFTWARE\Microsoft\Windows\CurrentVersion",
     r"SYSTEM\CurrentControlSet\Control",
 ];
@@ -67,6 +76,8 @@ const ACCOUNT_KEYS: &[&str] = &[
 /// Kľúče vyhradené pre politiky (počítač aj konto).
 const POLICY_KEYS: &[&str] = &[
     r"SOFTWARE\Policies\Microsoft",
+    r"SOFTWARE\Policies\Google\Chrome",
+    r"SOFTWARE\Policies\Mozilla\Firefox",
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies",
 ];
 /// Výnimky z povolených kľúčov: automatické spúšťanie programov a overovanie prihlásenia.
@@ -237,8 +248,18 @@ fn check_setting(setting: &Setting, out: &mut Vec<String>) {
     if setting.operations.is_empty() {
         out.push("chýba operácia".to_owned());
     }
-    if setting.field().is_some() && (setting.recommended || setting.operations.len() > 1) {
+    // Iba odkazy a domovská stránka idú do viacerých prehliadačov.
+    let what = setting.field().map(|field| field.name);
+    let several = setting.operations.len() > 1 && !what.is_some_and(Named::is_in_browsers);
+    if setting.field().is_some() && (setting.recommended || several) {
         out.push("voľba s textom má mať jedinú operáciu a nesmie byť vopred zaškrtnutá".to_owned());
+    }
+    let copies = setting.operations.iter().filter_map(|own| match own {
+        Operation::Browser(own) => Some(own.name),
+        _ => None,
+    });
+    if copies.into_iter().any(|copy| !copy.is_in_browsers() || Some(copy) != what) {
+        out.push("text pre ďalší prehliadač nemá vo voľbe svoje pole".to_owned());
     }
     for (index, operation) in setting.operations.iter().enumerate() {
         // Dve operácie s tým istým miestom by sa navzájom prepisovali a druhý beh by stále niečo
@@ -274,6 +295,7 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
             | Operation::Power(_)
             | Operation::TimeZone(_)
             | Operation::Text(_)
+            | Operation::Browser(_)
             | Operation::Special(_),
             Scope::Computer,
         ) => {}
@@ -323,6 +345,7 @@ fn check_operation(scope: Scope, operation: &Operation, out: &mut Vec<String>) {
         | Operation::SoundScheme(_)
         | Operation::StickyKeysShortcut(_)
         | Operation::NetworkLogin(_)
+        | Operation::Browser(_)
         | Operation::Startup(_)
         | Operation::Special(_) => {}
     }

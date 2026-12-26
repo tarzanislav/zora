@@ -9,6 +9,7 @@ pub mod apply;
 pub mod apps;
 pub mod audit;
 pub mod background;
+pub mod browsers;
 pub mod catalog;
 pub mod choice;
 pub mod computer;

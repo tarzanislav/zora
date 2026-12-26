@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::browsers::Browser;
 use crate::drive::Drive;
 use crate::names::Named;
 use crate::startup::Item;
@@ -65,9 +66,9 @@ pub struct Setting {
     pub editions: Vec<Edition>,
     /// Najnižšia zostava Windows (napríklad 22631).
     pub min_build: u32,
-    /// Stránky Microsoftu, z ktorých údaje pochádzajú. Aspoň jedna.
+    /// Stránky výrobcu, z ktorých údaje pochádzajú. Aspoň jedna.
     pub sources: Vec<String>,
-    /// Či Microsoft toto nastavenie opisuje. Nezdokumentované ZORA používateľovi označí.
+    /// Či výrobca toto nastavenie opisuje. Nezdokumentované ZORA používateľovi označí.
     pub documented: bool,
     /// Či sa dá pôvodný stav obnoviť.
     pub reversible: bool,
@@ -169,6 +170,8 @@ pub enum Operation {
     StickyKeysShortcut(bool),
     /// Názov, ktorý napíše človek.
     Text(TextOperation),
+    /// Text z poľa tej istej voľby v ďalšom prehliadači.
+    Browser(BrowserOperation),
     /// Prihlásenie k serveru údajmi od človeka a ich zapamätanie.
     NetworkLogin(NetworkLoginOperation),
     /// Pripojenie sieťového adresára ako disku.
@@ -352,7 +355,7 @@ pub enum SoundScheme {
     None,
 }
 
-/// Pole, do ktorého človek napíše nový názov. Katalóg pole iba opisuje, hodnotu určiť nemôže.
+/// Pole, do ktorého človek napíše nový názov, odkazy alebo domovskú stránku. Katalóg pole iba opisuje, hodnotu určiť nemôže.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TextOperation {
@@ -365,6 +368,20 @@ pub struct TextOperation {
     /// Príklad.
     pub example: String,
     /// Overený text, pozri [`crate::choice`]. Kým chýba, voľba nemení nič.
+    #[serde(skip)]
+    pub text: Option<String>,
+}
+
+/// Odkazy alebo domovská stránka v ďalšom prehliadači. Pole na ne má [`TextOperation`], kam sa zapíšu,
+/// určuje [`crate::browsers`].
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserOperation {
+    /// Čo sa zapíše; to isté ako v poli.
+    pub name: Named,
+    /// Do ktorého prehliadača.
+    pub browser: Browser,
+    /// Overený text z poľa. Kým chýba, voľba nemení nič.
     #[serde(skip)]
     pub text: Option<String>,
 }

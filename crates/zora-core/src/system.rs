@@ -77,6 +77,11 @@ pub trait System {
         None
     }
 
+    /// Či tento stav miesta zapísala ZORA a jej záznam to dokazuje. Iný mohol určiť správca počítača.
+    fn is_own(&self, _place: &Place, _state: &State) -> bool {
+        false
+    }
+
     /// Zapíše stav.
     ///
     /// - Hodnota registra `None` sa zmaže.

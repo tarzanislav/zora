@@ -1,5 +1,6 @@
 //! Skúšky plánu, vykonania a vrátenia na napodobnenom počítači.
 
+mod browsers;
 mod describe;
 mod drive;
 mod every_setting;

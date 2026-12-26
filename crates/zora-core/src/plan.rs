@@ -124,10 +124,20 @@ fn unsuitable(windows: &Windows, setting: &Setting) -> Option<NotApplicable> {
 fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -> Status {
     let mut changes = Vec::new();
     let mut ready = None;
-    if setting.is_blank() && setting.drive_example().is_some() {
+    let mut concerned = false;
+    // Dnešný názov sa overí aj bez textu, iná prázdna voľba nemá čo zisťovať.
+    let is_name = (setting.field()).is_some_and(|field| !field.name.is_in_browsers());
+    if setting.is_blank() && !is_name {
         return Status::AlreadySet;
     }
-    for operation in &setting.operations {
+    let taken = setting.taken(system);
+    for (index, operation) in setting.operations.iter().enumerate() {
+        if let Some(Some(reason)) = taken.get(index) {
+            if !left_out.contains(reason) {
+                left_out.push(reason.clone());
+            }
+            continue;
+        }
         // Jediné miesto, kde sa o zákaze rozhoduje; plán aj vykonanie idú cezeň v oboch častiach.
         let guard = match operation {
             Operation::Startup(StartupOperation { guard, .. }) => *guard,
@@ -159,6 +169,7 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
             left_out.push("počítač nemá batériu, pre ktorú je nastavenie určené".to_owned());
             continue;
         }
+        concerned = true;
         let original = now.limited_to(&applied);
         if original != applied {
             changes.push(Change {
@@ -172,7 +183,7 @@ fn compare(system: &dyn System, setting: &Setting, left_out: &mut Vec<String>) -
     }
     if !changes.is_empty() {
         Status::Change(changes)
-    } else if left_out.len() == setting.operations.len() {
+    } else if !concerned {
         // Nezostalo nič, čoho by sa voľba mohla týkať.
         let reason = left_out.join("; ");
         left_out.clear();

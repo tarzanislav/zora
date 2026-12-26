@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::background::Background;
+use crate::browsers::{self, Browser};
 use crate::catalog::{
-    ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, SpecialOperation,
-    VisualEffect, is_guid, is_time_zone_id,
+    BrowserOperation, ExplorerOption, Hive, Operation, RegistryData, ServiceStart, SoundScheme, SpecialOperation,
+    TextOperation, VisualEffect, is_guid, is_time_zone_id,
 };
 use crate::drive::{Connection, Letter, Login, Server};
 use crate::names::{Name, Named, may_be_label};
@@ -16,8 +17,8 @@ use crate::smb1::Smb1;
 use crate::sounds::Sounds;
 use crate::startup::{Item, Mark};
 
-/// Najdlhší text z registra, ktorý ZORA uloží do záznamu (v bajtoch).
-const MAX_REGISTRY_TEXT: usize = 32 * 1024;
+/// Najdlhší text z registra alebo zo súboru, ktorý ZORA uloží do záznamu (v bajtoch).
+pub const MAX_TEXT: usize = 32 * 1024;
 
 /// Čo sa číta a mení, bez toho, na akú hodnotu.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +70,8 @@ pub enum Place {
     RestorePoint,
     /// Starý protokol SMB 1.
     Smb1,
+    /// Súbor s počiatočnými nastaveniami vedľa programu prehliadača.
+    InitialPreferences(Browser),
 }
 
 impl Place {
@@ -125,6 +128,8 @@ pub enum State {
     RestorePoint(Protection),
     /// Zapnuté časti protokolu SMB 1.
     Smb1(Smb1),
+    /// Celý obsah súboru; `None` znamená, že súbor neexistuje.
+    File(Option<String>),
 }
 
 /// Stav služby.
@@ -237,8 +242,9 @@ impl State {
     fn is_well_formed(&self) -> bool {
         match self {
             Self::Registry(Some(RegistryData::String(text) | RegistryData::ExpandString(text))) => {
-                text.len() <= MAX_REGISTRY_TEXT && !text.contains('\0')
+                text.len() <= MAX_TEXT && !text.contains('\0')
             }
+            Self::File(Some(text)) => text.len() <= MAX_TEXT,
             Self::Power(plans) => plans.keys().all(|plan| is_guid(plan)),
             Self::TimeZone(zone) => is_time_zone_id(&zone.id),
             Self::Sounds(sounds) => sounds.is_well_formed(),
@@ -252,7 +258,8 @@ impl State {
             | Self::BackgroundApp(_)
             | Self::Startup(_)
             | Self::RestorePoint(_)
-            | Self::Smb1(_) => true,
+            | Self::Smb1(_)
+            | Self::File(None) => true,
         }
     }
 }
@@ -277,6 +284,7 @@ impl Operation {
             Self::SoundScheme(_) => Place::Sounds,
             Self::StickyKeysShortcut(_) => Place::StickyKeysShortcut,
             Self::Text(field) => field.name.place(),
+            Self::Browser(other) => browsers::place(other.name, other.browser),
             Self::NetworkLogin(login) => Place::NetworkLogin(login.drive.as_ref()?.path.server()),
             Self::NetworkDrive(drive) => Place::NetworkDrive(drive.drive.as_ref()?.letter),
             Self::BackgroundApp(app) => Place::BackgroundApp(app.package.clone()),
@@ -332,6 +340,11 @@ impl Operation {
             (Self::SoundScheme(SoundScheme::None), State::Sounds(now)) => {
                 State::Sounds(now.silenced())
             }
+            (
+                Self::Text(TextOperation { name, text, .. })
+                | Self::Browser(BrowserOperation { name, text, .. }),
+                _,
+            ) if name.is_in_browsers() => browsers::goal(*name, text.as_deref(), now)?,
             // Bez textu ostáva dnešný názov.
             (Self::Text(field), State::Name(now)) if field.name.may_exist(now) => {
                 State::Name(field.text.clone().map_or_else(|| now.clone(), Name))
@@ -401,7 +414,7 @@ impl Operation {
             (_, State::Startup(mark)) => !mark.is_on(),
             (_, State::RestorePoint(protection)) => protection.on,
             (_, State::Smb1(parts)) => parts.0.is_empty(),
-            _ => *applied != State::Registry(None),
+            _ => !matches!(applied, State::Registry(None) | State::File(None)),
         }
     }
 }

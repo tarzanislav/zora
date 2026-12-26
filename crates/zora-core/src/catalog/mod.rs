@@ -8,7 +8,7 @@ mod model;
 mod validate;
 
 pub use model::{
-    BackgroundOperation, Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group,
+    BackgroundOperation, BrowserOperation, Catalog, CatalogFile, Edition, ExplorerOperation, ExplorerOption, Group,
     Hive, Operation, PowerOperation, RegistryData, RegistryOperation, RegistryWord, Restart, Scope,
     ServiceOperation, ServiceStart, Setting, SoundScheme, SpecialOperation, StartupOperation,
     SystemParameterOperation, TextOperation, TimeZoneOperation, VisualEffect,

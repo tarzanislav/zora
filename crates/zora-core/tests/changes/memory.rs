@@ -26,6 +26,8 @@ pub struct Memory {
     pub windows: Result<Windows, SystemError>,
     /// Názov, ktorý platí do reštartu.
     pub active: Option<Name>,
+    /// Čo podľa záznamov zapísala ZORA.
+    pub own: Vec<(Place, State)>,
     places: Vec<(Place, State)>,
     faults: Vec<(Place, Fault)>,
     /// Miesta všetkých pokusov o zápis v poradí.
@@ -41,6 +43,7 @@ impl Memory {
                 build: 26100,
             }),
             active: None,
+            own: Vec::new(),
             places,
             faults: Vec::new(),
             log: Vec::new(),
@@ -108,6 +111,10 @@ impl System for Memory {
 
     fn active_name(&self) -> Option<Name> {
         self.active.clone()
+    }
+
+    fn is_own(&self, place: &Place, state: &State) -> bool {
+        self.own.contains(&(place.clone(), state.clone()))
     }
 
     fn write(&mut self, place: &Place, state: &State) -> Result<(), SystemError> {

@@ -88,6 +88,10 @@ fn embedded_catalog_is_valid() {
             "pocitac.wifi-naplno",
             "pocitac.usb-bez-uspavania",
             "pocitac.pci-bez-uspory",
+            "pocitac.odkazy",
+            "pocitac.domovska-stranka",
+            "pocitac.chrome-bez-ponuk",
+            "pocitac.firefox-bez-otazok",
             "pocitac.edge-na-pozadi",
             "pocitac.edge-bez-uvodu",
             "pocitac.edge-bez-doplnkov",
@@ -145,12 +149,12 @@ fn embedded_settings_are_grouped_and_recommended() {
             "Štart a panel úloh",
             "Plocha a Prieskumník",
             "Zvuky a klávesnica",
-            "Edge",
+            "Prehliadače",
             "Aplikácie na pozadí",
         ]
     );
     let counts: Vec<_> = catalog.groups.iter().map(|g| count(&g.id)).collect();
-    assert_eq!(counts, [8, 3, 4, 6, 5, 3, 5, 3, 3, 9]);
+    assert_eq!(counts, [8, 3, 4, 6, 5, 3, 5, 3, 7, 9]);
     // Vopred zaškrtnuté je všetko okrem volieb, do ktorých treba niečo napísať, aplikácií na pozadí
     // a týchto.
     let optional: Vec<_> = catalog

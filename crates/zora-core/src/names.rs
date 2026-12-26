@@ -5,6 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::browsers::{self, Browser};
 use crate::catalog::{Setting, TextOperation};
 use crate::state::{Place, State};
 use crate::system::{Reading, System};
@@ -71,6 +72,10 @@ pub enum Named {
     Computer,
     /// Disk, na ktorom je Windows.
     Volume,
+    /// Odkazy v prehliadačoch, pozri [`browsers`].
+    Links,
+    /// Domovská stránka prehliadačov.
+    Homepage,
 }
 
 impl Named {
@@ -81,6 +86,9 @@ impl Named {
     pub fn check(self, text: &str) -> Result<(), String> {
         if self == Self::Volume {
             return check_label(text);
+        }
+        if self.is_in_browsers() {
+            return browsers::check(self, text);
         }
         let length = text.chars().count();
         let allowed = |c: char| {
@@ -123,8 +131,8 @@ impl Named {
         let max = match self {
             Self::Workgroup => 15,
             Self::Computer => 63,
-            // Stav disku má vlastný druh, pozri `may_be_label`.
-            Self::Volume => return false,
+            // Stav disku a prehliadačov má vlastný druh.
+            Self::Volume | Self::Links | Self::Homepage => return false,
         };
         let text = &name.0;
         (1..=max).contains(&text.encode_utf16().count())
@@ -132,28 +140,31 @@ impl Named {
             && !text.contains(|c: char| c.is_control() || FORBIDDEN.contains(c))
     }
 
-    /// Miesto, ktoré sa mení.
+    /// Miesto, ktoré sa mení. Pri prehliadačoch prvé z nich, ostatné majú vlastnú operáciu.
     pub fn place(self) -> Place {
         match self {
             Self::Workgroup => Place::Workgroup,
             Self::Computer => Place::ComputerName,
             Self::Volume => Place::VolumeLabel,
+            Self::Links => browsers::place(self, Browser::Chrome),
+            Self::Homepage => browsers::place(self, Browser::Firefox),
         }
     }
+}
+
+/// Neviditeľné znaky a znaky, ktoré menia smer písma: text by vyzeral inak, než aký je.
+pub(crate) fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// Pravidlá pre nový názov disku. Diakritika aj medzera v ňom neprekážajú.
 fn check_label(text: &str) -> Result<(), String> {
     let length = text.encode_utf16().count();
-    // Neviditeľné znaky a znaky, ktoré menia smer písma: názov by vyzeral inak, než aký je.
-    let invisible = |c: char| {
-        c.is_control()
-            || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
     let problem = if text.is_empty() {
         "Názov je prázdny."
-    } else if text.chars().any(invisible) {
+    } else if text.chars().any(is_invisible) {
         "V názve je znak, ktorý tam byť nemôže."
     } else if text.trim() != text {
         "Medzera nemôže byť na začiatku ani na konci."
@@ -214,7 +225,7 @@ pub fn clash(system: &dyn System, setting: &Setting, others: &[Setting]) -> Opti
             Named::Workgroup,
             "Počítač sa nemôže volať rovnako ako pracovná skupina.",
         ),
-        Named::Volume => return None,
+        Named::Volume | Named::Links | Named::Homepage => return None,
     };
     let new = others.iter().filter_map(Setting::text);
     let new = new.filter(|(field, _)| field.name == other);

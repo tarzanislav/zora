@@ -11,9 +11,9 @@ use zora_core::revert::RevertOutcome;
 use zora_core::smb1::Part;
 use zora_core::state::{Place, State, TimeZoneState};
 
-use crate::drive;
 use crate::memory::Memory;
 use crate::sounds::sounds;
+use crate::{browsers, drive};
 use crate::{
     BALANCED, SAVER, outcome, places, power, protection, real_catalog, run, service, smb1, undo,
 };
@@ -31,6 +31,7 @@ fn starts(operation: &Operation) -> Vec<State> {
             let mut states = vec![State::Registry(Some(r.data.clone())), State::Registry(None)];
             states.extend(match &r.data {
                 RegistryData::Dword(n) => [n ^ 1, u32::MAX].map(dword).to_vec(),
+                RegistryData::String(_) => vec![browsers::text("iné")],
                 other => panic!("pridaj východiská pre {other:?}"),
             });
             states
@@ -66,6 +67,10 @@ fn starts(operation: &Operation) -> Vec<State> {
             sounds(Some(".None"), ["", "nove.wav"]),
         ],
         Operation::StickyKeysShortcut(on) => vec![State::Switch(*on), State::Switch(!on)],
+        Operation::Text(_) | Operation::Browser(_) if browsers::is_own(operation) => {
+            browsers::starts(operation)
+        }
+        Operation::Browser(_) => panic!("názov do ďalšieho prehliadača nepatrí"),
         Operation::Text(field) if field.name == Named::Volume => {
             [field.example.as_str(), "", "Môj disk", "a/b\n"]
                 .map(|label| State::Label(label.to_owned()))
@@ -121,11 +126,17 @@ fn dword(n: u32) -> State {
 
 /// Počítače, na ktorých sa voľba skúša: všetky miesta v rovnakom východisku aj rôzne zmiešané.
 pub fn computers(setting: &Setting) -> Vec<Vec<(Place, State)>> {
+    // Čo v prehliadačoch určil niekto iný, to ostáva, pozri `browsers`.
+    let keeps_foreign = setting.operations.iter().any(browsers::is_own);
     let choices: Vec<_> = setting
         .operations
         .iter()
         .zip(places(setting))
-        .map(|(operation, place)| (place, starts(operation)))
+        .map(|(operation, place)| {
+            let mut states = starts(operation);
+            states.truncate(if keeps_foreign { 2 } else { states.len() });
+            (place, states)
+        })
         .collect();
     let mut computers = Vec::new();
     for start in 0..4 {

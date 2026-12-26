@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::background::{Background, Mode};
+use crate::browsers;
 use crate::catalog::{
-    ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting,
-    SpecialOperation, StartupOperation, VisualEffect,
+    BrowserOperation, ExplorerOption, Hive, Operation, RegistryData, Restart, ServiceStart, Setting,
+    SpecialOperation, StartupOperation, TextOperation, VisualEffect,
 };
+use crate::names::Named;
 use crate::smb1::Part;
 use crate::state::{Place, PowerValues, State};
 use crate::system::System;
@@ -65,6 +67,20 @@ pub fn count(n: usize, [one, few, many]: [&str; 3]) -> String {
 /// taký nemajú, menia sa volaním Windows.
 pub fn technical(operation: &Operation) -> Option<String> {
     Some(match operation {
+        Operation::Text(TextOperation { name, .. })
+        | Operation::Browser(BrowserOperation { name, .. })
+            if name.is_in_browsers() =>
+        {
+            match operation.place()? {
+                Place::Registry { hive: root, key, value } => {
+                    format!(r"{}\{key}\{value} (REG_SZ)", hive(root))
+                }
+                Place::InitialPreferences(browser) => {
+                    format!("súbor initial_preferences vedľa programu {}", browser.name())
+                }
+                _ => return None,
+            }
+        }
         Operation::Registry(registry) | Operation::Policy(registry) => {
             let hive = hive(registry.hive);
             let (kind, data) = match &registry.data {
@@ -102,6 +118,7 @@ pub fn technical(operation: &Operation) -> Option<String> {
         | Operation::Explorer(_)
         | Operation::StickyKeysShortcut(_)
         | Operation::Text(_)
+        | Operation::Browser(_)
         | Operation::Special(SpecialOperation::SystemProtection) => return None,
     })
 }
@@ -135,7 +152,15 @@ impl Words<'_> {
     pub fn differences(&self, place: &Place, from: &State, to: &State) -> Vec<Difference> {
         let operation = self.operation(place);
         let name = name(place, operation);
+        let browser = browsers::at(place);
         let lines = match (from, to) {
+            _ if let Some((what, _)) = browser => {
+                let mut line = line(&name, from, to, |state| browsers::describe(what, state));
+                if let Some(line) = line.as_mut().filter(|line| line.from == line.to) {
+                    line.to.push_str(" (iné)");
+                }
+                [line, None]
+            }
             (State::Service(from), State::Service(to)) => [
                 line(&format!("{name}, spúšťanie"), from.start, to.start, start),
                 line(&format!("{name}, beh"), from.running, to.running, running),
@@ -173,6 +198,10 @@ impl Words<'_> {
             Place::NetworkLogin(_) | Place::NetworkDrive(_) => {
                 Some(Private::Words(network(from), network(to)))
             }
+            _ if browser.is_some_and(|(what, _)| what == Named::Homepage) => Some(Private::Words(
+                browsers::private(from),
+                browsers::private(to),
+            )),
             _ => None,
         };
         let lines = lines.into_iter().flatten();
@@ -183,6 +212,9 @@ impl Words<'_> {
     pub fn values(&self, place: &Place, state: &State) -> Vec<(String, String)> {
         let operation = self.operation(place);
         let name = name(place, operation);
+        if let Some((what, _)) = browsers::at(place) {
+            return vec![(name, browsers::describe(what, state))];
+        }
         match state {
             State::Service(service) => {
                 let mut values = vec![(
@@ -224,7 +256,8 @@ impl Words<'_> {
             | State::BackgroundApp(_)
             | State::Startup(_)
             | State::RestorePoint(_)
-            | State::Smb1(_) => vec![(name, simple(state, operation))],
+            | State::Smb1(_)
+            | State::File(_) => vec![(name, simple(state, operation))],
         }
     }
 
@@ -256,6 +289,16 @@ fn line<T: PartialEq + Copy, S: Into<String>>(
 
 /// Názov miesta pre človeka. Pri registri a službe ho pozná iba katalóg.
 fn name(place: &Place, operation: Option<&Operation>) -> String {
+    if let Some((what, browser)) = browsers::at(place) {
+        let browser = browser.name();
+        return match (what, place) {
+            (Named::Links, _) => format!("odkazy, {browser}"),
+            (_, Place::InitialPreferences(_)) => {
+                format!("domovská stránka, {browser} pri prvom otvorení")
+            }
+            _ => format!("domovská stránka, {browser}"),
+        };
+    }
     let known = match place {
         Place::Registry { value, .. } => match operation {
             Some(Operation::Registry(registry) | Operation::Policy(registry)) => &registry.label,
@@ -304,6 +347,8 @@ fn name(place: &Place, operation: Option<&Operation>) -> String {
         Place::Startup(_) => "spustenie po prihlásení",
         Place::RestorePoint => "ochrana disku s Windows",
         Place::Smb1 => "protokol SMB 1",
+        // Vybavené hore, sem sa nedostane.
+        Place::InitialPreferences(browser) => browser.name(),
     };
     known.to_owned()
 }
@@ -423,7 +468,9 @@ fn simple(state: &State, operation: Option<&Operation>) -> String {
         State::RestorePoint(now) => protection(now.on).to_owned(),
         State::Smb1(parts) => parts.describe(),
         // Sem sa dostane iba stav, ktorý k miestu nepatrí.
-        State::Service(_) | State::Power(_) | State::TimeZone(_) => "iný údaj".to_owned(),
+        State::Service(_) | State::Power(_) | State::TimeZone(_) | State::File(_) => {
+            "iný údaj".to_owned()
+        }
     }
 }
 

@@ -18,11 +18,11 @@
       "why": "z počítača má odchádzať iba to, čo je naozaj potrebné"
     },
     {
-      "ids": ["pocitac.edge-na-pozadi"],
+      "ids": ["pocitac.edge-na-pozadi", "pocitac.chrome-bez-ponuk"],
       "why": "prehliadač má bežať, iba keď ho používaš"
     },
     {
-      "ids": ["pocitac.edge-bez-uvodu", "pocitac.edge-bez-doplnkov"],
+      "ids": ["pocitac.edge-bez-uvodu", "pocitac.edge-bez-doplnkov", "pocitac.firefox-bez-otazok"],
       "why": "prehliadač sa potom otvorí rovno, bez sprievodcu, ponúk a noviniek"
     },
     {
@@ -162,6 +162,10 @@
     {
       "ids": ["pocitac.casove-pasmo", "pocitac.nazov-disku", "pocitac.skupina", "pocitac.nazov", "konto.sietovy-disk"],
       "why": "každý počítač ich má mať podľa seba; vyber a vyplň ich sám"
+    },
+    {
+      "ids": ["pocitac.odkazy", "pocitac.domovska-stranka"],
+      "why": "ktoré stránky potrebuješ, vieš iba ty; napíš ich sám"
     },
     {
       "ids": ["konto.ikony-na-ploche", "konto.moznosti-priecinka", "pocitac.start-bez-odporucani", "pocitac.hladanie-ako-ikona", "pocitac.bez-zobrazenia-uloh", "konto.bez-zvukov", "pocitac.bez-zvuku-pri-spusteni", "konto.lepkave-klavesy"],

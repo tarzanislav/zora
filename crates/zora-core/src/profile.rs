@@ -18,9 +18,11 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use serde_json::error::Category;
 
+use crate::browsers::Links;
 use crate::catalog::{Setting, is_valid_id};
 use crate::choice::{Choice, conflict};
 use crate::drive::{Field, Form, Password, Problem};
+use crate::names::Named;
 use crate::startup::{Item, find};
 
 /// Podporované verzie formátu: prvá, s poľom `dennik` a s poľom `nova_verzia`. Zapíše sa najnižšia,
@@ -137,6 +139,8 @@ struct Entry {
     cesta: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     meno: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    odkazy: Option<Links>,
     /// Či má aj polia, ktoré táto verzia nepozná. Prípustné sú iba pri voľbe, ktorú tiež nepozná.
     #[serde(skip)]
     foreign: bool,
@@ -145,6 +149,7 @@ struct Entry {
 impl<'de> Deserialize<'de> for Entry {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let Fields(mut fields) = Fields::deserialize(deserializer)?;
+        let links = fields.remove("odkazy").map(serde_json::from_value);
         let mut text = |name: &str| match fields.remove(name) {
             None => Ok(None),
             Some(Value::String(text)) => Ok(Some(text)),
@@ -158,6 +163,7 @@ impl<'de> Deserialize<'de> for Entry {
             pismeno: text("pismeno")?,
             cesta: text("cesta")?,
             meno: text("meno")?,
+            odkazy: links.transpose().map_err(|_| D::Error::custom(""))?,
             foreign: !fields.is_empty(),
         })
     }
@@ -243,7 +249,11 @@ impl Profile {
             let number = index + 1;
             let address = (entry.pismeno, entry.cesta, entry.meno);
             let Entry {
-                id, text, foreign, ..
+                id,
+                mut text,
+                foreign,
+                odkazy: links,
+                ..
             } = entry;
             if unknown.iter().any(|(_, other)| *other == id)
                 || choices.iter().any(|other| other.id == id)
@@ -252,7 +262,8 @@ impl Profile {
             }
             let Some(setting) = find(catalog, &id) else {
                 if let Some((_, name)) = others.iter().find(|(other, _)| *other == id) {
-                    if foreign || text.is_some() || address != (None, None, None) {
+                    let empty = text.is_none() && links.is_none() && address == (None, None, None);
+                    if foreign || !empty {
                         return Err(format!(
                             "{name} (voľba č. {number}): má v profile pole, ktoré k nej nepatrí."
                         ));
@@ -264,7 +275,15 @@ impl Profile {
                 continue;
             };
             let is_drive = setting.drive_example().is_some();
-            let foreign = foreign || !is_drive && address != (None, None, None);
+            let mut foreign = foreign || !is_drive && address != (None, None, None);
+            // Odkazy majú v profile vlastné pole, inak sa s nimi pracuje ako s textom.
+            let what = setting.field().map(|field| field.name);
+            if what == Some(Named::Links) {
+                foreign |= text.is_some();
+                text = links.as_ref().and_then(Links::to_text);
+            } else {
+                foreign |= links.is_some();
+            }
             let problem = match (setting.field(), &text) {
                 _ if foreign => "má v profile pole, ktoré k nej nepatrí.",
                 (None, None) if is_drive => match address {
@@ -285,10 +304,13 @@ impl Profile {
                     }
                     _ => "chýba jej v profile písmeno alebo cesta.",
                 },
+                (Some(_), None) if what == Some(Named::Links) => "chýba jej v profile pole odkazy.",
                 (Some(_), None) => "chýba jej v profile text.",
                 (None, Some(_)) => "text k nej v profile nepatrí.",
-                (Some(field), Some(_)) if setting.filled(text.as_deref()).is_err() => {
-                    let (name, hint) = (&setting.name, &field.hint);
+                (Some(field), Some(own)) if let Err(problem) = field.name.check(own) => {
+                    // Chyba v názve cituje jeho znaky, chyba v odkazoch a adrese nič.
+                    let hint = if field.name.is_in_browsers() { &problem } else { &field.hint };
+                    let name = &setting.name;
                     return Err(format!(
                         "{name} (voľba č. {number}): text v profile nespĺňa pravidlá. {hint}"
                     ));
@@ -327,9 +349,12 @@ impl Profile {
     /// Súbor s profilom ako odsadený JSON. Čo by [`Self::read`] neprečítal späť, to sa nezapíše.
     pub fn to_json(&self, catalog: &[Setting], others: Others<'_>) -> Result<String, String> {
         let entries = self.choices.iter().cloned();
-        let is_drive = |id: &str| {
-            let setting = catalog.iter().find(|setting| setting.id == id);
-            setting.is_some_and(|setting| setting.drive_example().is_some())
+        let known = |id: &str| catalog.iter().find(|setting| setting.id == id);
+        let is_drive =
+            |id: &str| known(id).is_some_and(|setting| setting.drive_example().is_some());
+        let has_links = |id: &str| {
+            let field = known(id).and_then(Setting::field);
+            field.is_some_and(|field| field.name == Named::Links)
         };
         let content = Content {
             format: match (self.updates, self.diary) {
@@ -342,7 +367,8 @@ impl Profile {
             vzhlad: self.look.clone(),
             rezim: self.theme,
             volby: entries
-                .map(|Choice { id, text }| {
+                .map(|Choice { id, mut text }| {
+                    let links = text.take_if(|_| has_links(&id));
                     let drive = self.drive.as_ref().filter(|_| is_drive(&id));
                     let user = drive.map(|drive| drive.user.clone());
                     Entry {
@@ -351,6 +377,7 @@ impl Profile {
                         pismeno: drive.map(|drive| drive.letter.clone()),
                         cesta: drive.map(|drive| drive.path.clone()),
                         meno: user.filter(|user| !user.is_empty()),
+                        odkazy: links.and_then(|text| Links::parse(&text).ok()),
                         foreign: false,
                     }
                 })

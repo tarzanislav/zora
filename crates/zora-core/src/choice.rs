@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::{Operation, Setting, TextOperation};
+use crate::catalog::{BrowserOperation, Operation, Setting, TextOperation};
 use crate::names::clash;
 use crate::startup::find;
 use crate::state::required;
@@ -43,16 +43,17 @@ impl Setting {
     /// Voľba s vyplneným textom. Text, ktorý chýba, je navyše alebo nespĺňa pravidlá, je chyba.
     pub fn filled(&self, text: Option<&str>) -> Result<Self, String> {
         let mut setting = self.clone();
-        let mut fields = setting.operations.iter_mut();
-        let field = fields.find_map(|operation| match operation {
-            Operation::Text(field) => Some(field),
-            _ => None,
-        });
-        match (field, text) {
+        match (setting.field(), text) {
             (None, None) => {}
             (Some(field), Some(text)) => {
                 field.name.check(text)?;
-                field.text = Some(text.to_owned());
+                for operation in &mut setting.operations {
+                    if let Operation::Text(TextOperation { text: own, .. })
+                    | Operation::Browser(BrowserOperation { text: own, .. }) = operation
+                    {
+                        *own = Some(text.to_owned());
+                    }
+                }
             }
             (Some(_), None) => return Err("Najprv napíš názov.".to_owned()),
             (None, Some(_)) => return Err("K tejto voľbe text nepatrí.".to_owned()),

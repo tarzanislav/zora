@@ -9,7 +9,7 @@
     { "id": "panel", "name": "Štart a panel úloh" },
     { "id": "plocha", "name": "Plocha a Prieskumník" },
     { "id": "zvuky", "name": "Zvuky a klávesnica" },
-    { "id": "edge", "name": "Edge" },
+    { "id": "prehliadace", "name": "Prehliadače" },
     { "id": "pozadie", "name": "Aplikácie na pozadí" }
   ],
   "settings": [
@@ -297,8 +297,229 @@
       ]
     },
     {
+      "id": "pocitac.odkazy",
+      "group": "prehliadace",
+      "recommended": false,
+      "name": "Vlastné odkazy v prehliadačoch",
+      "description": "Do Chrome, Edge aj Firefoxu pridá na lištu záložiek priečinok s odkazmi, ktoré napíšeš. Platí pre každé konto v počítači, aj pre prehliadač, ktorý pribudne neskôr. Záložiek, ktoré si si urobil sám, sa nedotkne. Lištu záložiek zapne, vypnúť si ju môžeš.",
+      "side_effect": "Priečinok sa v prehliadači upraviť nedá, zmeníš ho iba tu. Prehliadač napíše, že ho spravuje organizácia. V Edge odkazy neuvidíš v profile, ktorý je prihlásený osobným kontom Microsoft. Adresy si môže v počítači prečítať každé konto.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://chromeenterprise.google/policies/",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies",
+        "https://mozilla.github.io/policy-templates/"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "text": {
+          "name": "links",
+          "label": "Odkazy",
+          "hint": "Najviac 60 odkazov. Adresa sa začína https:// alebo http://.",
+          "example": "{\"priecinok\":\"Moje odkazy\",\"zoznam\":[{\"nazov\":\"Príklad\",\"adresa\":\"https://example.com/\"}]}"
+        } },
+        { "browser": { "name": "links", "browser": "edge" } },
+        { "browser": { "name": "links", "browser": "firefox" } },
+        { "policy": {
+          "label": "lišta záložiek v Chrome",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Google\\Chrome\\Recommended",
+          "value": "BookmarkBarEnabled",
+          "data": { "dword": 1 },
+          "unset": "rozhoduje nastavenie Chrome",
+          "states": [
+            { "data": { "dword": 0 }, "text": "skrytá" },
+            { "data": { "dword": 1 }, "text": "zobrazená" }
+          ]
+        } },
+        { "policy": {
+          "label": "lišta záložiek v Edge",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Microsoft\\Edge\\Recommended",
+          "value": "FavoritesBarEnabled",
+          "data": { "dword": 1 },
+          "unset": "rozhoduje nastavenie Edge",
+          "states": [
+            { "data": { "dword": 0 }, "text": "skrytá" },
+            { "data": { "dword": 1 }, "text": "zobrazená" }
+          ]
+        } },
+        { "policy": {
+          "label": "lišta záložiek vo Firefoxe",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "value": "DisplayBookmarksToolbar",
+          "data": { "string": "always" },
+          "unset": "rozhoduje nastavenie Firefoxu",
+          "states": [
+            { "data": { "string": "always" }, "text": "zobrazená" },
+            { "data": { "string": "newtab" }, "text": "iba na novej karte" },
+            { "data": { "string": "never" }, "text": "skrytá" }
+          ]
+        } }
+      ]
+    },
+    {
+      "id": "pocitac.domovska-stranka",
+      "group": "prehliadace",
+      "recommended": false,
+      "name": "Domovská stránka",
+      "description": "Stránka, ktorá sa otvorí s prehliadačom a po kliknutí na domček. Vo Firefoxe platí pre každé konto, kým si ju človek nezmení. V Chrome a Edge iba v kontách, ktoré ten prehliadač ešte neotvorili; inde si ju nastav priamo v ňom.",
+      "side_effect": "Chrome a Edge ju prečítajú iba raz, pri prvom otvorení, a musia už byť nainštalované. Firefox napíše, že ho spravuje organizácia.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://support.google.com/chrome/a/",
+        "https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies",
+        "https://mozilla.github.io/policy-templates/"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "text": {
+          "name": "homepage",
+          "label": "Adresa domovskej stránky",
+          "hint": "Začína sa https:// alebo http://. V Chrome a Edge platí iba v kontách, ktoré ich ešte neotvorili.",
+          "example": "https://www.google.sk"
+        } },
+        { "policy": {
+          "label": "zámok domovskej stránky vo Firefoxe",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Mozilla\\Firefox\\Homepage",
+          "value": "Locked",
+          "data": { "dword": 0 },
+          "unset": "nie je",
+          "states": [
+            { "data": { "dword": 0 }, "text": "človek si ju môže zmeniť" },
+            { "data": { "dword": 1 }, "text": "zmeniť sa nedá" }
+          ]
+        } },
+        { "policy": {
+          "label": "čo Firefox otvorí pri štarte",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Mozilla\\Firefox\\Homepage",
+          "value": "StartPage",
+          "data": { "string": "homepage" },
+          "unset": "rozhoduje nastavenie Firefoxu",
+          "states": [
+            { "data": { "string": "homepage" }, "text": "domovskú stránku" },
+            { "data": { "string": "none" }, "text": "prázdnu stránku" },
+            { "data": { "string": "previous-session" }, "text": "posledné karty" }
+          ]
+        } },
+        { "browser": { "name": "homepage", "browser": "chrome" } },
+        { "browser": { "name": "homepage", "browser": "edge" } }
+      ]
+    },
+    {
+      "id": "pocitac.chrome-bez-ponuk",
+      "group": "prehliadace",
+      "recommended": true,
+      "name": "Chrome bez ponúk a behu na pozadí",
+      "description": "Chrome neukáže karty a okná, ktorými propaguje svoje funkcie, a po zatvorení sa naozaj ukončí. Uvoľní to pamäť a procesor pre ostatné programy.",
+      "side_effect": "Rozšírenia a upozornenia stránok po zatvorení Chrome nepracujú. Obe voľby budú v Chrome zamknuté a Chrome napíše, že ho spravuje organizácia.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://chromeenterprise.google/policies/"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "policy": {
+          "label": "propagačné stránky v Chrome",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Google\\Chrome",
+          "value": "PromotionsEnabled",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje Chrome",
+          "states": [
+            { "data": { "dword": 0 }, "text": "vypnuté" },
+            { "data": { "dword": 1 }, "text": "zapnuté" }
+          ]
+        } },
+        { "policy": {
+          "label": "Chrome na pozadí",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Google\\Chrome",
+          "value": "BackgroundModeEnabled",
+          "data": { "dword": 0 },
+          "unset": "rozhoduje nastavenie Chrome",
+          "states": [
+            { "data": { "dword": 0 }, "text": "vypnuté" },
+            { "data": { "dword": 1 }, "text": "zapnuté" }
+          ]
+        } }
+      ]
+    },
+    {
+      "id": "pocitac.firefox-bez-otazok",
+      "group": "prehliadace",
+      "recommended": true,
+      "name": "Firefox bez otázok a uvítania",
+      "description": "Firefox sa nepýta, či má byť predvolený prehliadač, pri prvom otvorení neukáže uvítaciu stránku a vypne sa jeho úloha na pozadí, ktorá zisťuje predvolený prehliadač a údaje posiela výrobcovi.",
+      "side_effect": "Predvolený prehliadač ostáva, aký je, a zmeniť sa dá v Nastaveniach Windows. Firefox napíše, že ho spravuje organizácia.",
+      "restart": "none",
+      "scope": "computer",
+      "editions": ["home", "pro", "pro-education", "education", "enterprise"],
+      "min_build": 22000,
+      "sources": [
+        "https://mozilla.github.io/policy-templates/"
+      ],
+      "documented": true,
+      "reversible": true,
+      "weakens_security": false,
+      "operations": [
+        { "policy": {
+          "label": "otázka Firefoxu na predvolený prehliadač",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "value": "DontCheckDefaultBrowser",
+          "data": { "dword": 1 },
+          "unset": "rozhoduje nastavenie Firefoxu",
+          "states": [
+            { "data": { "dword": 0 }, "text": "zapnutá" },
+            { "data": { "dword": 1 }, "text": "vypnutá" }
+          ]
+        } },
+        { "policy": {
+          "label": "úloha Firefoxu na pozadí",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "value": "DisableDefaultBrowserAgent",
+          "data": { "dword": 1 },
+          "unset": "zapnutá",
+          "states": [
+            { "data": { "dword": 0 }, "text": "povolená" },
+            { "data": { "dword": 1 }, "text": "vypnutá" }
+          ]
+        } },
+        { "policy": {
+          "label": "uvítacia stránka Firefoxu",
+          "hive": "HKLM",
+          "key": "SOFTWARE\\Policies\\Mozilla\\Firefox",
+          "value": "OverrideFirstRunPage",
+          "data": { "string": "" },
+          "unset": "rozhoduje Firefox",
+          "states": [
+            { "data": { "string": "" }, "text": "žiadna" }
+          ]
+        } }
+      ]
+    },
+    {
       "id": "pocitac.edge-na-pozadi",
-      "group": "edge",
+      "group": "prehliadace",
       "recommended": true,
       "name": "Edge nebeží na pozadí",
       "description": "Prehliadač Edge sa po zatvorení naozaj ukončí a nespúšťa sa vopred pri prihlásení. Uvoľní to pamäť a procesor pre ostatné programy.",
@@ -347,7 +568,7 @@
     },
     {
       "id": "pocitac.edge-bez-uvodu",
-      "group": "edge",
+      "group": "prehliadace",
       "recommended": true,
       "name": "Edge bez sprievodcu a ponúk",
       "description": "Edge po prvom otvorení neukáže úvodného sprievodcu a neprenáša údaje z iného prehliadača. Neponúka sa ako predvolený prehliadač, neukazuje odporúčania ani karty s reklamou na svoje funkcie.",
@@ -436,7 +657,7 @@
     },
     {
       "id": "pocitac.edge-bez-doplnkov",
-      "group": "edge",
+      "group": "prehliadace",
       "recommended": true,
       "name": "Edge bez bočného panela a noviniek",
       "description": "V Edge zmizne bočný panel, nákupný asistent, odmeny a novinky na novej karte. Reklamy a obsah sa neprispôsobujú podľa toho, čo prezeráš.",
