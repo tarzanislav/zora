@@ -37,6 +37,8 @@ function Vrat {
     Over (-not $rozdiel) "po vrátení: $($rozdiel -join '; '): $text"
 }
 
+$navyse = @{}
+
 # Prvé otvorenie prehliadača v novom profile bez adresy. Vráti, či v okne vidno priečinok odkazov, a názov
 # okna, teda stránky, na ktorej sa otvoril.
 function Otvor([string] $nazov, [string] $subor) {
@@ -46,7 +48,7 @@ function Otvor([string] $nazov, [string] $subor) {
         # Podmienky používania by lištu zakryli, čistý profil by na ne čakal.
         Set-Content "$udaje\user.js" 'user_pref("browser.preonboarding.enabled", false); user_pref("termsofuse.bypassNotification", true); user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);'
         Start-Process $subor '-no-remote', '-profile', "`"$udaje`""
-    } else { Start-Process $subor "--user-data-dir=`"$udaje`"" }
+    } else { Start-Process $subor "--user-data-dir=`"$udaje`" $($navyse[$nazov])" }
     $meno = [IO.Path]::GetFileNameWithoutExtension($subor)
     try {
         $lista = [Windows.Automation.OrCondition]::new((Podmienka $uia::ControlTypeProperty $druhy::Edit), (Podmienka $uia::ControlTypeProperty $druhy::ComboBox))
@@ -138,6 +140,8 @@ try {
     & "$praca\zora-cli.exe" vrat --naozaj | Out-Null
     Over ((StavPocitaca) -eq $po) 'vrátenie druhého zoznamu neobnovilo prvý'
     Vrat
+    # Bez politík Chrome najprv ponúka prihlásenie v okne bez lišty. Že je súbor pôvodný, overilo Vrat.
+    $navyse.Chrome = '--no-first-run'
     VoVsetkych { Over (-not $vidno -and -not $stranka.Contains($nadpis)) "po vrátení ešte ukazuje odkazy alebo stránku; $stranka" }
     $dobre.Add('druhý beh nič nezmenil, nový zoznam nahradil starý, po vrátení prehliadače neukazujú ani odkazy, ani stránku')
 } catch {
