@@ -21,7 +21,7 @@ Spája ich pomenovaný kanál. Okno pošle označenia volieb a programov, pri tr
 4. **Nastavenia konta:** patria tomu, kto pri počítači sedí, nie správcovi, ktorý iba potvrdil UAC.
 5. **Heslo k sieťovému disku:** z poľa v okne smie prejsť iba do Windows. Nesmie ostať v súbore, v zázname ani v chybe a nesmie odísť inak než cez SMB.
 6. **Čo konto k serverom už má:** cudzie zapamätané údaje a disky ZORA nemení ani nemaže.
-7. **Čo sa s právami správcu spustí:** iba inštalátor s presným odtlačkom zo zabudovaného zoznamu, keď ho človek potvrdil, a odinštalátor programu, ktorý ZORA pridala.
+7. **Čo sa s právami správcu spustí:** iba inštalátor s presným odtlačkom zo zabudovaného zoznamu, keď ho človek potvrdil, a odinštalátor programu, ktorý ZORA pridala. Jediná výnimka je Chrome, pozri [Chrome: podpis namiesto odtlačku](#chrome-podpis-namiesto-odtlačku).
 8. **Pôvod novej verzie:** ZORA smie prijať iba vydanie, ktoré podpísal vlastník projektu, nie to, čo mu niekto podstrčí na GitHub alebo do siete.
 
 ## Pred kým a ako
@@ -194,7 +194,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 
 ## Inštalácia programov
 
-Čo sa dá nainštalovať, určuje zoznam `catalog/programy.json` zabudovaný v programe: presná verzia, adresa, dĺžka, odtlačok SHA-256, pevné parametre a cieľ v `Program Files`. Okno ani stránka ho zmeniť nevedia. Winget ZORA nepoužíva.
+Čo sa dá nainštalovať, určuje zoznam `catalog/programy.json` zabudovaný v programe: presná verzia, adresa, dĺžka, odtlačok SHA-256, pevné parametre a cieľ v `Program Files`. Okno ani stránka ho zmeniť nevedia. Winget ZORA nepoužíva. Chrome pevný odtlačok nemá, čo z toho plynie, je v [samostatnej časti](#chrome-podpis-namiesto-odtlačku).
 
 **Cesta súboru**
 
@@ -215,6 +215,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | Nastraží knižnicu v `TEMP`, zmení premenné prostredia alebo profil konta | Inštalátor dostane krátke prostredie zložené z ciest, ktoré určí Windows. `TEMP`, `TMP` aj priečinky profilu smerujú do chráneného priečinka. Rovnaké prostredie si hneď na začiatku nastaví aj skrytá časť, premenné konta zahodí všetky. |
 | Prepíše v konte premenné počítača, napríklad `ProgramData`, aby podľa nich balík MSI zapisoval inam | Skrytá časť pred balíkom MSI, aj pred jeho odinštalovaním, prečíta premenné svojho konta a pri takej ho odmietne; povie, čo s ňou. Prečo to nie je úplné, je nižšie. |
 | Podvrhne v konte, že k známemu balíku MSI patrí cudzí | Do záznamu sa zapíše iba balík s presným kódom zo zabudovaného zoznamu, cudzí preto ZORA nikdy neodinštaluje. Podvrh dosiahne nanajvýš to, že sa program nenainštaluje. |
+| Zapíše v konte, že balík MSI už ponúkol, a pridá k nemu vlastnú úpravu (transformáciu) | Windows Installer takú úpravu pri inštalácii pre celý počítač naozaj otvorí, skúška to potvrdila. Skrytá časť preto balík neinštaluje ani neodinštaluje, keď má o ňom alebo o inej jeho verzii konto vlastný zápis. Prečo to nie je úplné, je nižšie. |
 | Zapíše do registra konta starý cieľ inštalácie | Cieľ v `Program Files` sa zadá vždy; zoznam bez neho neprejde kontrolou. |
 | Kliká na okná inštalátora s právami správcu, napríklad aby z nich otvoril prehliadač | Inštalátor beží na oddelenej ploche, ktorú nevidí človek ani programy jeho konta. |
 | Nechá po inštalátore bežať program s právami správcu | Inštalátor je v úlohe Windows, z ktorej jeho potomkovia nevedia odísť. Čo po ňom pol minúty beží ďalej, sa ukončí. Službu ani naplánovanú úlohu to nezastaví; čo program pridáva, vypíše skúška zoznamu. |
@@ -232,12 +233,45 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 
 - Že je program od vydavateľa bez chýb a že jeho server nenapadli skôr, než sme odtlačok zapísali. Kontrola na GitHube overí, že súbor od vydavateľa je stále ten zo zoznamu, a skúšobne ho nainštaluje. S iným zdrojom, napríklad so zoznamom wingetu, treba odtlačok porovnať ručne, keď sa program pridáva; nestráži to nič.
 - Čo inštalátor urobí po spustení. Má práva správcu a číta aj register konta, pod ktorým beží. Preto do zoznamu nepatrí program, ktorý pridáva ovládač, a služba musí byť v popise.
-- Balík MSI vykonáva služba Windows Installer. Tá naše prostredie, plochu ani úlohu nemá a premenné si číta z registra konta, ktoré dalo povolenie, trvalé aj dočasné. Skúška to potvrdila: s prepísaným `ProgramData` a `PUBLIC` vytvoril účet systému odkazy na podvrhnutom mieste, cudzí program sa nespustil. Skrytá časť preto obe miesta overí pred otázkou, pred prenosom aj tesne pred spustením. **Medzi posledným overením a tým, ako si ich služba prečíta, ostáva krátka medzera.** Využiť ju vie iba program pod tým istým kontom, a ten môže rovnako počkať na ktorýkoľvek iný balík MSI. Otvorený kľúč registra nikomu nebráni doň zapisovať. Odobrať kontu právo zapisovať do vlastného kľúča by šlo, ale ZORA by menila konto s právami správcu a po páde by mu premenné ostali zamknuté. Úplne by medzeru zavrelo iba spustenie balíka pod účtom systému cez službu alebo naplánovanú úlohu; to ZORA nerobí. Či balík nečíta z konta ešte niečo iné, treba posúdiť pri jeho pridaní.
+- Balík MSI vykonáva služba Windows Installer. Tá naše prostredie, plochu ani úlohu nemá a premenné si číta z registra konta, ktoré dalo povolenie, trvalé aj dočasné. Skúška to potvrdila: s prepísaným `ProgramData` a `PUBLIC` vytvoril účet systému odkazy na podvrhnutom mieste, cudzí program sa nespustil. Rovnako číta z konta zápisy o balíkoch, a teda aj cudziu úpravu balíka. Skrytá časť preto premenné aj zápisy overí pred otázkou, pred prenosom aj tesne pred spustením. **Medzi posledným overením a tým, ako si ich služba prečíta, ostáva krátka medzera.** Využiť ju vie iba program pod tým istým kontom, a ten môže rovnako počkať na ktorýkoľvek iný balík MSI. Otvorený kľúč registra nikomu nebráni doň zapisovať. Odobrať kontu právo zapisovať do vlastného kľúča by šlo, ale ZORA by menila konto s právami správcu a po páde by mu premenné ostali zamknuté. Úplne by medzeru zavrelo iba spustenie balíka pod účtom systému cez službu alebo naplánovanú úlohu; to ZORA nerobí. Zápisy o balíkoch, nie však premenné, by služba prestala z konta čítať aj s politikou počítača `DisableUserInstalls` s hodnotou 1; ZORA by ju musela na chvíľu zapnúť a po páde by ostala, preto ju zatiaľ nepoužíva. Či balík nečíta z konta ešte niečo iné, treba posúdiť pri jeho pridaní.
 - Že okienko niečo neprekryje. Program konta môže nad ním nakresliť vlastné okno a človeka zmiasť, podpísaný program s UIAccess by naň vedel aj kliknúť. Získali by tým iba inštaláciu programu zo zoznamu. Okienko na vlastnej ploche, ako ju má otázka Windows, by tomu zabránilo, ale čítačka obrazovky spustená pod kontom by ho neprečítala a nevidiaci človek by ostal pred tichou obrazovkou. Preto ho ZORA zatiaľ nemá.
-- Podpis vydavateľa sa v počítači nekontroluje. Odtlačok je prísnejší; podpis a meno v ňom overuje kontrola zoznamu na GitHube.
+- Podpis vydavateľa sa v počítači pri programoch s odtlačkom nekontroluje. Odtlačok je prísnejší; podpis a meno v ňom overuje kontrola zoznamu na GitHube.
 - Že súbor príde priamo od vydavateľa. Niektorí ho rozdávajú cez zrkadlá, teda cudzie servery; pri takom programe to stojí v opise. Drží to iba odtlačok v programe.
 
 Defender aj ostatné ochrany ostávajú zapnuté. Keď niektorá inštalátor zastaví, ZORA to povie a nič neobchádza.
+
+### Chrome: podpis namiesto odtlačku
+
+Google dáva balík Chrome iba na adrese bez čísla verzie a pri každom vydaní ho na nej vymení. Pevný odtlačok by o pár dní prestal platiť. Chrome má preto v zozname pravidlá (`latest`) a rozhoduje `crates/zora-core/src/programs/latest.rs`. **Záruka je slabšia:** pri ostatných programoch ide o presne ten súbor, ktorý niekto vyskúšal, tu o ktorýkoľvek dosť nový Chrome od Google. Okno to hovorí pri programe, v potvrdení aj v okienku skrytej časti.
+
+Výnimku má jediný program. Jeho označenie, server, meno v podpise, koreňový certifikát aj kód balíka sú priamo v kóde, zoznam ju inému dať nemôže; odmietne ho `cargo xtask catalog` aj program pri štarte.
+
+**Skrytá časť overuje vlastnú kópiu** v chránenom priečinku, a to v tomto poradí. Pri prvej chybe skončí a nič ďalšie už nečíta:
+
+1. Dĺžka: 100 až 500 MB. Pošle ju okno pred obsahom; mimo rozsahu sa spojenie ukončí.
+2. Podpis Authenticode cez Windows, výslovne ako podpis balíka MSI, a celá reťaz certifikátov bez jedinej výhrady. Výhrady, ktoré si konto vo Windows vie vypnúť, napríklad koniec platnosti, tu platia vždy.
+3. Meno aj organizácia v certifikáte sú presne `Google LLC` a reťaz sa končí presne tým koreňom, ktorý je v zozname (DigiCert Trusted Root G4). Ten istý koreň musí mať aj časová pečiatka.
+4. V celom súbore nie sú pridané nastavenia inštalácie, pozri nižšie.
+5. Až teraz sa balík otvorí cez Windows Installer, iba ako databáza na čítanie. Názov výrobku, výrobca a `UpgradeCode` musia sedieť, balík musí byť pre procesor tohto počítača a verzia aspoň tá zo zoznamu.
+
+Súbor je od prvého kroku až do konca inštalácie otvorený tak, že ho nikto nezmení, a inštaluje sa práve on. Overí sa ešte pred otázkou, aby v okienku bola skutočná verzia prečítaná z neho. Iba pri Chrome si teda skrytá časť vypýta obsah pred „Áno“; bez neho sa nespustí nič a kópia sa zmaže. Okno urobí to isté overenie skôr, než sa Windows opýta na povolenie, a navyše zistí na internete, či certifikát niekto neodvolal.
+
+| Kto a čo skúsi | Čo tomu bráni |
+|---|---|
+| Ovládne server Google alebo sieť | Bez platného podpisu Google súbor neprejde. Presmerovať sa pri Chrome nedá nikam, ani na iný server https. Kto by ovládol server, vie dať iný pravý Chrome, nie však starší než ten zo zoznamu. |
+| Podpíše súbor vlastným certifikátom s menom Google a jeho koreň pridá medzi dôveryhodné v konte alebo v počítači | Windows taký podpis označí za platný. ZORA nie, lebo pozná odtlačok koreňa. Počíta si ho z celého certifikátu sama. |
+| Ukradne pravý kľúč Google | Podpis bude pravý. Okno zistí odvolaný certifikát, skrytá časť iba to, čo zakázal sám Windows, lebo na internet nechodí. **Kto má ukradnutý kľúč aj ovládnuté okno, prejde.** |
+| Podá iný program podpísaný Google, napríklad Chrome Beta | Nesedí názov výrobku ani `UpgradeCode`. |
+| Podá starší Chrome so známou chybou | Verzia je nižšia než v zozname. Medzi verziou zo zoznamu a dnešnou môže byť Chrome s chybou, ktorú už Google opravil; po inštalácii sa aktualizuje sám. Zoznam starne ako pri ostatných programoch, po 180 dňoch ZORA Chrome neinštaluje. |
+| Dopíše do pravého balíka nastavenia inštalácie | Google si ich číta z konca súboru za značkou `Gact2.0Omaha` a **podpis ich nechráni**. Skúška potvrdila, že text dopísaný medzi nuly na konci nechá podpis platný a zmení, čo sa nainštaluje; takto sa dá Chrome prihlásiť aj do cudzej správy na diaľku. ZORA prezrie celý súbor a s takým textom ho odmietne. Keď značku nenájde vôbec, odmietne ho tiež: balík by si nastavenia čítal inak, než pozná. |
+| Vymení súbor medzi stiahnutím a kópiou | Rozhoduje kópia, do ktorej bežné konto nezapíše. |
+| Pridá k balíku transformáciu, vlastnosť alebo premennú z konta | Parametre balíka určuje iba ZORA a Chrome žiadne nemá. Zápis o balíku ani prepísané premenné v konte neprejdú, pozri vyššie; ostáva tá istá krátka medzera ako pri každom balíku MSI. |
+
+**Bez internetu** overenie funguje, súbor vie prísť z priečinka `Zora-programy`. Odvolanie certifikátu sa vtedy nezistí. Na počítači, ktorý ešte nikdy nebol na internete, môže koreňový certifikát chýbať; ZORA to povie a Chrome nenainštaluje.
+
+**Po inštalácii** Chrome mení a aktualizuje Google, nie ZORA. Pridá služby `GoogleUpdaterService…`, `GoogleUpdaterInternalService…` a `GoogleChromeElevationService`, úlohu `GoogleUpdaterTaskSystem…` a v bráne Windows pravidlo pre mDNS. Aktualizácia nemení kód balíka, preto ho ZORA nájde a odinštaluje aj potom. Aktualizátor sa po odinštalovaní Chrome odoberie sám, do minúty. Ostanú prázdne kľúče v `HKLM\SOFTWARE\WOW6432Node\Google`, prípadne dočasné súbory vo `Windows\SystemTemp` a profily ľudí, tie ZORA nemaže.
+
+**Keď Google zmení meno v podpise, certifikačnú autoritu, kód balíka alebo značku,** Chrome sa prestane inštalovať, kým nevyjde nová ZORA. Týždenná kontrola zoznamu na GitHube to zistí a povie, kto súbor podpísal (`cargo xtask package`).
 
 ## Upratovanie Windows
 

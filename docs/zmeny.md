@@ -84,6 +84,10 @@
 - Údaje o programe starnú: po čase ZORA upozorní a potom ho prestane inštalovať, kým nevyjde novšia ZORA. Po novšej ZORE už staršia nenainštaluje nič. Programy sa dajú uložiť do profilu; bez otázok sa neinštalujú.
 - Zoznam programov kontroluje GitHub: raz týždenne celý a pri zmene to, čo sa zmenilo. Stiahne pravé súbory od vydavateľov, porovná odtlačok aj podpis, nainštaluje ich, odinštaluje a pozrie, čo v počítači zmenili.
 - V zozname je dvanásť programov: Firefox, VLC, Audacity, Shotcut, Kdenlive, MKVToolNix, LibreOffice, 7-Zip, Notepad++, Double Commander, Java 8 na spúšťanie a Java 25 na programovanie. V okne sú rozdelené podľa toho, na čo sú, pri každom je veľkosť a pod zoznamom, koľko sa z vybraných stiahne. Čo program pridá alebo na čo si dať pozor, hovorí jeho opis.
+- Trinásty program je Google Chrome, zatiaľ jediný bez pevného odtlačku: Google súbor na svojej adrese pri každom vydaní vymení. ZORA preto overí podpis Google aj koreňový certifikát, že je to naozaj Chrome pre tento procesor a že nie je starší než ten v zozname. Okno aj okienko hovoria, že súbor vopred nikto nevyskúšal, a ukážu jeho skutočnú verziu. Vopred zaškrtnutý nie je.
+- Balík Chrome, do ktorého niekto mimo podpisu dopísal vlastné nastavenia inštalácie, ZORA odmietne, hoci podpis ostal platný.
+- Balík MSI sa neinštaluje ani neodinštaluje, keď má konto o ňom vlastný zápis Windows Installera. Taký zápis vie pridať cudziu úpravu balíka, a platilo to pre všetky balíky v zozname.
+- `cargo xtask package <súbor>` overí stiahnutý balík Chrome rovnako ako skrytá časť a povie, kto ho podpísal. Reč medzi časťami má verziu 6.
 - Novšia verzia balíka MSI sa spozná, aj keď sa volá inak: podľa kódu, ktorý majú všetky jeho verzie spoločný.
 - Balík MSI sa odmietne, keď má konto, ktoré dáva povolenie, prepísané systémové premenné; ZORA povie, čo s nimi. Miesto na disku sa počíta pre všetky vybrané programy spolu a počítač pri sťahovaní a inštalácii sám nezaspí.
 - Po inštalátore, ktorému Windows založil nový profil (napríklad Firefox), už neostane v `Program Files` chránený priečinok so stiahnutým súborom.

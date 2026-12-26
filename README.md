@@ -64,11 +64,11 @@ ZORA si píše podrobný denník: čo si v okne stlačil, čo robila ona, ako dl
 - Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
 - Okno má tri vzhľady – Obzor, Svetlá v oknách a Dlaždice – na deň aj na noc. Celé sa dá ovládať klávesnicou.
 
-Programy sa bez otázok neinštalujú. Aby ich každý počítač nesťahoval znova, daj ich súbory do priečinka `Zora-programy` vedľa `Zora.exe`; názov súboru je v popise programu v technických podrobnostiach. Zmenený súbor ZORA odmietne.
+Programy sa bez otázok neinštalujú. Aby ich každý počítač nesťahoval znova, daj ich súbory do priečinka `Zora-programy` vedľa `Zora.exe`; názov súboru je v popise programu v technických podrobnostiach. Zmenený súbor ZORA odmietne. Google Chrome nemá v zozname pevnú verziu: súbor od Google pomenuj `chrome-x64.msi` alebo `chrome-arm64.msi` a ZORA overí jeho podpis.
 
 ## Súkromie
 
-ZORA nemá zbierať ani odosielať žiadne údaje. Heslo k sieťovému disku odovzdá iba Windowsu, ktorý sa ním prihlási k serveru a zapamätá si ho v Správcovi poverení. Do profilov, záznamov ani iných súborov ho neukladá; čo sa pritom zaručiť nedá, opisuje [model hrozieb](docs/bezpecnost.md). Na internet ide iba po program, ktorý si vyberieš, a to priamo k jeho vydavateľovi, a najviac raz za deň zistiť, či na stránke projektu nie je nová podpísaná verzia ZORY; tú oznámi, na požiadanie stiahne a overí a v „Nastaveniach“ sa to dá vypnúť.
+ZORA nemá zbierať ani odosielať žiadne údaje. Heslo k sieťovému disku odovzdá iba Windowsu, ktorý sa ním prihlási k serveru a zapamätá si ho v Správcovi poverení. Do profilov, záznamov ani iných súborov ho neukladá; čo sa pritom zaručiť nedá, opisuje [model hrozieb](docs/bezpecnost.md). Na internet ide iba po program, ktorý si vyberieš, a to priamo k jeho vydavateľovi (pri Chrome sa Windows ešte opýta certifikačnej autority, či podpis platí), a najviac raz za deň zistiť, či na stránke projektu nie je nová podpísaná verzia ZORY; tú oznámi, na požiadanie stiahne a overí a v „Nastaveniach“ sa to dá vypnúť.
 
 Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky obrazovky. Stráži to vlastná kontrola pri každej zmene.
 
@@ -76,7 +76,8 @@ Do repozitára nepatria mená, adresy, názvy počítačov, heslá ani snímky o
 
 1. Doplň ho do `catalog/programy.json`: časť zoznamu, presná verzia, adresa od vydavateľa, dĺžka, miesto na disku, SHA-256, tiché parametre s cieľom `{target}` a ako ho spoznať medzi nainštalovanými. Pri balíku MSI je to jeho kód (`ProductCode`) a kód spoločný pre všetky verzie (`UpgradeCode`), oba sú v balíku. Do „Na čo si dať pozor“ napíš službu, výnimku v bráne, príkaz po prihlásení aj to, keď súbor rozdávajú zrkadlá. Odtlačok porovnaj aj s iným zdrojom, napríklad so zoznamom wingetu. Zvýš číslo zoznamu (`number`): s nižším, než aké už v počítači bolo, ZORA nič nenainštaluje.
 2. `cargo xtask catalog` overí tvar. Kontrola „Programy zo zoznamu“ na GitHube súbor stiahne, porovná odtlačok a podpis, nainštaluje ho, vypíše, čo v počítači zmenil, a odinštaluje. Na vetve `skuska/…` skúsi iba zmenené programy, celý zoznam raz týždenne alebo po ručnom spustení. `cargo xtask catalog` tiež upozorní, keď dátum overenia (`verified`) starne.
-3. Do zoznamu nepatrí program, ktorý pridáva ovládač, ponúka niečo navyše alebo sa nevie potichu nainštalovať pre všetky kontá do zvoleného priečinka.
+3. Bez pevného odtlačku smie byť iba Google Chrome, stráži to kód. Jeho pole `version` je najnižšia prijatá verzia: raz za čas ju zvýš, aby neprešla stará. Kontrola na GitHube povie, keď sa zmení podpisovateľ; stiahnutý balík overíš aj sám, `cargo xtask package <súbor>` (iba Windows).
+4. Do zoznamu nepatrí program, ktorý pridáva ovládač, ponúka niečo navyše alebo sa nevie potichu nainštalovať pre všetky kontá do zvoleného priečinka.
 
 ## Licencia
 

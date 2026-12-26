@@ -22,6 +22,7 @@ Ostatné knižnice v `Cargo.lock` si priniesli tieto.
 - overenie katalógu a zoznamu programov;
 - formát podpísaného zoznamu a rozhodovanie, či sa prijme; samotný odtlačok SHA-256 a podpis ECDSA počíta Windows (CNG), vlastná kryptografia v programe nie je. Druhý, vlastný výpočet podpisu má iba skript `nastroje/over-vydanie.ps1`, aby overenie nezáviselo od jediného kódu;
 - sťahovanie, odtlačky a inštalácia programov nad funkciami Windows (WinHTTP, CNG, úlohy a plochy);
+- rozhodovanie o podpísanom balíku Chrome; samotný podpis a databázu balíka číta Windows (WinTrust, Windows Installer);
 - spojenie okna so skrytou časťou, ich reč a posudzovanie práv priečinkov;
 - všetko okolo volaní Windows: práva, čakanie, preklad chýb a zatváranie toho, čo sa otvorilo;
 - ikona a skript, ktorý ju kreslí.
