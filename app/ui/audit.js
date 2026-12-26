@@ -91,6 +91,7 @@ byId("audit").addEventListener("beforetoggle", async ({ newState }) => {
     audit = await invoke("audit");
     drawAudit();
     byId("audit-body").hidden = false;
+    await loadComparison();
   } catch (error) {
     tellAudit(`Počítač sa nepodarilo preskúmať. ${error}`);
   }

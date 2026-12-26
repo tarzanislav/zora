@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="cleanup.css">
     <link rel="stylesheet" href="help.css">
     <link rel="stylesheet" href="updates.css">
+    <link rel="stylesheet" href="comparison.css">
     <script src="help.js" defer></script>
     <script src="main.js" defer></script>
     <script src="profile.js" defer></script>
@@ -21,6 +22,7 @@
     <script src="startup.js" defer></script>
     <script src="cleanup.js" defer></script>
     <script src="updates.js" defer></script>
+    <script src="comparison.js" defer></script>
   </head>
   <body>
     <header class="sky">
@@ -56,7 +58,12 @@
         <div id="warning-text"></div>
         <button type="button" id="warning-close" class="quiet">Skryť upozornenie</button>
       </div>
-      <div id="news" hidden>
+      <div id="compared" class="news" hidden>
+        <p id="compared-text" role="status"></p>
+        <button type="button" id="compared-show" class="button">Ukázať porovnanie</button>
+        <button type="button" id="compared-hide" class="quiet">Skryť</button>
+      </div>
+      <div id="news" class="news" hidden>
         <p id="news-text" role="status"></p>
         <button type="button" id="news-about" class="quiet">Čo je nové</button>
         <button type="button" id="news-fetch" class="button">Stiahnuť a overiť</button>
@@ -106,6 +113,10 @@
         <div id="audit-list" role="region" aria-label="Rady a údaje o počítači" tabindex="0">
           <p id="audit-about"></p>
           <div id="audit-advice"></div>
+          <details id="comparison" hidden>
+            <summary>Pred a po poslednom nastavení</summary>
+            <div id="comparison-body"></div>
+          </details>
           <details>
             <summary>O počítači</summary>
             <dl id="audit-rows"></dl>
@@ -167,6 +178,7 @@
         <div class="table" role="region" aria-labelledby="sheet-name" tabindex="0">
           <p id="sheet-help" hidden><button type="button" id="sheet-report" class="quiet">Nepodarilo sa niečo? Vytvoriť správu pre vývojára</button></p>
           <div id="sheet-lines"></div>
+          <div id="sheet-comparison"></div>
           <table>
             <thead>
               <tr>

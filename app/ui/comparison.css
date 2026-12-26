@@ -1,0 +1,74 @@
+/* Pred a po: malá tabuľka v súhrne a v návrhu pre tento počítač. Farby má od vzhľadu. */
+#comparison-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+#sheet-comparison:not(:empty) {
+  padding: 8px 0 12px;
+}
+
+#comparison,
+#sheet-comparison {
+  h3 {
+    margin: 6px 0 2px;
+    color: var(--ink);
+    font-size: 17px;
+  }
+
+  table {
+    width: 100%;
+    font-size: 15px;
+  }
+
+  tr > * {
+    padding: 7px 12px 7px 4px;
+    vertical-align: top;
+    text-align: left;
+  }
+
+  /* Krátka tabuľka nepotrebuje prilepenú hlavičku ani značky skupín. */
+  thead th {
+    position: static;
+    background: none;
+    box-shadow: none;
+
+    &:first-child {
+      width: 30%;
+    }
+
+    &:is(:nth-child(2), :nth-child(3)) {
+      width: 96px;
+    }
+  }
+
+  tbody {
+    border: 0;
+
+    tr {
+      border-top: 1px solid var(--line);
+    }
+
+    th {
+      font-size: inherit;
+      color: inherit;
+
+      &::before {
+        content: none;
+      }
+    }
+
+    td:not(:last-child) {
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: 14px;
+  }
+}

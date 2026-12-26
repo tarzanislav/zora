@@ -459,7 +459,8 @@ function drawSheet(title, lines, [from, to], rows) {
   byId("sheet-lines").replaceChildren(...lines.map((line) => element("p", "", line)));
   byId("column-from").textContent = from;
   byId("column-to").textContent = to;
-  const table = document.querySelector("#sheet table");
+  drawSummaryComparison(null);
+  const table = document.querySelector("#sheet .table > table");
   table.replaceChildren(table.tHead, ...rows.map(sheetRow));
   table.hidden = !rows.length;
   table.parentElement.scrollTop = 0;
@@ -674,6 +675,7 @@ function showSummary() {
   retry = summary.retry;
   unreturned = { lines: summary.close, rows: summary.rows.filter(({ kind }) => kind === "failed") };
   drawSheet(summary.title, [...summary.lines, ...summary.log], BEFORE, summary.rows);
+  drawSummaryComparison(summary.comparison);
   problem = summary.restart ? "Časť zmien sa prejaví až po ňom." : "";
   raiseSun(1);
   setMode("summary");
@@ -1041,6 +1043,7 @@ new Promise((ready) => document.addEventListener("DOMContentLoaded", ready))
     busy = false;
     // Zora.json vedľa programu zmení predvolený výber ešte pred zistením stavu (profile.js).
     await startProfile();
+    await announceComparison();
     checkVersion(false);
   })
   .catch((error) => {

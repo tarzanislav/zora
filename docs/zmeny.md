@@ -122,3 +122,6 @@
 - Tri voľby napájania zo siete, na batérii sa nemení nič: „Wi-Fi na plný výkon v zásuvke“ je vopred zaškrtnutá a počítača bez Wi-Fi sa netýka. „USB bez uspávania v zásuvke“ navrhne rozbor stolnému počítaču, „PCI Express bez úspory v zásuvke“ iba výkonnému stolnému.
 - „Odobrať starý protokol SMB 1“: vopred zaškrtnutá nie je a okno pri nej ukáže stopy, že ho ešte niečo môže používať. „Vrátiť zmeny“ zapne presne tie časti, ktoré boli zapnuté. Zmena platí po reštarte.
 - Správa pre vývojára hovorí aj o rýchlom spustení: či počítač vie hibernovať a čo má Windows v registri.
+- „Pred a po“: v súhrne po behu vidno v číslach, čo sa na počítači naozaj zmenilo – voľné miesto, programy po štarte a aplikácie z upratovania, pri každom aj jedna veta, čo to znamená. Zhoršenie sa prizná a čo kolíše aj samo, je „bez merateľnej zmeny“. O rýchlosti ZORA nič nesľubuje.
+- Po reštarte ZORA pri otvorení porovnanie doplní aj o spustené služby a oznámi to tenkým riadkom nad voľbami. Posledné porovnanie je v „Návrhu pre tento počítač“, aj spolu so skorším behom. Po vrátení zmien ostane a povie to.
+- Porovnanie je aj v zázname behu, v správe pre vývojára a vo výsledku behu bez otázok.

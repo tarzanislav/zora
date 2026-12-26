@@ -227,6 +227,7 @@ try {
     $text = Vysledok
     $teraz = StavPocitaca
     Over ($kod -eq 6 -and $text -match 'kód 6' -and $text -match 'ZORA to bez otázok neurobí' -and $text -match 'Vynechané – ZORA beží s právami správcu.*konto\.pripony-suborov') "správca: kód $kod, $text"
+    Over ($text -match '(?m)^Pred a po – Voľné miesto na disku s Windows: [\d,]+ GB → ' -and -not $text.Contains('Programy po štarte:')) "správca má porovnať iba miesto: $text"
     Rovnake (Cast $plne $false) (Cast $teraz $false) 'správca nenastavil počítač rovnako ako beh pod kontom'
     Rovnake (Cast $pred $true) (Cast $teraz $true) 'správca zmenil konto'
     $kod = AkoSpravca '--bez-otazok Zora'

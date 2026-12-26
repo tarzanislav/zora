@@ -149,7 +149,7 @@ Behy sa vracajú od posledného, takže jeden nevratný by zakryl všetky skorš
 
 ## Čo smie stránka okna
 
-Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto dvadsaťdeväť príkazov, iné povolenie nemá:
+Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba ako text. Volať vie iba týchto tridsať príkazov, iné povolenie nemá:
 
 | Príkaz | Čo prijme | Čo urobí |
 |---|---|---|
@@ -168,6 +168,7 @@ Stránka okna je celá v programe, nemá prístup na sieť a údaje vkladá iba 
 | `load_profile` | názov profilu a ktoré z dvoch miest | prečíta a overí ho, výber zmení až stránka |
 | `save_profile` | názov, miesto, vzhľad a výber | uloží ho; existujúci prepíše iba po potvrdení |
 | `audit` | nič | zistí prehľad počítača a stav volieb a zostaví z nich návrh, iba číta |
+| `comparison` | nič | ukáže posledné porovnanie pred a po; po reštarte najprv zmeria stav a zapíše ho do súboru konta |
 | `startup_programs` | nič | vypíše programy po štarte s radou, iba číta |
 | `signature` | označenie programu po štarte | povie, či má jeho súbor platný podpis; súbor si nájde program |
 | `open_settings` | jedno z troch označení | otvorí voliteľné aktualizácie, úložisko alebo programy po štarte v Nastaveniach Windows |
@@ -316,6 +317,7 @@ Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kó
 ## Čo po ZORE ostane
 
 - `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinky `logy` a `profily`, zámok, prázdny súbor `dennik-vypnuty`, ak si denník vypol, a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno. Beží v súkromnom režime, takže texty z okna si neukladá.
+- `%LOCALAPPDATA%\Zora\pred-a-po`: posledné porovnanie pred a po, necelý kilobajt čísel a časov. Vráteniu neprekáža a vrátením nezmizne.
 - Ak ZORA odobrala aplikácie: `%LOCALAPPDATA%\Zora\aplikacie.json` s menami ich balíkov. Zmizne po vrátení.
 - Ak si pripojil sieťový disk: údaje k serveru v Správcovi poverení s poznámkou „ZORA“ a `HKCU\Network\<písmeno>`. Oboje zmizne po vrátení. Prieskumník si môže disk poznačiť aj sám.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh` a po páde skrytej časti `PoslednaChyba`. Keď skrytú časť niečo ukončí hneď po začatí behu, ostane po nej prázdny záznam; pri vracaní sa preskočí.
@@ -386,6 +388,17 @@ Stiahnutý súbor nemá značku pôvodu z internetu, takže SmartScreen sa naň 
 - **Programy po štarte:** v prehľade v zázname je len ich počet. Návrh menuje tie, ktoré navrhuje vypnúť, a dovedie k ich zoznamu; „Použiť návrh“ ich nezaškrtne, vyberá si ich vždy človek.
 - Sériové čísla, adresy ani mená sa nečítajú. Pri zariadení sa berie názov z ovládača, nie ten, ktorý mu dal človek; celý prehľad navyše prejde tým istým čistením ako ostatný záznam. Výrobca a model v zázname sú.
 - Výsledok krátkeho behu v `HKLM` prehľad neobsahuje.
+
+## Pred a po
+
+Porovnanie ukazuje, čo sa behom naozaj zmenilo. Pravidlá sú v `crates/zora-core/src/comparison.rs`, meranie v `crates/zora-win/src/measure.rs`.
+
+- **Meria sa** voľné miesto na disku s Windows, počet zapnutých programov po štarte bez ochrany počítača, počet aplikácií z upratovania v konte a počet spustených služieb. Iba sa číta, bez práv správcu, pred behom, po ňom a raz po reštarte, keď človek ZORU otvorí. Na pozadí nebeží nič a žiadna úloha sa neplánuje.
+- **Nemeria sa** procesor, pamäť, počet procesov ani rýchlosť. Prvé tri závisia od toho, čo má človek práve otvorené, po reštarte by preto vždy vyšli lepšie a ZORA by si pripísala, čo nespravila.
+- **Čo kolíše aj samo,** je výsledok, až keď sa zmenilo viac: miesto aspoň o pol GB, služby aspoň o desať. Inak ZORA povie „bez merateľnej zmeny“. Služby porovná až po reštarte a iba keď počítač pred behom aj potom bežal aspoň desať minút; hneď po behu bežia aj tie, ktoré Windows spustil kvôli nemu.
+- **Reštart** sa pozná podľa času od štartu Windows a hodín spolu. Keby niekto hodiny posunul dopredu o viac, než ako dlho počítač pri behu bežal, ZORA to za reštart považovať môže.
+- **Súbor** `pred-a-po` v priečinku konta má iba čísla a časy, nie mená ani názvy. Drží posledné porovnanie a stav pred predošlým behom. Zapisuje sa cez dočasný súbor a premenovanie, prvý raz tesne pred prvou zmenou, takže prežije aj výpadok. Číta sa najviac 8 KB; poškodený, cudzí alebo z inej verzie sa ignoruje. Kto ovláda konto, vie čísla v ňom zmeniť; nič sa podľa nich nenastavuje ani nevracia.
+- **S právami správcu** sa porovná iba voľné miesto a súbor nevznikne: konto ani súbory programov sa vtedy nečítajú.
 
 ## Čo ZORA ochrániť nevie
 

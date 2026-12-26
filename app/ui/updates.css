@@ -1,5 +1,5 @@
-/* Oznámenie novej verzie: tenký riadok nad voľbami. Farby má od vzhľadu. */
-#news {
+/* Oznámenie novej verzie alebo porovnania: tenký riadok nad voľbami. Farby má od vzhľadu. */
+.news {
   flex: none;
   display: flex;
   flex-wrap: wrap;
@@ -15,13 +15,13 @@
   }
 }
 
-#news-text {
+.news p {
   flex: 1 1 150px;
   user-select: text;
 }
 
 /* Kým sa ukazuje, potvrdzuje alebo pracuje, má človek na mysli iné. */
-body:not([data-mode="choice"]) #news {
+body:not([data-mode="choice"]) .news {
   display: none;
 }
 

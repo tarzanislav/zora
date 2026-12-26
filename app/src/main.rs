@@ -9,6 +9,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod apps;
+mod comparison;
 mod diary;
 mod log;
 mod profiles;
@@ -391,6 +392,17 @@ fn audit(program: State<'_, Program>, catalog: State<'_, Catalog>) -> Result<Sug
     })
 }
 
+/// Stav pred posledným behom a po ňom. Po reštarte ho najprv zmeria; na počítači nič nezmení.
+#[tauri::command(async)]
+fn comparison(
+    program: State<'_, Program>,
+    catalog: State<'_, Catalog>,
+) -> Result<Option<comparison::View>, String> {
+    diary::command("comparison", &[], || {
+        program.with(&catalog, 0, |_, host| comparison::look(host))
+    })
+}
+
 /// Programy po štarte: čo sa spúšťa samo a čo s tým. Iba číta.
 #[tauri::command(async)]
 fn startup_programs(
@@ -619,6 +631,7 @@ fn main() -> ExitCode {
             load_profile,
             save_profile,
             audit,
+            comparison,
             startup_programs,
             signature,
             open_settings,

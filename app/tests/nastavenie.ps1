@@ -438,6 +438,13 @@ try {
         $zmenene = @(& $pozadie | Where-Object { $_ -notin $predPozadim })
         Over ("$zmenene" -eq 'pozadie Microsoft.BingWeather_8wekyb3d8bbwe = 1 1 1 0 0') "aplikácie na pozadí: $zmenene"
         $textStartu = Log 'Hotovo'
+        # Pred a po: skúška vypla presne päť programov, viac ani menej sa ukázať nesmie.
+        $porovnanie = "$profil\pred-a-po"
+        Over ((Texty) -contains 'Pred a po' -and (Texty) -contains 'o 5 menej') 'v súhrne nie je, že programov po štarte je o päť menej'
+        Over ($textStartu -match '(?m)^Programy po štarte: \d+ → \d+ \(o 5 menej\)' -and $textStartu -match '(?m)^Voľné miesto na disku s Windows: [\d,]+ GB → ') "porovnanie v zázname: $textStartu"
+        $cisla = Get-Content $porovnanie -Raw
+        foreach ($nazov in $env:USERNAME, $env:COMPUTERNAME, 'Skuska', 'Registry') { Over (-not $cisla.Contains($nazov)) "v porovnaní je názov: $cisla" }
+        Over ((Get-Item $porovnanie).Length -lt 2000) 'porovnanie je priveľké'
         Over ($textStartu.Contains('Registry Editor [konto.run:ZoraSkuska\konto žltá]') -and $textStartu.Contains('spustenie po prihlásení: zapnuté → vypnuté') -and -not $textStartu.Contains('regedit')) "záznam: $textStartu"
         # Správca úloh poznámky prepíše už otvorením; vrátiť sa musí všetko aj tak.
         Start-Process taskmgr.exe '/7 /startup'
@@ -453,9 +460,26 @@ try {
         Over (-not (Compare-Object $predPozadim (& $pozadie))) 'aplikácia na pozadí sa nevrátila presne'
         $poVrateni = @(OknoSpustenia 'Registry Editor')
         Over ("$poVrateni" -eq "$vNastaveniach") "Nastavenia po vrátení: $poVrateni"
+        $textVratenia = Log 'Hotovo'
+        Over ($textVratenia -match '(?m)^Programy po štarte: \d+ → \d+ \(bez zmeny\)' -and $textVratenia.Contains('„Po“ je stav po vrátení')) "porovnanie po vrátení: $textVratenia"
+        Zatvor
+        # Reštart, ktorý sa tu urobiť nedá: v súbore je, že Windows vtedy bežal dlhšie než dnes.
+        $stav = Get-Content $porovnanie -Raw | ConvertFrom-Json
+        $stav.last.changed.uptime = $stav.last.after.at.uptime = 400 * 86400000
+        $stav | ConvertTo-Json -Depth 9 | Set-Content $porovnanie
+        Spusti
+        $null = Pockaj 'oznámenie po reštarte' { MaText '^Počítač sa po nastavení reštartoval' } 20
+        Stlac (Tlacidlo '^Ukázať porovnanie$')
+        $null = Pockaj 'služby po reštarte' { MaText '^Spustené služby$' } 20
+        $sluzby = (Get-Content $porovnanie -Raw | ConvertFrom-Json).last
+        $podlaWindows = @(Get-Service | Where-Object Status -NE Stopped).Count
+        Over ([Math]::Abs($sluzby.after.services - $podlaWindows) -le 10) "služieb je podľa ZORY $($sluzby.after.services), podľa Windows $podlaWindows"
+        Zatvor
+        Spusti
+        Over (-not (MaText '^Počítač sa po nastavení reštartoval')) 'oznámenie sa opakuje'
         Zatvor
     } finally { & $programy '-Zmaz' | Out-Null }
-    $dobre.Add("programy po štarte: päť miest v okne vypnutých a presne vrátených; Nastavenia ukázali $vNastaveniach → $poNastaveni → $poVrateni; Správca úloh medzitým prepísal poznámok: $spravca; Počasie na pozadí nikdy a späť")
+    $dobre.Add("programy po štarte: päť miest v okne vypnutých a presne vrátených; Nastavenia ukázali $vNastaveniach → $poNastaveni → $poVrateni; Správca úloh medzitým prepísal poznámok: $spravca; pred a po: $(($textStartu -split "`r?`n" -match " → .*(menej|viac|zmeny)\)") -join " | "), služieb $($sluzby.before.services) → $($sluzby.after.services), podľa Windows $podlaWindows; Počasie na pozadí nikdy a späť")
 
     # ---- čo po ZORE ostane ----
     $nove = Obsahy | Where-Object { $_ -notin $predtym } | ForEach-Object { $_ -replace [regex]::Escape($env:USERPROFILE), '~' }
