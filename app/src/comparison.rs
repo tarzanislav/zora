@@ -111,7 +111,8 @@ pub struct Tracker {
 }
 
 impl Tracker {
-    /// Pred behom, ktorý nastavuje. `known` je prehľad, ktorým sa začal záznam.
+    /// Pred behom, ktorý nastavuje. `known` je prehľad, ktorým sa začal záznam. Meria sa ešte pred
+    /// sťahovaním programov, ich zmazané súbory by inak vyzerali ako uvoľnené miesto.
     pub fn set(host: &Host<'_>, known: Option<&Computer>) -> Self {
         let previous = host.data.as_deref().and_then(Stored::read);
         let before = measure(host, known);

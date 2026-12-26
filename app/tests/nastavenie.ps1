@@ -445,6 +445,7 @@ try {
         $cisla = Get-Content $porovnanie -Raw
         foreach ($nazov in $env:USERNAME, $env:COMPUTERNAME, 'Skuska', 'Registry') { Over (-not $cisla.Contains($nazov)) "v porovnaní je názov: $cisla" }
         Over ((Get-Item $porovnanie).Length -lt 2000) 'porovnanie je priveľké'
+        $riadkyPorovnania = ($textStartu -split "`r?`n" | Where-Object { $_ -match ' GB → |^Programy po štarte: \d+ → ' }) -join ' | '
         Over ($textStartu.Contains('Registry Editor [konto.run:ZoraSkuska\konto žltá]') -and $textStartu.Contains('spustenie po prihlásení: zapnuté → vypnuté') -and -not $textStartu.Contains('regedit')) "záznam: $textStartu"
         # Správca úloh poznámky prepíše už otvorením; vrátiť sa musí všetko aj tak.
         Start-Process taskmgr.exe '/7 /startup'
@@ -479,7 +480,7 @@ try {
         Over (-not (MaText '^Počítač sa po nastavení reštartoval')) 'oznámenie sa opakuje'
         Zatvor
     } finally { & $programy '-Zmaz' | Out-Null }
-    $dobre.Add("programy po štarte: päť miest v okne vypnutých a presne vrátených; Nastavenia ukázali $vNastaveniach → $poNastaveni → $poVrateni; Správca úloh medzitým prepísal poznámok: $spravca; pred a po: $(($textStartu -split "`r?`n" -match " → .*(menej|viac|zmeny)\)") -join " | "), služieb $($sluzby.before.services) → $($sluzby.after.services), podľa Windows $podlaWindows; Počasie na pozadí nikdy a späť")
+    $dobre.Add("programy po štarte: päť miest v okne vypnutých a presne vrátených; Nastavenia ukázali $vNastaveniach → $poNastaveni → $poVrateni; Správca úloh medzitým prepísal poznámok: $spravca; pred a po: $riadkyPorovnania, služieb $($sluzby.before.services) → $($sluzby.after.services), podľa Windows $podlaWindows; Počasie na pozadí nikdy a späť")
 
     # ---- čo po ZORE ostane ----
     $nove = Obsahy | Where-Object { $_ -notin $predtym } | ForEach-Object { $_ -replace [regex]::Escape($env:USERPROFILE), '~' }

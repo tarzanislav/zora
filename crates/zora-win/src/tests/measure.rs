@@ -6,7 +6,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use zora_core::catalog::{Hive, ServiceStart};
-use zora_core::comparison::{Moment, Row, Stored};
+use zora_core::comparison::{Row, Stored};
 use zora_core::startup::Source;
 use zora_core::state::{Place, ServiceState, State};
 
@@ -129,26 +129,13 @@ fn measuring_is_quick_and_complete() {
     times.sort_unstable();
     let computer = free_space(None);
     assert!(computer.free.is_some() && computer.startup.is_none() && computer.services.is_none());
-    let mut lines = vec![format!("prvé {first} ms, všetky {times:?}")];
-
+    // Čas od štartu a hodiny idú spolu, podľa toho sa pozná reštart.
     let start = now();
-    let mut counts = Vec::new();
-    for _ in 0..7 {
-        counts.push(running().unwrap());
-        sleep(Duration::from_secs(5));
-    }
+    sleep(Duration::from_secs(2));
     let end = now();
-    lines.push(format!("spustené služby po piatich sekundách: {counts:?}"));
-    // Čas od štartu aj hodiny idú spolu, podľa toho sa pozná reštart.
-    let passed = |of: fn(Moment) -> u64| of(end) - of(start);
-    let drift = passed(|at| at.time).abs_diff(passed(|at| at.uptime));
-    assert!(drift < 2000, "{drift}");
-    let log = "Microsoft-Windows-Diagnostics-Performance/Operational";
-    let script = format!(
-        "$l = Get-WinEvent -ListLog '{log}'; $l.IsEnabled; $l.SecurityDescriptor; \
-         @(Get-WinEvent -FilterHashtable @{{ LogName = '{log}'; Id = 100 }} -ErrorAction SilentlyContinue).Count"
-    );
-    lines.push(powershell(&["-Command", &script]));
-    message("notice", "Pred a po: trvanie a kolísanie", &lines);
+    let drift = (end.time - start.time).abs_diff(end.uptime - start.uptime);
+    assert!(drift < 500, "{start:?} {end:?}");
+    let line = format!("prvé {first} ms, všetky {times:?}");
+    message("notice", "Pred a po: trvanie merania", &[line]);
     assert!(times[times.len() / 2] < 300, "{times:?}");
 }
