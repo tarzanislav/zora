@@ -15,7 +15,9 @@ if ($env:ZORA_ALLOW_SYSTEM_CHANGES -ne '1') {
 $praca = "$env:SystemDrive\zora-prehliadace"
 $dobre = [Collections.Generic.List[string]]::new()
 $priecinok = 'Skúšobné odkazy'
-$domov = 'example.com/domov'
+$domov = 'https://example.com/domov'
+# Názov tej stránky je v názve okna. Adresu Chrome čítačke nepovie vždy.
+$nadpis = 'Example Domain'
 $prehliadace = [ordered]@{
     Chrome  = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
     Edge    = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
@@ -35,8 +37,8 @@ function Vrat {
     Over (-not $rozdiel) "po vrátení: $($rozdiel -join '; '): $text"
 }
 
-# Prvé otvorenie prehliadača v novom profile. Vráti, či v okne vidno priečinok odkazov, a adresu, na ktorej
-# sa otvoril.
+# Prvé otvorenie prehliadača v novom profile bez adresy. Vráti, či v okne vidno priečinok odkazov, a názov
+# okna, teda stránky, na ktorej sa otvoril.
 function Otvor([string] $nazov, [string] $subor) {
     $udaje = "$praca\$nazov-$([guid]::NewGuid())"
     New-Item -ItemType Directory $udaje | Out-Null
@@ -47,19 +49,18 @@ function Otvor([string] $nazov, [string] $subor) {
     } else { Start-Process $subor "--user-data-dir=`"$udaje`"" }
     $meno = [IO.Path]::GetFileNameWithoutExtension($subor)
     try {
-        $polia = [Windows.Automation.OrCondition]::new((Podmienka $uia::ControlTypeProperty $druhy::Edit), (Podmienka $uia::ControlTypeProperty $druhy::ComboBox))
+        $lista = [Windows.Automation.OrCondition]::new((Podmienka $uia::ControlTypeProperty $druhy::Edit), (Podmienka $uia::ControlTypeProperty $druhy::ComboBox))
+        # Prvé z okien, ktoré má pole na adresu; pri prvom otvorení býva aj okno s ponukou prihlásenia.
         $citaj = {
             $id = (Get-Process $meno).Id
-            $script:okno = $uia::RootElement.FindAll($dieta, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ProcessId -in $id -and $_.FindFirst($vsade, $polia) } | Select-Object -First 1
-            $pole = $okno.FindAll($vsade, $polia) | Where-Object { $_.Current.Name -match 'address' } | Select-Object -First 1
-            "adresa: $($pole.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value)"
+            $script:okno = $uia::RootElement.FindAll($dieta, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ProcessId -in $id -and $_.FindFirst($vsade, $lista) } | Select-Object -First 1
+            $okno.Current.Name
         }
-        $null = Pockaj "okno $nazov s adresou" $citaj
-        # Lišta sa môže ukázať o chvíľu neskôr než okno.
+        $null = Pockaj "okno $nazov" $citaj
+        # Lišta aj stránka sa môžu ukázať o chvíľu neskôr než okno.
         $vidno = try { [bool] (Pockaj 'priečinok' { Prvky $druhy::Button | Where-Object { $_.Current.Name -eq $priecinok -and -not $_.Current.IsOffscreen } } 15) } catch { $false }
-        # Adresa sa ukáže, až keď sa stránka začne načítavať.
-        $adresa = try { Pockaj 'domovská stránka' { & $citaj | Where-Object { $_.Contains($domov) } } 15 } catch { & $citaj }
-        $vidno, $adresa
+        $stranka = try { Pockaj 'domovská stránka' { & $citaj | Where-Object { $_.Contains($nadpis) } } 20 } catch { "$(& $citaj): $(((Obsah).Nazov | Select-Object -First 40) -join ' | ')" }
+        $vidno, $stranka
     } finally {
         Get-Process $meno -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         $null = Pockaj "koniec $nazov" { -not (Get-Process $meno -ErrorAction SilentlyContinue) } 30
@@ -78,7 +79,7 @@ try {
     $odkazy = 1..60 | ForEach-Object { [ordered]@{ nazov = "Odkaz č. $_"; adresa = "https://example.com/$('a' * 170)/$_`?b=1&c=`"$_`"" } }
     $volby = @(
         [ordered]@{ id = 'pocitac.odkazy'; odkazy = [ordered]@{ priecinok = $priecinok; zoznam = $odkazy } }
-        [ordered]@{ id = 'pocitac.domovska-stranka'; text = "https://$domov" }
+        [ordered]@{ id = 'pocitac.domovska-stranka'; text = $domov }
         [ordered]@{ id = 'pocitac.firefox-bez-otazok' }
         [ordered]@{ id = 'pocitac.chrome-bez-ponuk' }
     )
@@ -107,9 +108,9 @@ try {
     foreach ($tajne in 'example', 'Odkaz č', $priecinok) { Over (-not $text.Contains($tajne)) "vo výsledku behu je $tajne" }
     $po = StavPocitaca
     foreach ($nazov in $prehliadace.Keys) {
-        $vidno, $adresa = Otvor $nazov $prehliadace[$nazov]
-        Over $vidno "$nazov priečinok s odkazmi neukázal; $adresa"
-        Over $adresa.Contains($domov) "$nazov sa neotvoril na domovskej stránke; $adresa"
+        $vidno, $stranka = Otvor $nazov $prehliadace[$nazov]
+        Over $vidno "$nazov priečinok s odkazmi neukázal; $stranka"
+        Over $stranka.Contains($nadpis) "$nazov sa neotvoril na domovskej stránke; $stranka"
         $dobre.Add("$nazov $((Get-Item $prehliadace[$nazov]).VersionInfo.ProductVersion): priečinok na lište vidno, prvé otvorenie na domovskej stránke")
     }
     $kod, $text = Nastav 'Odkazy'
@@ -125,8 +126,8 @@ try {
     Over ((StavPocitaca) -eq $po) 'vrátenie druhého zoznamu neobnovilo prvý'
     Vrat
     foreach ($nazov in $prehliadace.Keys) {
-        $vidno, $adresa = Otvor $nazov $prehliadace[$nazov]
-        Over (-not $vidno -and -not $adresa.Contains($domov)) "$nazov po vrátení ešte ukazuje odkazy alebo stránku; $adresa"
+        $vidno, $stranka = Otvor $nazov $prehliadace[$nazov]
+        Over (-not $vidno -and -not $stranka.Contains($nadpis)) "$nazov po vrátení ešte ukazuje odkazy alebo stránku; $stranka"
     }
     $dobre.Add('druhý beh nič nezmenil, nový zoznam nahradil starý, po vrátení prehliadače neukazujú ani odkazy, ani stránku')
 } catch {
