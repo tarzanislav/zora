@@ -48,10 +48,12 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// Či sa počítač medzi týmito chvíľami reštartoval. Keď beží kratšie než predtým, je to isté aj pri
-    /// posunutých hodinách.
+    /// Či sa počítač medzi týmito chvíľami reštartoval. Rozhoduje iba čas od štartu: po reštarte beží
+    /// kratšie než predtým. Podľa hodín sa to nepozná, tie môže niekto posunúť dopredu či dozadu a ZORA
+    /// by si pri posune dopredu pripísala zmenu, ktorú nespravila. Posun dozadu by zasa reštart zakryl,
+    /// no beh kratší než predtým ho prezradí aj vtedy.
     fn restarted(self, now: Self) -> bool {
-        now.uptime < self.uptime || now.time.saturating_sub(now.uptime) > self.time
+        now.uptime < self.uptime
     }
 
     fn is_settled(self) -> bool {
