@@ -170,6 +170,7 @@ fn embedded_settings_are_grouped_and_recommended() {
             "pocitac.spanok-v-sieti",
             "pocitac.usb-bez-uspavania",
             "pocitac.pci-bez-uspory",
+            "pocitac.chrome-bez-ponuk",
             "pocitac.telemetria-na-minimum",
             "konto.bez-priehladnosti"
         ]

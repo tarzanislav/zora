@@ -51,8 +51,17 @@ impl Browser {
         }
     }
 
+    /// Názov s predložkou.
+    pub(crate) fn within(self) -> &'static str {
+        match self {
+            Self::Chrome => "v Chrome",
+            Self::Edge => "v Edge",
+            Self::Firefox => "vo Firefoxe",
+        }
+    }
+
     /// Kľúč s politikami prehliadača v `HKLM`.
-    pub fn policies(self) -> &'static str {
+    fn policies(self) -> &'static str {
         match self {
             Self::Chrome => r"SOFTWARE\Policies\Google\Chrome",
             Self::Edge => r"SOFTWARE\Policies\Microsoft\Edge",

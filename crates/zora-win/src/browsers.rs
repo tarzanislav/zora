@@ -1,18 +1,16 @@
-//! Prehliadače: súbor s počiatočnými nastaveniami vedľa programu, prázdne kľúče politík a či to, čo
-//! v prehliadači je, zapísala ZORA.
+//! Prehliadače: súbor s počiatočnými nastaveniami vedľa programu a či to, čo v prehliadači je, zapísala
+//! ZORA.
 
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::PathBuf;
 
 use zora_core::browsers::Browser;
-use zora_core::catalog::Hive;
 use zora_core::record::{Record, replace};
 use zora_core::state::{MAX_TEXT, Place, State};
 use zora_core::system::{Reading, SystemError};
 
 use crate::records::ComputerRecords;
-use crate::registry::delete_empty;
 use crate::security::local_app_data;
 use crate::vault::{program_files, program_files_32};
 
@@ -84,7 +82,7 @@ pub(crate) fn write(browser: Browser, text: Option<&str>) -> Result<(), SystemEr
     done.map_err(failed)
 }
 
-/// Či si toto konto prehliadač už otvorilo. Súbor potom neprečíta.
+/// Či prehliadač v tomto konte už bežal, súbor potom neprečíta. Edge vie Windows spustiť aj sám.
 pub(crate) fn remark(browser: Browser) -> Option<String> {
     let data = match browser {
         Browser::Chrome => r"Google\Chrome\User Data\First Run",
@@ -94,28 +92,8 @@ pub(crate) fn remark(browser: Browser) -> Option<String> {
     let opened = local_app_data().ok()?.join(data).exists();
     let name = browser.name();
     opened.then(|| {
-        format!("Toto konto už {name} otvorilo, domovskú stránku si v ňom preto nastav sám")
+        format!("{name} už v tomto konte bežal, domovskú stránku si v ňom preto nastav sám")
     })
-}
-
-/// Po zmazanej politike uprace aj prázdny kľúč. Firefox by inak podľa neho ešte hlásil, že ho niekto
-/// spravuje.
-pub(crate) fn tidy(hive: Hive, key: &str) -> Result<(), SystemError> {
-    let root = Browser::ALL
-        .map(Browser::policies)
-        .into_iter()
-        .find(|root| {
-            let start = key.get(..root.len());
-            start.is_some_and(|start| start.eq_ignore_ascii_case(root))
-        });
-    let (Some(root), mut key) = (root, key) else {
-        return Ok(());
-    };
-    while key.len() >= root.len() {
-        delete_empty(hive, key)?;
-        key = key.rsplit_once('\\').map_or("", |(parent, _)| parent);
-    }
-    Ok(())
 }
 
 /// Či tento stav podľa niektorého záznamu v počítači zapísala ZORA.

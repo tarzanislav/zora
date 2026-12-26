@@ -140,9 +140,6 @@ impl System for ThisComputer {
         match (place, state) {
             (Place::Registry { hive, key, value }, State::Registry(data)) => {
                 registry::write(*hive, key, value, data.as_ref())?;
-                if data.is_none() {
-                    browsers::tidy(*hive, key)?;
-                }
                 desktop::icons_changed(*hive, key)
             }
             (Place::Service(name), State::Service(state)) => service::write(name, state),

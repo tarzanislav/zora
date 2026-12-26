@@ -40,8 +40,20 @@ function MaAplikaciu([string] $rodina) {
     $pocet -gt 0
 }
 $pozadie = $katalog | ForEach-Object { $_.'background-app'.package } | Where-Object { $_ -and (MaAplikaciu $_) }
+# Odkazy a domovská stránka z príkladov v katalógu: kam ich čaká prehliadač, je tu napísané nezávisle od ZORY.
+$odkazy = '[{"toplevel_name":"Moje odkazy"},{"name":"Example","url":"https://example.com/"}]'
+$domov = 'https://www.google.sk'
+$prehliadace = @(
+    , ('HKLM:\SOFTWARE\Policies\Google\Chrome', 'ManagedBookmarks', $odkazy)
+    , ('HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'ManagedFavorites', $odkazy)
+    , ('HKLM:\SOFTWARE\Policies\Mozilla\Firefox', 'ManagedBookmarks', $odkazy)
+    , ('HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Homepage', 'URL', $domov)
+)
+$subory = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" | Where-Object { Test-Path $_ } | ForEach-Object { "$(Split-Path $_)\initial_preferences" }
 if ($Ciel) {
-    foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = DWord $($r.data.dword)" }
+    foreach ($p in $prehliadace) { "katalog $($p[0])\$($p[1]) = String $($p[2])" }
+    foreach ($s in $subory) { "katalog $s = $domov False True 4 $domov" }
+    foreach ($r in $register) { "katalog $($r.hive)\$($r.key)\$($r.value) = $(if ($null -ne $r.data.string) { "String $($r.data.string)" } else { "DWord $($r.data.dword)" })" }
     foreach ($s in $sluzby) { "katalog sluzba $($s.name) = Disabled Stopped" }
     foreach ($b in $pozadie) { "pozadie $b = 1 1 1 0 0" }
     exit 0
@@ -90,6 +102,12 @@ $okna = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion'
 Hodnota 'zvuk pri spusteni' "$okna\Authentication\LogonUI\BootAnimation" 'DisableStartupSound'
 Hodnota 'zvuk pri spusteni v okne' "$okna\EditionOverrides" 'UserSetting_DisableStartupSound'
 
+foreach ($p in $prehliadace) { Hodnota "katalog $($p[0])\$($p[1])" $p[0] $p[1] }
+foreach ($s in $subory) {
+    $obsah = if (Test-Path $s) { Get-Content $s -Raw | ConvertFrom-Json }
+    "katalog $s = $($obsah.homepage) $($obsah.homepage_is_newtabpage) $($obsah.browser.show_home_button) $($obsah.session.restore_on_startup) $($obsah.session.startup_urls -join ' ')"
+    "subor $s = $(if ($obsah) { (Get-FileHash $s).Hash } else { 'nie je' })"
+}
 foreach ($r in $register) { Hodnota "katalog $($r.hive)\$($r.key)\$($r.value)" "$($r.hive):\$($r.key)" $r.value }
 # Všetko, čo je v dotknutých kľúčoch politík; zápis vedľa by sa tu ukázal.
 foreach ($kluc in $register | Where-Object { $_.hive -eq 'HKLM' -and $_.key -like 'SOFTWARE\Policies\*' } | ForEach-Object key | Sort-Object -Unique) {

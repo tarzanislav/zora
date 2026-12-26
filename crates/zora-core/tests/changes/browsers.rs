@@ -18,7 +18,7 @@ const HOMEPAGE: &str = "pocitac.domovska-stranka";
 
 /// Príklad z katalógu tak, ako ho má dostať prehliadač.
 const POLICY: &str =
-    r#"[{"toplevel_name":"Moje odkazy"},{"name":"Príklad","url":"https://example.com/"}]"#;
+    r#"[{"toplevel_name":"Moje odkazy"},{"name":"Example","url":"https://example.com/"}]"#;
 
 const FILE: &str = r#"{
   "browser": {
@@ -261,7 +261,7 @@ fn addresses_and_names_stay_out_of_the_log() {
     };
     let links = words(&system, find(&catalog, LINKS));
     let first = &links[0];
-    assert_eq!(first.to_string(), "odkazy, Chrome: žiadne → 1 odkaz");
+    assert_eq!(first.to_string(), "odkazy v Chrome: žiadne → 1 odkaz");
     let homepage = words(&system, find(&catalog, HOMEPAGE));
     assert_eq!(homepage[0].to, "https://www.google.sk");
     assert_eq!(
@@ -279,7 +279,7 @@ fn addresses_and_names_stay_out_of_the_log() {
     system.set(&firefox, text(nested));
     assert_eq!(
         today(&system, Named::Links).unwrap(),
-        "Chrome, Edge: priečinok „Moje odkazy“ – Príklad; Firefox: priečinok „X“ – A, B"
+        "Chrome, Edge: priečinok „Moje odkazy“ – Example; Firefox: priečinok „X“ – A, B"
     );
     let words = Words {
         catalog: &catalog,
@@ -288,11 +288,11 @@ fn addresses_and_names_stay_out_of_the_log() {
     let values = words.values(&firefox, &text(nested));
     assert_eq!(
         values,
-        [("odkazy, Firefox".to_owned(), "2 odkazy".to_owned())]
+        [("odkazy vo Firefoxe".to_owned(), "2 odkazy".to_owned())]
     );
     // Rovnaký počet, iný obsah.
     let changed = words.describe(&firefox, &text(nested), &text(&nested.replace('B', "C")));
-    assert_eq!(changed, ["odkazy, Firefox: 2 odkazy → 2 odkazy (iné)"]);
+    assert_eq!(changed, ["odkazy vo Firefoxe: 2 odkazy → 2 odkazy (iné)"]);
 }
 
 #[test]

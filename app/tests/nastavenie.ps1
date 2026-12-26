@@ -111,12 +111,25 @@ try {
     Napis 'Nový názov počítača' 'PC-01'
     $null = Pockaj 'názov sa zaškrtne sám' { JeZaskrtnute 'Názov počítača' } 10
     # Aj voľby, ktoré vopred zaškrtnuté nie sú, a názov disku s diakritikou by prešiel, s dvojbodkou nie.
-    foreach ($volba in ('^Súkromie', 'Diagnostické údaje na minimum'), ('^Plocha', 'Bez priehľadnosti')) {
+    foreach ($volba in ('^Súkromie', 'Diagnostické údaje na minimum'), ('^Plocha', 'Bez priehľadnosti'), ('^Prehliadače', 'Chrome bez ponúk a behu na pozadí')) {
         Stlac (Tlacidlo $volba[0])
         $policko = Pockaj $volba[1] { Policko $volba[1] } 10
         $policko.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
         $null = Pockaj "zaškrtnuté $($volba[1])" { JeZaskrtnute $volba[1] } 10
     }
+    # Odkazy riadok po riadku; adrese bez začiatku ho okno doplní.
+    Napis 'Názov odkazu 1' 'Example'
+    $null = Pockaj 'dôvod pri chýbajúcej adrese' { MaText '^Odkaz č\. 1: chýba adresa' } 10
+    Napis 'Adresa odkazu 1' 'example.com/'
+    $null = Pockaj 'odkazy sa zaškrtnú samy' { JeZaskrtnute 'Vlastné odkazy' } 10
+    Napis 'Adresa domovskej stránky' 'https://www.google.sk'
+    $null = Pockaj 'stránka sa zaškrtne sama' { JeZaskrtnute 'Domovská stránka' } 10
+    # Predvolený prehliadač: ZORA iba otvorí správne miesto.
+    Stlac (Tlacidlo '^Chrome ako predvolený prehliadač')
+    $null = Pockaj 'Nastavenia prehliadača Chrome' {
+        $uia::RootElement.FindAll($dieta, (Podmienka $uia::NameProperty 'Settings')) | Where-Object { $_.FindFirst($vsade, (Podmienka $uia::NameProperty 'Make Google Chrome your default browser')) }
+    } 40
+    Get-Process SystemSettings -ErrorAction SilentlyContinue | Stop-Process -Force
     Stlac (Tlacidlo '^Počítač')
     $null = Pockaj 'dnešný názov disku' { (Texty) -contains "Dnes: $disk" } 10
     Napis 'Nový názov disku' 'C:'
@@ -154,6 +167,7 @@ try {
     Over ((StavPocitaca) -eq $po) "pohľad do okien Windows niečo zmenil, skúška je chybná: $(Rozdiel $po (StavPocitaca))"
     $textNastavenia = Log 'Hotovo'
     foreach ($cast in '(?m)^Windows: 11 ', '(?m)^Procesor: ', '(?m)^(Slabší|Bežný|Výkonný) počítač: ') { Over ($textNastavenia -match $cast) "v zázname chýba prehľad počítača: $textNastavenia" }
+    foreach ($tajne in 'example', 'google', 'Moje odkazy') { Over (-not $textNastavenia.Contains($tajne, 'OrdinalIgnoreCase')) "v zázname je $tajne" }
     # Iba či sa ponúka. Stlačiť ho skúška nesmie, reštart by ju ukončil.
     $null = Tlacidlo '^Reštartovať teraz$'
     Over (@(Zaznamy).Count -eq 1 -and @(ZaznamyKonta).Count -eq 1) 'má byť jeden záznam na vrátenie pre počítač a jeden pre konto'

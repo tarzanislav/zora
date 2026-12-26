@@ -129,6 +129,7 @@ function addGroup({ name, settings: views, programs, cleanup }) {
     section.append(element("div", "under", remove, added.download));
   }
   if (cleanup) addCleanup(added, cleanup);
+  if (views.some(({ field }) => field?.what === "homepage")) section.append(defaultBrowser());
   button.addEventListener("click", () => {
     pick(added.settings[0]);
     list.scrollTop = 0;
@@ -191,27 +192,35 @@ function addSetting(view, group, place) {
 /** Pole pod voľbou. Dobrý text voľbu sám zaškrtne, pri zlom je hneď vidno prečo. */
 function addField(setting) {
   const { id, field: about } = setting.view;
-  const field = element("input");
-  field.type = "text";
-  field.autocomplete = "off";
-  field.spellcheck = false;
-  field.placeholder = `napríklad ${about.example}`;
-  field.setAttribute("aria-label", about.label);
   const today = element("span", "today");
   today.id = `today-${id}`;
   const help = element("p", "help", about.hint);
   help.id = `help-${id}`;
   help.setAttribute("aria-live", "polite");
-  field.setAttribute("aria-describedby", `${today.id} ${help.id}`);
-  setting.row.append(element("div", "entry", field, today, help));
-  Object.assign(setting, { field, today, help });
-
-  field.addEventListener("focus", () => pick(setting));
-  field.addEventListener("input", () => {
+  const changed = () => {
     setting.finding = undefined;
     setting.chosen = true;
     judge();
-  });
+  };
+  let field;
+  if (about.what === "links") field = linksField(changed, help);
+  else {
+    field = textInput(about.label, `napríklad ${about.example}`);
+    field.setAttribute("aria-describedby", `${today.id} ${help.id}`);
+    field.addEventListener("input", changed);
+  }
+  if (about.what === "homepage") {
+    field.addEventListener("change", () => {
+      const whole = complete(field.value.trim());
+      if (whole === field.value) return;
+      field.value = whole;
+      changed();
+    });
+  }
+  const entry = element("div", "entry", field.editor ?? field, today, help);
+  entry.addEventListener("focusin", () => pick(setting));
+  setting.row.append(entry);
+  Object.assign(setting, { field, today, help });
 }
 
 /** Polia sieťového disku. O tom, čo je v nich zle a ktoré písmená sú voľné, rozhoduje program. */
@@ -855,13 +864,16 @@ function refresh() {
 
 function refreshField({ view, field, today, help, finding }) {
   const wrong = finding.kind === "invalid";
-  const text = wrong ? finding.reason : view.field.hint;
+  const about = [finding.reason, ...finding.left_out].filter(Boolean).map(ended).join(" ");
+  const text = wrong || (field.show && field.value && about) ? about : view.field.hint;
   // Čítačka číta zmenu, rovnaký text preto nesmie vyzerať ako nový.
   if (help.textContent !== text) help.textContent = text;
   help.classList.toggle("wrong", wrong);
-  field.setAttribute("aria-invalid", wrong);
   today.textContent = finding.today ? `Dnes: ${finding.today}` : "";
-  field.readOnly = !applies({ finding });
+  if (field.show) return field.show(finding);
+  field.setAttribute("aria-invalid", wrong);
+  // Napísaný text sa musí dať zmeniť, aj keď sa ukázalo, že sa počítača netýka.
+  field.readOnly = !applies({ finding }) && !field.value;
   disable(field, field.readOnly);
 }
 

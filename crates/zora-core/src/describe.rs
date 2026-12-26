@@ -297,13 +297,13 @@ fn line<T: PartialEq + Copy, S: Into<String>>(
 /// Názov miesta pre človeka. Pri registri a službe ho pozná iba katalóg.
 fn name(place: &Place, operation: Option<&Operation>) -> String {
     if let Some((what, browser)) = browsers::at(place) {
-        let browser = browser.name();
+        let within = browser.within();
         return match (what, place) {
-            (Named::Links, _) => format!("odkazy, {browser}"),
+            (Named::Links, _) => format!("odkazy {within}"),
             (_, Place::InitialPreferences(_)) => {
-                format!("domovská stránka, {browser} pri prvom otvorení")
+                format!("domovská stránka {within} pri prvom otvorení")
             }
-            _ => format!("domovská stránka, {browser}"),
+            _ => format!("domovská stránka {within}"),
         };
     }
     let known = match place {

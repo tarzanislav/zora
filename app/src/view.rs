@@ -110,8 +110,8 @@ pub struct FieldView {
     example: String,
     /// Či text patrí iba jednému počítaču, takže do spoločného profilu nepatrí.
     unique: bool,
-    /// Či je to zoznam odkazov; stránka ho posiela ako JSON.
-    links: bool,
+    /// Čo doň patrí; zoznam odkazov má vlastné polia a stránka ho posiela ako JSON.
+    what: Named,
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -285,7 +285,7 @@ pub fn setting_view(setting: &Setting) -> SettingView {
             hint: field.hint.clone(),
             example: field.example.clone(),
             unique: field.name == Named::Computer,
-            links: field.name == Named::Links,
+            what: field.name,
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
         slow: (setting.operations.iter()).any(|own| matches!(own, Operation::Special(_))),

@@ -234,6 +234,7 @@ function IbaSystemove([string] $subor) {
 # vylučuje, sa s ňou naraz nastaviť nedá.
 $katalog = 'pocitac', 'konto' | ForEach-Object { (Get-Content "$PSScriptRoot/../../../catalog/$_.json" -Raw | ConvertFrom-Json).settings } | Where-Object { $_.id -ne 'konto.sietovy-disk' -and -not $_.excludes }
 $texty = @{ 'pocitac.skupina' = 'SKUPINA'; 'pocitac.nazov' = 'PC-01'; 'pocitac.nazov-disku' = 'WIN11' }
+foreach ($id in 'pocitac.odkazy', 'pocitac.domovska-stranka') { $texty[$id] = (($katalog | Where-Object id -EQ $id).operations.text | Where-Object { $_ }).example }
 $vsetky = @{ set = @($katalog | Where-Object scope -EQ 'computer' | ForEach-Object { [ordered]@{ id = $_.id; text = $texty[$_.id] } }) } | ConvertTo-Json -Depth 4 -Compress
 
 # ---- Zora.exe ----
@@ -546,7 +547,7 @@ if ($Cli) {
         "$(($pred -split "`n" -match '^(ikony|zvuky)').Count) riadkov registra konta"
     }
     Skuska 'celý katalóg naraz: nastavenie, nezávislé overenie, druhý beh a presné vrátenie' {
-        $prikaz = "& $program\zora-cli.exe nastav $(($katalog.id | ForEach-Object { if ($texty[$_]) { "$_=$($texty[$_])" } else { $_ } }) -join ' ') --naozaj"
+        $prikaz = "& $program\zora-cli.exe nastav $(($katalog.id | ForEach-Object { if ($texty[$_]) { "'$_=$($texty[$_])'" } else { $_ } }) -join ' ') --naozaj"
         $vsetko = { @(& pwsh -NoProfile -File $stav) }
         Restart-Service RemoteRegistry
         $pred = & $vsetko
@@ -604,7 +605,10 @@ if ($Cli) {
     Skuska 'skrytá časť zlý, chýbajúci ani cudzí text neprijme a nezmení nič' {
         $skupina = (Get-CimInstance Win32_ComputerSystem).Workgroup
         $zle = '"pocitac.nazov","text":"PC 01"', '"pocitac.nazov","text":null', '"pocitac.nazov","text":"1234567890123456"', '"pocitac.pomoc-na-dialku","text":"PC-01"',
-            '"pocitac.nazov-disku","text":"C:"', '"pocitac.nazov-disku","text":"a\u202eb"', "`"pocitac.nazov`",`"text`":`"$skupina`"", "`"pocitac.skupina`",`"text`":`"$env:COMPUTERNAME`""
+            '"pocitac.nazov-disku","text":"C:"', '"pocitac.nazov-disku","text":"a\u202eb"', "`"pocitac.nazov`",`"text`":`"$skupina`"", "`"pocitac.skupina`",`"text`":`"$env:COMPUTERNAME`"",
+            '"pocitac.domovska-stranka","text":"file:///C:/a.exe"', '"pocitac.domovska-stranka","text":"https://a@example.com"', '"pocitac.odkazy","text":"[]"',
+            '"pocitac.odkazy","text":"{\"priecinok\":\"A\",\"zoznam\":[{\"nazov\":\"a\",\"adresa\":\"javascript:1\"}]}"',
+            '"pocitac.odkazy","text":"{\"priecinok\":\"A\",\"zoznam\":[{\"nazov\":\"a\",\"adresa\":\"https://example.com\",\"kluc\":\"SOFTWARE\"}]}"'
         foreach ($text in $zle) {
             $odpoved = try { Rozhovor "$program\zora-cli.exe" "{`"set`":[{`"id`":`"pocitac.edge-na-pozadi`",`"text`":null},{`"id`":$text}]}" | Out-String } catch { "$_" }
             Over ($odpoved -match 'skončila predčasne') "$text prešlo: $odpoved"
