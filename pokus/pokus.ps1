@@ -129,7 +129,8 @@ function SkusChromium([string] $meno, [string] $exe, [string] $proces, [string] 
     Snimka "$meno-$co-zalozky"
     $ws = Karta $port "${schema}://newtab"
     Start-Sleep 6
-    "[$meno $co] nová karta: $(("" + (Zisti $ws $hlboko)))"
+    $text = Zisti $ws $hlboko
+    "[$meno $co] nová karta: $text"
     Snimka "$meno-$co-nova-karta"
     Prvky $proces "$meno $co"
 }
