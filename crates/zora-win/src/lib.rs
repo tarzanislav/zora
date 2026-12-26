@@ -32,6 +32,7 @@ pub mod hash;
 pub mod installed;
 pub mod launch;
 mod library;
+pub mod measure;
 pub mod names;
 mod network;
 pub mod packages;

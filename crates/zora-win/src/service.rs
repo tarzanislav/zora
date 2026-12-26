@@ -5,19 +5,20 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_DEPENDENT_SERVICES_RUNNING, ERROR_SERVICE_ALREADY_RUNNING,
+    ERROR_DEPENDENT_SERVICES_RUNNING, ERROR_MORE_DATA, ERROR_SERVICE_ALREADY_RUNNING,
     ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SERVICE_NOT_ACTIVE,
     ERROR_SUCCESS,
 };
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
-    OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW,
-    QueryServiceStatus, SC_HANDLE, SC_MANAGER_CONNECT, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG,
-    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP, SERVICE_DELAYED_AUTO_START_INFO,
-    SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
-    SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS,
-    SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED,
-    StartServiceW,
+    EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
+    QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatus, SC_ENUM_PROCESS_INFO, SC_HANDLE,
+    SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE, SERVICE_AUTO_START,
+    SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP,
+    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_NO_CHANGE,
+    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_START_PENDING,
+    SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING,
+    SERVICE_STOPPED, SERVICE_WIN32, StartServiceW,
 };
 use zora_core::catalog::ServiceStart;
 use zora_core::state::{ServiceState, State};
@@ -62,6 +63,44 @@ pub(crate) fn write(name: &str, state: &ServiceState) -> Result<(), SystemError>
     }
 }
 
+/// Koľko služieb práve beží, bez ovládačov.
+pub(crate) fn running() -> Result<u32, SystemError> {
+    let manager = Handle::manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)?;
+    // Zoznam príde naraz alebo po častiach; typ u64 zaručí zarovnanie jeho štruktúr.
+    let mut buffer = vec![0_u64; 8 * 1024];
+    let (mut total, mut resume) = (0, 0);
+    loop {
+        let (mut needed, mut returned) = (0, 0);
+        // SAFETY: správca je otvorený, `buffer` je zarovnaný a dĺžka v bajtoch je skutočná, ostatné sú
+        // miesta na výsledok; nulová skupina znamená všetky služby.
+        let done = unsafe {
+            EnumServicesStatusExW(
+                manager.0,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_ACTIVE,
+                buffer.as_mut_ptr().cast(),
+                size_of_val(&buffer[..]) as u32,
+                &mut needed,
+                &mut returned,
+                &mut resume,
+                ptr::null(),
+            )
+        };
+        let code = if done == 0 {
+            last_code()
+        } else {
+            ERROR_SUCCESS
+        };
+        total += returned;
+        match code {
+            ERROR_SUCCESS => return Ok(total),
+            ERROR_MORE_DATA if returned > 0 => {}
+            code => return Err(error(code)),
+        }
+    }
+}
+
 fn missing(name: &str) -> String {
     format!("služba {name} na tomto počítači nie je")
 }
@@ -85,12 +124,17 @@ impl Handle {
         }
     }
 
+    /// Otvorí správcu služieb iba s právami `access`.
+    fn manager(access: u32) -> Result<Self, SystemError> {
+        // SAFETY: nulové ukazovatele znamenajú tento počítač a jeho aktívnu databázu služieb.
+        let manager = unsafe { OpenSCManagerW(ptr::null(), ptr::null(), access) };
+        Self::new(manager).map_err(error)
+    }
+
     /// Otvorí službu iba s právami `access`; `None`, keď neexistuje.
     fn service(name: &str, access: u32) -> Result<Option<Self>, SystemError> {
         let name = wide(name)?;
-        // SAFETY: nulové ukazovatele znamenajú tento počítač a jeho aktívnu databázu služieb.
-        let manager = unsafe { OpenSCManagerW(ptr::null(), ptr::null(), SC_MANAGER_CONNECT) };
-        let manager = Self::new(manager).map_err(error)?;
+        let manager = Self::manager(SC_MANAGER_CONNECT)?;
         // SAFETY: správca je otvorený a `name` je ukončený nulou.
         let service = unsafe { OpenServiceW(manager.0, name.as_ptr(), access) };
         match Self::new(service) {

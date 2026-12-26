@@ -133,7 +133,7 @@ fn usable_memory() -> Option<u64> {
     (done != 0).then_some(status.ullTotalPhys)
 }
 
-fn disk() -> Option<(u64, u64)> {
+pub(crate) fn disk() -> Option<(u64, u64)> {
     files::space(&volume::root().ok()?)
 }
 
