@@ -2,12 +2,17 @@ name: Programy zo zoznamu
 
 # Sťahuje pravé súbory od vydavateľov, dokopy viac než gigabajt. Celý zoznam preto skúša iba raz
 # týždenne a na požiadanie; vtedy zistí aj to, že vydavateľ súbor na tej istej adrese vymenil alebo
-# zmazal. Pri zmene na vetve skúša iba programy, ktoré sa zmenili.
+# zmazal. Pri zmene na vetve skúša iba programy, ktoré sa zmenili, a Chrome: ten nemá pevný odtlačok
+# a rozhoduje o ňom kód.
 on:
   push:
     branches: ['skuska/**']
     paths:
       - catalog/programy.json
+      - crates/zora-core/src/programs/latest.rs
+      - crates/zora-helper/src/supply.rs
+      - crates/zora-win/src/package.rs
+      - crates/zora-win/src/trust.rs
       - crates/zora-cli/tests/zoznam.ps1
       - app/tests/programy.ps1
       - .github/workflows/programy.yml

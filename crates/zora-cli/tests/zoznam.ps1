@@ -1,8 +1,9 @@
 # Pravé programy zo zoznamu catalog/programy.json na skutočnom Windows: čo dá server vydavateľa, kto
 # to podpísal, či sa program naozaj nainštaluje do svojho priečinka a odinštaluje a čo okrem seba
 # v počítači zmení. Púšťa ju .github/workflows/programy.yml: celý zoznam raz týždenne a na požiadanie,
-# s -Predtym iba to, čo sa oproti staršiemu zoznamu zmenilo, a s -Iba vymenované označenia. Každý súbor
-# sa stiahne raz a stiahne ho sama ZORA, aby sa servery vydavateľov nezaťažovali.
+# s -Predtym iba to, čo sa oproti staršiemu zoznamu zmenilo, a program bez pevného odtlačku, s -Iba
+# vymenované označenia. Každý súbor sa stiahne raz a stiahne ho sama ZORA, aby sa servery vydavateľov
+# nezaťažovali.
 #
 # Mení Windows, preto patrí iba na jednorazový stroj.
 param([Parameter(Mandatory)] [string] $Cli, [string] $Predtym, [string] $Iba)
@@ -27,7 +28,7 @@ $najmensi = ($programy | Sort-Object size)[0].id
 if ($Iba) { $programy = @($programy | Where-Object id -In ($Iba.Split(' ') + $najmensi)) }
 elseif ($Predtym) {
     $stare = Zoznam $Predtym | ForEach-Object { $_ | ConvertTo-Json -Depth 5 -Compress }
-    $programy = @($programy | Where-Object { $_.id -eq $najmensi -or $stare -notcontains ($_ | ConvertTo-Json -Depth 5 -Compress) })
+    $programy = @($programy | Where-Object { $_.id -eq $najmensi -or $_.latest -or $stare -notcontains ($_ | ConvertTo-Json -Depth 5 -Compress) })
 }
 $zoznamy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
 

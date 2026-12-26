@@ -4,6 +4,8 @@
 $uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 $dobre = [Collections.Generic.List[string]]::new()
 $chyby = [Collections.Generic.List[string]]::new()
+# Číslo reči, ktorou sa skúška rozpráva so skrytou časťou; iné by odmietla hneď a skúška by nič neskúsila.
+$rec = [int] [regex]::Match((Get-Content "$PSScriptRoot/../../zora-helper/src/protocol.rs" -Raw), 'const VERSION: u32 = (\d+);').Groups[1].Value
 
 function Skuska([string] $nazov, [scriptblock] $telo) {
     try {
@@ -162,7 +164,7 @@ function Utok([string[]] $mena, [scriptblock] $obsah) {
             $sprava = ([Text.Encoding]::UTF8.GetString((Citaj ([BitConverter]::ToInt32($hlavicka, 0)))) | ConvertFrom-Json).message
             $spravy.Add($sprava)
             if ($sprava -eq 'ready') {
-                $ziadost = @{ version = 6; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
+                $ziadost = @{ version = $rec; message = @{ set = @($mena | ForEach-Object { [ordered]@{ id = "program.$_"; text = $null } }) } } | ConvertTo-Json -Depth 5 -Compress
                 $text = [Text.Encoding]::UTF8.GetBytes($ziadost)
                 Posli ([BitConverter]::GetBytes($text.Length) + $text)
             } elseif ($sprava -eq 'confirming') {
