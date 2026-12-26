@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
@@ -526,10 +526,10 @@ impl Source for Server {
     }
 
     fn verify(&self, program: &Program, file: &File, _: &Path) -> Result<Program, String> {
+        // Prečítaný ostane na konci, rovnako ako po overení vo Windows.
         let mut content = Vec::new();
         let mut file = file;
         file.read_to_end(&mut content)
-            .and_then(|_| file.rewind())
             .map_err(|error| error.to_string())?;
         program.verify(&Signed(content))
     }

@@ -318,14 +318,16 @@ fn question<'a>(programs: impl Iterator<Item = &'a Program>) -> String {
     )
 }
 
+/// Program, ktorý sa môže spustiť, a chránený priečinok s jeho overeným súborom.
+type Checked<'a> = (Cow<'a, Program>, Box<dyn Vault>);
+
 /// Vypýta si obsah programu do nového chráneného priečinka a overí ho. Vráti program aj s verziou, ktorá je
 /// v súbore. Vonkajšia chyba znamená koniec spojenia.
-#[allow(clippy::type_complexity)]
 fn fetch<'a>(
     window: &mut Window<'_>,
     workshop: &mut dyn Workshop,
     program: &'a Program,
-) -> io::Result<Result<(Cow<'a, Program>, Box<dyn Vault>), String>> {
+) -> io::Result<Result<Checked<'a>, String>> {
     let vault = workshop.vault().and_then(|mut vault| {
         vault.create(&program.file_name())?;
         Ok(vault)

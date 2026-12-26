@@ -186,6 +186,7 @@ impl<'a> Shop<'a> {
         };
         if program.latest.is_some() {
             let exact = self.source.verify(program, &file, path)?;
+            file.rewind().map_err(|error| error.to_string())?;
             note(program, Step::Verified(exact.version));
             return Ok(Some(file));
         }
