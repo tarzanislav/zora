@@ -67,11 +67,26 @@ function Otvor([string] $nazov, [string] $subor) {
     }
 }
 
+# Otvorí každý prehliadač a overí, čo ukázal. Chyba jedného nezastaví ostatné.
+function VoVsetkych([scriptblock] $over) {
+    $zle = foreach ($nazov in $prehliadace.Keys) {
+        try {
+            $vidno, $stranka = Otvor $nazov $prehliadace[$nazov]
+            & $over
+        } catch { "${nazov}: $_" }
+    }
+    Over (-not $zle) ($zle -join "`n")
+}
+
 try {
     foreach ($nazov in $prehliadace.Keys) { Over (Test-Path $prehliadace[$nazov]) "na stroji chýba $nazov" }
     New-Item -ItemType Directory $praca | Out-Null
     Copy-Item $Zora "$praca\Zora.exe"
     Copy-Item $Cli "$praca\zora-cli.exe"
+    # Sprievodca Edge by pri prvom otvorení zakryl celé okno; vypína ho iná voľba ZORY.
+    $politika = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
+    if (-not (Test-Path $politika)) { New-Item -Force $politika | Out-Null }
+    Set-ItemProperty $politika HideFirstRunExperience 1 -Type DWord
     $pred = StavPocitaca
     Over $pred.EndsWith('kód 0') "stav počítača sa nedá odčítať: $pred"
 
@@ -86,10 +101,7 @@ try {
     [ordered]@{ format = 1; volby = $volby } | ConvertTo-Json -Depth 9 | Set-Content "$praca\Odkazy.json"
 
     # ---- odkazy niekoho iného ostanú ----
-    $politika = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'
     $cudzie = '[{"toplevel_name":"Cudzie"},{"name":"A","url":"https://example.org/"}]'
-    $bola = Test-Path $politika
-    if (-not $bola) { New-Item -Force $politika | Out-Null }
     Set-ItemProperty $politika ManagedFavorites $cudzie
     $predCudzim, $pred = $pred, (StavPocitaca)
     $kod, $text = Nastav 'Odkazy'
@@ -109,10 +121,9 @@ try {
     $po = StavPocitaca
     $subory = @($po -split "`r?`n" -match "initial_preferences = $domov ")
     Over ($subory.Count -eq 2) "súbor pre prvé otvorenie nemá Chrome aj Edge: $(($po -split "`r?`n" -match 'initial_preferences') -join '; ')"
-    foreach ($nazov in $prehliadace.Keys) {
-        $vidno, $stranka = Otvor $nazov $prehliadace[$nazov]
-        Over $vidno "$nazov priečinok s odkazmi neukázal; $stranka"
-        Over $stranka.Contains($nadpis) "$nazov sa neotvoril na domovskej stránke; $stranka"
+    VoVsetkych {
+        Over $vidno "priečinok s odkazmi neukázal; $stranka"
+        Over $stranka.Contains($nadpis) "neotvoril sa na domovskej stránke; $stranka"
         $dobre.Add("$nazov $((Get-Item $prehliadace[$nazov]).VersionInfo.ProductVersion): priečinok na lište vidno, prvé otvorenie na domovskej stránke")
     }
     $kod, $text = Nastav 'Odkazy'
@@ -127,10 +138,7 @@ try {
     & "$praca\zora-cli.exe" vrat --naozaj | Out-Null
     Over ((StavPocitaca) -eq $po) 'vrátenie druhého zoznamu neobnovilo prvý'
     Vrat
-    foreach ($nazov in $prehliadace.Keys) {
-        $vidno, $stranka = Otvor $nazov $prehliadace[$nazov]
-        Over (-not $vidno -and -not $stranka.Contains($nadpis)) "$nazov po vrátení ešte ukazuje odkazy alebo stránku; $stranka"
-    }
+    VoVsetkych { Over (-not $vidno -and -not $stranka.Contains($nadpis)) "po vrátení ešte ukazuje odkazy alebo stránku; $stranka" }
     $dobre.Add('druhý beh nič nezmenil, nový zoznam nahradil starý, po vrátení prehliadače neukazujú ani odkazy, ani stránku')
 } catch {
     Oznam error 'Prehliadače' "$_`nprešlo:`n$($dobre -join "`n")`n$($_.ScriptStackTrace)"
