@@ -201,6 +201,35 @@ fn background_app_needs_a_family_name_and_an_account() {
     }
 }
 
+/// Druhý prehliadač dostane text z poľa tej istej voľby, bez neho by nebolo čo zapísať.
+#[test]
+fn text_for_another_browser_needs_its_field() {
+    let field = |name: &str, example: &str| {
+        format!(
+            r#"{{ "text": {{ "name": "{name}", "label": "Vzor", "hint": "Vzor", "example": "{example}" }} }}"#
+        )
+    };
+    let copy = r#"{ "browser": { "name": "homepage", "browser": "chrome" } }"#;
+    let homepage = field("homepage", "https://example.com");
+    let both = |first: &str, second: &str| {
+        one("computer", &format!("{first}, {second}"))
+            .replace(r#""recommended": true"#, r#""recommended": false"#)
+    };
+    assert!(load([("skuska.json", both(&homepage, copy).as_str())]).is_ok());
+    rejected(&one("computer", copy), "nemá vo voľbe svoje pole");
+    let links = copy.replace("homepage", "links");
+    rejected(&both(&homepage, &links), "nemá vo voľbe svoje pole");
+    let volume = copy.replace("homepage", "volume");
+    // Názov disku do prehliadača nepatrí ani s vlastným poľom, konto svoje politiky nezapíše.
+    for bad in [both(&field("volume", "A"), &volume), one("account", copy)] {
+        assert_eq!(problems(&bad).len(), 2);
+    }
+    let unknown = copy.replace("chrome", "iny");
+    rejected(&both(&homepage, &unknown), "unknown variant");
+    let wrong = field("homepage", "example.com");
+    rejected(&both(&wrong, copy), "príklad neprejde");
+}
+
 /// Program po štarte má každý počítač iný; súbor katalógu ho ani opísať nevie.
 #[test]
 fn startup_program_cannot_be_in_the_catalog() {
