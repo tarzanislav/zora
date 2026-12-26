@@ -35,28 +35,29 @@ function drawSummaryComparison(view) {
 
 /** Posledný výsledok v okienku návrhu. Po reštarte ho program pritom doplní. */
 async function loadComparison() {
-  const place = byId("comparison");
   let view;
   try {
     view = await invoke("comparison");
   } catch {
     // Bez porovnania je návrh celý aj tak.
   }
-  place.hidden = !view;
+  const place = byId("comparison");
+  place.replaceChildren();
   if (view) {
-    const parts = [element("p", "", view.when)];
-    if (view.rows.length) parts.push(comparisonTable(view.rows));
-    parts.push(...view.notes.map((note) => element("p", "", note)));
+    const text = (line) => element("p", "", line);
+    const table = (rows) => (rows.length ? [comparisonTable(rows)] : []);
+    const summary = element("summary", "", "Pred a po poslednom nastavení");
+    const result = element("details", "", summary, text(view.when), ...table(view.rows), ...view.notes.map(text));
     if (view.earlier?.[1].length) {
       const [when, rows] = view.earlier;
-      parts.push(element("h3", "", "Spolu so skorším nastavením"), element("p", "", when), comparisonTable(rows));
+      result.append(element("h3", "", "Spolu so skorším nastavením"), text(when), ...table(rows));
     }
-    byId("comparison-body").replaceChildren(...parts);
-  }
-  if (unfold && view) {
-    place.open = true;
-    place.firstElementChild.focus();
-    place.scrollIntoView({ block: "start" });
+    place.append(result);
+    if (unfold) {
+      result.open = true;
+      summary.focus();
+      result.scrollIntoView({ block: "start" });
+    }
   }
   unfold = false;
 }

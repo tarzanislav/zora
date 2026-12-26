@@ -1,9 +1,6 @@
 /* Pred a po: malá tabuľka v súhrne a v návrhu pre tento počítač. Farby má od vzhľadu. */
-#comparison-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
+#comparison details > :not(summary) {
+  margin-top: 8px;
 }
 
 #sheet-comparison:not(:empty) {
