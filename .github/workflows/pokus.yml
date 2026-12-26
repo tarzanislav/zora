@@ -1,0 +1,44 @@
+name: Pokus s prehliadačmi
+
+on:
+  push:
+    branches: ['skuska/pokus-prehliadace']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pokus-prehliadace
+  cancel-in-progress: true
+
+jobs:
+  okno:
+    name: Okno
+    runs-on: windows-11-arm
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Zostavenie
+        shell: bash
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p zora-app
+          cargo build -p zora-cli --locked
+      - name: Príprava stroja
+        shell: powershell
+        run: Set-Service RemoteRegistry -StartupType Automatic; Start-Service RemoteRegistry
+      - name: Okno a skrytá časť s právami správcu
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./crates/zora-cli/tests/skryta-cast.ps1 -Cli target/debug/zora-cli.exe
+      - name: Okno nastavuje, vracia a píše záznam
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/nastavenie.ps1 -Zora target/release/Zora.exe
