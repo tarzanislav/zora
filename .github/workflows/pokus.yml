@@ -1,0 +1,38 @@
+name: Pokus s prehliadačmi
+
+on:
+  push:
+    branches: ['skuska/pokus-prehliadace']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pokus-prehliadace
+  cancel-in-progress: true
+
+jobs:
+  pokus:
+    name: Prehliadače
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Súbor pre prvé otvorenie
+        shell: pwsh
+        continue-on-error: true
+        run: ./app/tests/pokus-subor.ps1
+      - name: Zostavenie
+        shell: bash
+        run: |
+          rustup toolchain install
+          cargo build --release --locked -p zora-app
+          cargo build -p zora-cli --locked
+      - name: Prehliadače
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/prehliadace.ps1 -Zora target/release/Zora.exe -Cli target/debug/zora-cli.exe
