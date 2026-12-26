@@ -112,6 +112,8 @@ pub struct FieldView {
     unique: bool,
     /// Čo doň patrí; zoznam odkazov má vlastné polia a stránka ho posiela ako JSON.
     what: Named,
+    /// Začiatok, ktorý stránka doplní adrese, keď ho človek nenapísal. V stránke samej žiadna adresa nie je.
+    scheme: &'static str,
 }
 
 /// Skutočný stav jednej voľby, alebo ako dopadla.
@@ -286,6 +288,7 @@ pub fn setting_view(setting: &Setting) -> SettingView {
             example: field.example.clone(),
             unique: field.name == Named::Computer,
             what: field.name,
+            scheme: "https://",
         }),
         drive: setting.drive_example().map(ToOwned::to_owned),
         slow: (setting.operations.iter()).any(|own| matches!(own, Operation::Special(_))),

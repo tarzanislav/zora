@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{BrowserOperation, Hive, Operation, RegistryData, Setting, TextOperation};
-use crate::describe::count;
+use crate::describe::{count, name};
 use crate::names::{Named, is_invisible};
 use crate::state::{Place, State};
 use crate::system::{Reading, System, SystemError};
@@ -387,27 +387,34 @@ impl Setting {
             return Vec::new();
         };
         let replace = what == Named::Links && Links::parse(text).is_ok_and(|links| links.replace);
-        let is_foreign = |operation: &Operation, place: &Place| match system.read(place) {
+        let judge = |operation: &Operation, place: &Place| match system.read(place) {
             Ok(Reading::Found(now)) => {
-                !replace && is_taken(operation, &now) && !system.is_own(place, &now)
+                (!replace && is_taken(operation, &now) && !system.is_own(place, &now))
+                    .then_some("už to určil niekto iný, ZORA to nechá tak")
             }
-            // Údaj iného typu by ZORA nevedela vrátiť.
-            Err(SystemError::UnexpectedType) => true,
-            _ => false,
+            Err(SystemError::UnexpectedType) => {
+                Some("je tam údaj, ktorý by ZORA nevedela vrátiť, preto ho nechá tak")
+            }
+            _ => None,
         };
-        let judged = self.operations.iter().map(|operation| {
-            let place = operation.place()?;
-            let foreign = is_foreign(operation, &place);
-            Some((Browser::of(&place)?, foreign, filled(operation).is_some()))
+        let main = Browser::ALL.map(|browser| {
+            let place = place(what, browser);
+            let mut own = self.operations.iter().filter(|own| filled(own).is_some());
+            let own = own.find(|own| own.place().as_ref() == Some(&place))?;
+            Some((browser, name(&place, None), judge(own, &place)?))
         });
-        let judged: Vec<_> = judged.collect();
-        let whole = |browser| judged.contains(&Some((browser, true, true)));
-        let reasons = judged.iter().map(|judged| {
-            let (browser, foreign, _) = (*judged)?;
-            (foreign || whole(browser)).then(|| {
-                let name = browser.name();
-                format!("{name}: už to určil niekto iný, ZORA to nechá tak")
-            })
+        let reasons = self.operations.iter().map(|operation| {
+            let place = operation.place()?;
+            let browser = Browser::of(&place);
+            let whole = main
+                .iter()
+                .flatten()
+                .find(|(own, ..)| Some(*own) == browser);
+            let (name, why) = match whole {
+                Some((_, name, why)) => (name.clone(), *why),
+                None => (name(&place, Some(operation)), judge(operation, &place)?),
+            };
+            Some(format!("{name}: {why}"))
         });
         reasons.collect()
     }

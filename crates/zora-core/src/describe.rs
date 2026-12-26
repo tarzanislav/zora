@@ -295,7 +295,7 @@ fn line<T: PartialEq + Copy, S: Into<String>>(
 }
 
 /// Názov miesta pre človeka. Pri registri a službe ho pozná iba katalóg.
-fn name(place: &Place, operation: Option<&Operation>) -> String {
+pub(crate) fn name(place: &Place, operation: Option<&Operation>) -> String {
     if let Some((what, browser)) = browsers::at(place) {
         let within = browser.within();
         return match (what, place) {

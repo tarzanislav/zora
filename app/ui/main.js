@@ -200,10 +200,11 @@ function addField(setting) {
   const changed = () => {
     setting.finding = undefined;
     setting.chosen = true;
+    remark = "";
     judge();
   };
   let field;
-  if (about.what === "links") field = linksField(changed, help);
+  if (about.what === "links") field = linksField(about, changed, help);
   else {
     field = textInput(about.label, `napríklad ${about.example}`);
     field.setAttribute("aria-describedby", `${today.id} ${help.id}`);
@@ -211,7 +212,7 @@ function addField(setting) {
   }
   if (about.what === "homepage") {
     field.addEventListener("change", () => {
-      const whole = complete(field.value.trim());
+      const whole = complete(field.value.trim(), about.scheme);
       if (whole === field.value) return;
       field.value = whole;
       changed();

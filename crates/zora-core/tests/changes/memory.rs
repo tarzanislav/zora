@@ -12,6 +12,8 @@ use zora_core::system::{Reading, System, SystemError, Windows};
 pub enum Fault {
     /// Čítanie je odmietnuté.
     DenyRead,
+    /// Údaj je typu, ktorý ZORA nepozná.
+    StrangeType,
     /// Toľko zápisov prejde, ďalšie sú odmietnuté.
     DenyWritesAfter(u32),
     /// Zápis ohlási úspech, ale nič nezmení.
@@ -100,6 +102,9 @@ impl System for Memory {
         if self.faults.contains(&(place.clone(), Fault::DenyRead)) {
             return Err(SystemError::Denied);
         }
+        if self.faults.contains(&(place.clone(), Fault::StrangeType)) {
+            return Err(SystemError::UnexpectedType);
+        }
         Ok(match (self.get(place), place) {
             (Some(state), _) => Reading::Found(state.clone()),
             (None, Place::Registry { .. }) => Reading::Found(State::Registry(None)),
@@ -131,7 +136,7 @@ impl System for Memory {
             Some(Fault::NeverStarts) => {
                 broken = matches!(state, State::Service(new) if new.running == Some(true));
             }
-            Some(Fault::DenyRead) | None => {}
+            Some(Fault::DenyRead | Fault::StrangeType) | None => {}
         }
         let mut now = self.get(place).cloned();
         match (now.as_mut(), state) {

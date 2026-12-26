@@ -50,7 +50,7 @@ fn addresses_and_names_never_leave_the_window() {
     for part in [
         "odkazy v Edge: žiadne → 1 odkaz",
         "domovská stránka vo Firefoxe: nenastavená → vlastná adresa",
-        "časť sa vynechala: Chrome: už to určil niekto iný",
+        "časť sa vynechala: odkazy v Chrome: už to určil niekto iný",
     ] {
         assert!(log.contains(part), "chýba „{part}“: {log}");
     }

@@ -5,21 +5,21 @@
 
 const FOLDER = "Moje odkazy";
 
-/** Adresa bez začiatku ho dostane: ľudia ju píšu tak, ako ju vidia v prehliadači. */
-const complete = (text) => (!text || /^[a-z]+:/i.test(text) ? text : `https://${text}`);
+/** Adresa bez začiatku ho dostane od programu: ľudia ju píšu tak, ako ju vidia v prehliadači. */
+const complete = (text, scheme) => (!text || /^[a-z]+:/i.test(text) ? text : scheme + text);
 /** Server z adresy, náhradný názov odkazu. */
 const serverOf = (address) => address.replace(/^[a-z]+:\/\/(www\.)?/i, "").split(/[/?#]/)[0];
 
 /** Odkazy z textu: na riadku je adresa a pred ňou alebo za ňou môže byť názov. */
-function linksFrom(text) {
-  const pattern = /(?:https?:\/\/|www\.)[^\s"<>]+/gi;
+function linksFrom(text, scheme) {
+  const pattern = /(?:[a-z]+:\/\/|www\.)[^\s"<>]+/gi;
   const edges = /^[\s"<>()–|:;,-]+|[\s"<>()–|:;,-]+$/g;
   return text.split(/[\r\n]+/).flatMap((line) => {
     const whole = line.trim();
     const found = whole.match(pattern) ?? (/^[^\s.]+(\.[^\s.]+)+$/.test(whole) ? [whole] : []);
     const name = found.reduce((rest, one) => rest.replace(one, " "), whole).replace(edges, "");
     return found.map((one) => {
-      const address = complete(one.replace(/[.,;)]+$/, ""));
+      const address = complete(one.replace(/[.,;)]+$/, ""), scheme);
       const own = found.length === 1 && name ? name : serverOf(address);
       return { nazov: [...own].slice(0, 80).join(""), adresa: address };
     });
@@ -47,7 +47,7 @@ function quietButton(text, act) {
  * Polia so zoznamom odkazov. Pre zvyšok stránky je to jedno pole, ktorého `value` je celý zoznam v tej
  * istej podobe ako v profile; bez odkazov je prázdny.
  */
-function linksField(changed, help) {
+function linksField({ scheme }, changed, help) {
   const folder = textInput("Názov priečinka", FOLDER);
   const list = element("div", "rows");
   const replace = element("input");
@@ -56,7 +56,7 @@ function linksField(changed, help) {
   const many = element("textarea");
   many.rows = 4;
   many.setAttribute("aria-label", "Odkazy, každý na vlastnom riadku");
-  many.placeholder = "Počasie https://example.com/pocasie\nhttps://example.org";
+  many.placeholder = "Počasie www.example.com/pocasie\nwww.example.org";
   const adding = element("div", "many", many, quietButton("Pridať do zoznamu", () => {
     const text = many.value;
     many.value = "";
@@ -78,7 +78,7 @@ function linksField(changed, help) {
 
   function addRow(link) {
     const name = textInput("", "Názov");
-    const address = textInput("", "https://");
+    const address = textInput("", scheme);
     address.inputMode = "url";
     name.value = link?.nazov ?? "";
     address.value = link?.adresa ?? "";
@@ -94,7 +94,7 @@ function linksField(changed, help) {
     const row = { name, address, remove, line: element("div", "link", name, address, remove) };
     row.line.setAttribute("role", "group");
     address.addEventListener("change", () => {
-      address.value = complete(address.value.trim());
+      address.value = complete(address.value.trim(), scheme);
     });
     // Do jedného riadka sa viac adries nezmestí, rozdelia sa do vlastných.
     row.line.addEventListener("paste", (event) => {
@@ -120,7 +120,7 @@ function linksField(changed, help) {
 
   /** Pridá odkazy z textu za tie, ktoré už v zozname sú. */
   function insert(text) {
-    const found = linksFrom(text);
+    const found = linksFrom(text, scheme);
     keep(rows.filter(isFilled));
     found.forEach(addRow);
     if (!rows.length) addRow();
@@ -148,7 +148,7 @@ function linksField(changed, help) {
     get value() {
       const zoznam = rows.filter(isFilled).map(({ name, address }) => ({
         nazov: name.value.trim(),
-        adresa: complete(address.value.trim()),
+        adresa: complete(address.value.trim(), scheme),
       }));
       if (!zoznam.length) return "";
       const priecinok = folder.value.trim() || FOLDER;

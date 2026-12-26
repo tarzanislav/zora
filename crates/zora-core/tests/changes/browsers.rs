@@ -10,7 +10,7 @@ use zora_core::record::Record;
 use zora_core::revert::RevertOutcome;
 use zora_core::state::{MAX_TEXT, Place, State};
 
-use crate::memory::Memory;
+use crate::memory::{Fault, Memory};
 use crate::{find, outcome, places, real_catalog, undo};
 
 const LINKS: &str = "pocitac.odkazy";
@@ -123,7 +123,7 @@ fn browser_that_somebody_else_manages_is_left_alone() {
     assert_eq!(changed, [&rest[1..3], &rest[4..6]].concat());
     assert_eq!(
         reasons,
-        ["Chrome: už to určil niekto iný, ZORA to nechá tak"]
+        ["odkazy v Chrome: už to určil niekto iný, ZORA to nechá tak"]
     );
     let (result, record) = outcome(&mut system, links);
     assert_eq!(result, Outcome::Changed);
@@ -136,7 +136,8 @@ fn browser_that_somebody_else_manages_is_left_alone() {
     let system = Memory::new(vec![(bar, text("never"))]);
     let (status, reasons) = left_out(&system, links);
     assert!(matches!(status, Status::Change(changes) if changes.len() == 5));
-    assert_eq!(reasons.len(), 1);
+    let expected = "lišta záložiek vo Firefoxe: už to určil niekto iný, ZORA to nechá tak";
+    assert_eq!(reasons, [expected]);
 
     // Keď niekto určil všetko, voľba sa počítača netýka.
     let all = places(links).into_iter().take(3);
@@ -165,6 +166,13 @@ fn foreign_links_are_replaced_only_when_asked_and_come_back() {
     let undone = undo(&mut system, &catalog, &record);
     assert!(undone.iter().all(|one| *one == RevertOutcome::Restored));
     assert_eq!(system.get(&chrome()), Some(&foreign));
+
+    // Správca Firefoxu mohol použiť typ, ktorý by ZORA nevedela vrátiť. Ani na želanie ho neprepíše.
+    let firefox = policy(r"Mozilla\Firefox", "ManagedBookmarks");
+    let system = Memory::new(vec![]).with_fault(&firefox, Fault::StrangeType);
+    let (status, reasons) = left_out(&system, &links);
+    assert!(matches!(status, Status::Change(changes) if changes.len() == 4));
+    assert!(reasons.len() == 1 && reasons[0].contains("odkazy vo Firefoxe: je tam údaj"));
 }
 
 /// Druhý beh s iným zoznamom nahradí iba to, čo podľa záznamov zapísala ZORA.
@@ -228,7 +236,10 @@ fn foreign_file_is_only_completed_and_comes_back_exactly() {
         let system = Memory::new(vec![(place.clone(), file(foreign))]);
         let (status, reasons) = left_out(&system, homepage);
         assert!(matches!(status, Status::Change(changes) if changes.len() == 3));
-        assert!(reasons[0].starts_with("Chrome: "), "{foreign}: {reasons:?}");
+        assert!(
+            reasons[0].starts_with("domovská stránka v Chrome"),
+            "{foreign}: {reasons:?}"
+        );
     }
 }
 
