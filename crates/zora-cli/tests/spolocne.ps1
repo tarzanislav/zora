@@ -96,14 +96,18 @@ function CakajNaOkienko($proces, [int] $minut = 2) {
     }
     $okienko = NajdiOkienko
     Over ($okienko -ne [IntPtr]::Zero) 'okienko sa neukázalo'
-    Start-Sleep -Milliseconds 500
+    # Windows ho vytvorí skôr, než doň dá text; na zaťaženom stroji to trvá aj dlhšie.
     $text = ''
-    $cast = [IntPtr]::Zero
-    while (($cast = [Zora.Okienka]::FindWindowExW($okienko, $cast, 'Static', [NullString]::Value)) -ne [IntPtr]::Zero) {
-        $riadky = [Text.StringBuilder]::new(4096)
-        $null = [Zora.Okienka]::InternalGetWindowText($cast, $riadky, 4096)
-        $text += $riadky.ToString()
+    for ($i = 0; $i -lt 40 -and -not $text; $i++) {
+        Start-Sleep -Milliseconds 500
+        $cast = [IntPtr]::Zero
+        while (($cast = [Zora.Okienka]::FindWindowExW($okienko, $cast, 'Static', [NullString]::Value)) -ne [IntPtr]::Zero) {
+            $riadky = [Text.StringBuilder]::new(4096)
+            $null = [Zora.Okienka]::InternalGetWindowText($cast, $riadky, 4096)
+            $text += $riadky.ToString()
+        }
     }
+    Over ([bool] $text) 'okienko nemá text'
     $script:text = $text
     $okienko
 }
