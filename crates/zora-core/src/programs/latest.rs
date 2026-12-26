@@ -1,6 +1,6 @@
 //! Program bez pevného odtlačku. Jeho vydavateľ má iba adresu bez čísla verzie a súbor na nej pri každom
 //! vydaní vymení, takže odtlačok by o pár dní prestal platiť. Rozhoduje preto podpis a údaje v balíku MSI,
-//! v tomto poradí: dĺžka → platný podpis → kto podpísal a pod akým koreňom → pridaná značka → výrobok,
+//! v tomto poradí: dĺžka → platný podpis → kto podpísal a kto za neho ručí → pridaná značka → výrobok,
 //! kódy, procesor a verzia.
 //!
 //! Záruka je slabšia, taký súbor vopred nikto nevyskúšal. Výnimku má preto jediný program a ktorý to je,
@@ -15,13 +15,13 @@ use serde::Deserialize;
 use super::installed::{numbers, package_code};
 use super::{Kind, Program, Programs};
 
-/// Jediný program s touto výnimkou: označenie, server, meno v podpise, odtlačok koreňového certifikátu
-/// a kód, ktorý majú spoločný všetky verzie balíka.
+/// Jediný program s touto výnimkou: označenie, server, meno v podpise, odtlačok kľúča certifikačnej
+/// autority (DigiCert Trusted Root G4) a kód, ktorý majú spoločný všetky verzie balíka.
 const ONLY: [&str; 5] = [
     "program.chrome",
     "dl.google.com",
     "Google LLC",
-    "552f7bdcf1a7af9e6ce672017f4f12abf77240c78e761ac203d1d9d20ac89988",
+    "0246ff506d85b48538f7bbf4f4f8cebc022c488f976760d216a4725adc4cde72",
     "{C1DFDF69-5945-32F2-A35E-EE94C99C7CF4}",
 ];
 
@@ -46,9 +46,11 @@ pub struct Latest {
     pub product: String,
     /// Výrobca v balíku.
     pub manufacturer: String,
-    /// Odtlačok SHA-256 koreňového certifikátu, ku ktorému musí viesť podpis aj jeho časová pečiatka.
-    /// Samotné meno nestačí: konto si vie pridať vlastný dôveryhodný koreň a podpísať sa hocijakým.
-    pub root: String,
+    /// Odtlačok SHA-256 verejného kľúča certifikačnej autority, cez ktorú musí ísť podpis aj jeho časová
+    /// pečiatka. Samotné meno nestačí: konto si vie pridať vlastnú dôveryhodnú autoritu a podpísať sa
+    /// hocijakým. Je to kľúč, nie certifikát, lebo k tomu istému kľúču býva certifikátov viac a ktorý
+    /// z nich Windows použije, závisí od počítača.
+    pub authority: String,
     /// Procesor tohto počítača, pozri [`Programs::on`]. V zozname nie je.
     #[serde(skip)]
     pub processor: Processor,
@@ -71,10 +73,19 @@ pub struct Signature {
     pub name: String,
     /// Organizácia v certifikáte.
     pub organization: String,
-    /// Odtlačok koreňového certifikátu.
-    pub root: String,
-    /// Odtlačok koreňového certifikátu časovej pečiatky, ak ju podpis má.
-    pub stamp_root: Option<String>,
+    /// Kto certifikát vydal, od najbližšieho po koreň.
+    pub issuers: Vec<Authority>,
+    /// To isté o časovej pečiatke. Podpis bez nej má zoznam prázdny.
+    pub stamp_issuers: Vec<Authority>,
+}
+
+/// Certifikačná autorita v reťazi podpisu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authority {
+    /// Názov.
+    pub name: String,
+    /// Odtlačok SHA-256 jej verejného kľúča.
+    pub key: String,
 }
 
 /// Čo o sebe hovorí balík MSI.
@@ -162,13 +173,14 @@ impl Program {
                 signature.name
             ));
         }
-        if signature.root != latest.root {
+        let known = |chain: &[Authority]| chain.iter().any(|one| one.key == latest.authority);
+        if !known(&signature.issuers) {
             return Err(format!(
                 "súbor má podpis s menom {signer}, ale nevydala ho certifikačná autorita, ktorú ZORA \
                  pozná"
             ));
         }
-        if signature.stamp_root.as_ref() != Some(&latest.root) {
+        if !known(&signature.stamp_issuers) {
             return Err("súbor má podpis bez časovej pečiatky, ktorú ZORA pozná".to_owned());
         }
         match read_marks(&mut *file.content()?).map_err(|error| format!("súbor: {error}"))? {
@@ -277,11 +289,11 @@ pub(super) fn check(program: &Program, latest: &Latest, require: &mut dyn FnMut(
             &program.id,
             server,
             signer,
-            &latest.root,
+            &latest.authority,
             family.unwrap_or_default(),
         ] == ONLY,
         "pravidlá namiesto odtlačku smie mať iba program, ktorý určuje kód v latest.rs, a iba \
-         s jeho serverom, podpisom, koreňom a kódom balíka",
+         s jeho serverom, podpisom, autoritou a kódom balíka",
     );
     let arm = latest.url_arm64.strip_prefix("https://");
     let arm = arm.and_then(|rest| rest.split_once('/'));

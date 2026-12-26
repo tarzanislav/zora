@@ -13,7 +13,7 @@ mod validate;
 
 pub use age::{Age, Day};
 pub use installed::{Added, Entry, Found, Identity, Presence, uninstaller};
-pub use latest::{Evidence, Latest, Package, Processor, Signature};
+pub use latest::{Authority, Evidence, Latest, Package, Processor, Signature};
 
 use serde::Deserialize;
 

@@ -8,7 +8,7 @@ use crate::Outcome;
 /// Overí súbor `path` programu pre tento počítač, alebo pre iný procesor (`x64`, `arm64`).
 #[cfg(windows)]
 pub fn check(path: &Path, processor: Option<&str>) -> Result<Outcome, String> {
-    use zora_core::programs::{Evidence, Processor, embedded};
+    use zora_core::programs::{Authority, Evidence, Processor, embedded};
     use zora_win::files::lock_file;
     use zora_win::package::SignedPackage;
 
@@ -33,10 +33,17 @@ pub fn check(path: &Path, processor: Option<&str>) -> Result<Outcome, String> {
     let signer = package.signature().map_or_else(
         |reason| reason,
         |found| {
-            let stamp = found.stamp_root.unwrap_or_else(|| "žiadny".to_owned());
+            let chain = |chain: Vec<Authority>| {
+                let one = |one: Authority| format!("{} (kľúč {})", one.name, one.key);
+                let chain: Vec<_> = chain.into_iter().map(one).collect();
+                chain.join(" ← ")
+            };
             format!(
-                "podpísal {} ({}), koreň {}, koreň pečiatky {stamp}",
-                found.name, found.organization, found.root
+                "podpísal {} ({}) ← {}; časová pečiatka ← {}",
+                found.name,
+                found.organization,
+                chain(found.issuers),
+                chain(found.stamp_issuers)
             )
         },
     );

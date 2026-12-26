@@ -200,7 +200,10 @@ foreach ($jeden in $programy) {
         try { $okienko = CakajNaOkienko $proces 15 } catch {
             $preco = "$_"
             # Správcovi zoznamu pomôže vedieť, aký súbor je na serveri teraz.
-            if ($preco -match 'nie je ten|inej dĺžky') { Invoke-WebRequest $jeden.url -OutFile $subor; $preco += " Na serveri je $((Get-Item $subor).Length) bajtov, $((Get-FileHash $subor).Hash.ToLower())" }
+            if ($jeden.latest) {
+                Invoke-WebRequest $(if ($procesor -eq 'x64') { $jeden.url } else { $jeden.latest.url_arm64 }) -OutFile $subor
+                $preco += " Kontrola súboru, ktorý je na serveri teraz: $((cargo xtask package $subor $procesor) -join ' ')"
+            } elseif ($preco -match 'nie je ten|inej dĺžky') { Invoke-WebRequest $jeden.url -OutFile $subor; $preco += " Na serveri je $((Get-Item $subor).Length) bajtov, $((Get-FileHash $subor).Hash.ToLower())" }
             throw $preco
         }
         $stiahnute = [Math]::Round($hodiny.Elapsed.TotalSeconds)

@@ -244,13 +244,13 @@ Defender aj ostatné ochrany ostávajú zapnuté. Keď niektorá inštalátor za
 
 Google dáva balík Chrome iba na adrese bez čísla verzie a pri každom vydaní ho na nej vymení. Pevný odtlačok by o pár dní prestal platiť. Chrome má preto v zozname pravidlá (`latest`) a rozhoduje `crates/zora-core/src/programs/latest.rs`. **Záruka je slabšia:** pri ostatných programoch ide o presne ten súbor, ktorý niekto vyskúšal, tu o ktorýkoľvek dosť nový Chrome od Google. Okno to hovorí pri programe, v potvrdení aj v okienku skrytej časti.
 
-Výnimku má jediný program. Jeho označenie, server, meno v podpise, koreňový certifikát aj kód balíka sú priamo v kóde, zoznam ju inému dať nemôže; odmietne ho `cargo xtask catalog` aj program pri štarte.
+Výnimku má jediný program. Jeho označenie, server, meno v podpise, kľúč certifikačnej autority aj kód balíka sú priamo v kóde, zoznam ju inému dať nemôže; odmietne ho `cargo xtask catalog` aj program pri štarte.
 
 **Skrytá časť overuje vlastnú kópiu** v chránenom priečinku, a to v tomto poradí. Pri prvej chybe skončí a nič ďalšie už nečíta:
 
 1. Dĺžka: 100 až 500 MB. Pošle ju okno pred obsahom; mimo rozsahu sa spojenie ukončí.
 2. Podpis Authenticode cez Windows, výslovne ako podpis balíka MSI, a celá reťaz certifikátov bez jedinej výhrady. Výhrady, ktoré si konto vo Windows vie vypnúť, napríklad koniec platnosti, tu platia vždy.
-3. Meno aj organizácia v certifikáte sú presne `Google LLC` a reťaz sa končí presne tým koreňom, ktorý je v zozname (DigiCert Trusted Root G4). Ten istý koreň musí mať aj časová pečiatka.
+3. Meno aj organizácia v certifikáte sú presne `Google LLC` a reťaz ide cez certifikačnú autoritu s presne tým kľúčom, ktorý je v zozname (DigiCert Trusted Root G4). Cez tú istú musí ísť aj časová pečiatka. Porovnáva sa kľúč, nie certifikát: k tomu istému kľúču ich býva viac a ktorý Windows použije, závisí od počítača.
 4. V celom súbore nie sú pridané nastavenia inštalácie, pozri nižšie.
 5. Až teraz sa balík otvorí cez Windows Installer, iba ako databáza na čítanie. Názov výrobku, výrobca a `UpgradeCode` musia sedieť, balík musí byť pre procesor tohto počítača a verzia aspoň tá zo zoznamu.
 
@@ -259,7 +259,7 @@ Súbor je od prvého kroku až do konca inštalácie otvorený tak, že ho nikto
 | Kto a čo skúsi | Čo tomu bráni |
 |---|---|
 | Ovládne server Google alebo sieť | Bez platného podpisu Google súbor neprejde. Presmerovať sa pri Chrome nedá nikam, ani na iný server https. Kto by ovládol server, vie dať iný pravý Chrome, nie však starší než ten zo zoznamu. |
-| Podpíše súbor vlastným certifikátom s menom Google a jeho koreň pridá medzi dôveryhodné v konte alebo v počítači | Windows taký podpis označí za platný. ZORA nie, lebo pozná odtlačok koreňa. Počíta si ho z celého certifikátu sama. |
+| Podpíše súbor vlastným certifikátom s menom Google a pridá ho medzi dôveryhodné v konte alebo v počítači | Windows taký podpis označí za platný. ZORA nie, lebo pozná kľúč certifikačnej autority, a jeho odtlačok si počíta sama. |
 | Ukradne pravý kľúč Google | Podpis bude pravý. Okno zistí odvolaný certifikát, skrytá časť iba to, čo zakázal sám Windows, lebo na internet nechodí. **Kto má ukradnutý kľúč aj ovládnuté okno, prejde.** |
 | Podá iný program podpísaný Google, napríklad Chrome Beta | Nesedí názov výrobku ani `UpgradeCode`. |
 | Podá starší Chrome so známou chybou | Verzia je nižšia než v zozname. Medzi verziou zo zoznamu a dnešnou môže byť Chrome s chybou, ktorú už Google opravil; po inštalácii sa aktualizuje sám. Zoznam starne ako pri ostatných programoch, po 180 dňoch ZORA Chrome neinštaluje. |

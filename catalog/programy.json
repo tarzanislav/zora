@@ -54,7 +54,7 @@
         "sizes": [100000000, 500000000],
         "product": "Google Chrome",
         "manufacturer": "Google LLC",
-        "root": "552f7bdcf1a7af9e6ce672017f4f12abf77240c78e761ac203d1d9d20ac89988"
+        "authority": "0246ff506d85b48538f7bbf4f4f8cebc022c488f976760d216a4725adc4cde72"
       }
     },
     {

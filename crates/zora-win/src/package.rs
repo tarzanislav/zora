@@ -28,7 +28,7 @@ use windows_sys::Win32::System::ApplicationInstallationAndServicing::{
     MsiViewFetch, PID_TEMPLATE,
 };
 use windows_sys::core::{BOOL, GUID, PCSTR, PWSTR};
-use zora_core::programs::{Evidence, Package, Signature};
+use zora_core::programs::{Authority, Evidence, Package, Signature};
 use zora_core::system::SystemError;
 
 use crate::error::{check, wide};
@@ -132,19 +132,19 @@ fn signature(state: HANDLE) -> Option<Signature> {
     };
     let own = Certificates::new(signer(0)?)?;
     let first = own.get(0)?;
-    let stamp_root = match signer(1) {
-        None => None,
-        Some(stamp) => Some(Certificates::new(stamp)?.root()?),
+    let stamp_issuers = match signer(1) {
+        None => Vec::new(),
+        Some(stamp) => Certificates::new(stamp)?.issuers()?,
     };
     Some(Signature {
         name: attribute(first, szOID_COMMON_NAME)?,
         organization: attribute(first, szOID_ORGANIZATION_NAME)?,
-        root: own.root()?,
-        stamp_root,
+        issuers: own.issuers()?,
+        stamp_issuers,
     })
 }
 
-/// Reťaz certifikátov od podpisu po koreň.
+/// Reťaz certifikátov od toho, ktorým je súbor podpísaný, po koreň.
 struct Certificates<'a>(&'a CRYPT_PROVIDER_SGNR);
 
 impl<'a> Certificates<'a> {
@@ -165,14 +165,23 @@ impl<'a> Certificates<'a> {
         unsafe { found.pCert.as_ref() }
     }
 
-    /// Odtlačok koreňa. Počíta sa z celého certifikátu: hotový odtlačok si Windows ukladá k certifikátu
-    /// a ten môže pochádzať z konta.
-    fn root(&self) -> Option<String> {
-        let root = self.get(self.0.csCertChain.checked_sub(1)?)?;
-        // SAFETY: certifikát platí a má presne uvedenú dĺžku.
-        let bytes =
-            unsafe { std::slice::from_raw_parts(root.pbCertEncoded, root.cbCertEncoded as usize) };
-        sha256(bytes).ok()
+    /// Všetky certifikačné autority v reťazi. Odtlačok kľúča sa počíta z neho samého: hotové odtlačky si
+    /// Windows ukladá k certifikátu a ten môže pochádzať z konta.
+    fn issuers(&self) -> Option<Vec<Authority>> {
+        (1..self.0.csCertChain)
+            .map(|index| {
+                let certificate = self.get(index)?;
+                // SAFETY: údaje o certifikáte platia rovnako dlho ako on.
+                let about = unsafe { certificate.pCertInfo.as_ref() }?;
+                let key = &about.SubjectPublicKeyInfo.PublicKey;
+                // SAFETY: kľúč patrí certifikátu a má presne uvedenú dĺžku.
+                let key = unsafe { std::slice::from_raw_parts(key.pbData, key.cbData as usize) };
+                Some(Authority {
+                    name: attribute(certificate, szOID_COMMON_NAME).unwrap_or_default(),
+                    key: sha256(key).ok()?,
+                })
+            })
+            .collect()
     }
 }
 

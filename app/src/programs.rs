@@ -65,9 +65,9 @@ fn technical(program: &Program) -> Vec<String> {
     );
     if let Some(latest) = &program.latest {
         lines.push(format!(
-            "podpis {}, koreňový certifikát SHA-256 {}",
+            "podpis {}, kľúč certifikačnej autority SHA-256 {}",
             program.signer.as_deref().unwrap_or_default(),
-            latest.root
+            latest.authority
         ));
         lines.push(format!("najnižšia prijatá verzia {}", program.version));
     } else {

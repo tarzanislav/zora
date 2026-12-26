@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::io::Read;
 
 use zora_core::programs::{
-    EMBEDDED, Evidence, Package, Presence, Processor, Program, Programs, Signature, embedded, load,
+    Authority, EMBEDDED, Evidence, Package, Presence, Processor, Program, Programs, Signature,
+    embedded, load,
 };
 
 const CHROME: &str = "program.chrome";
@@ -28,6 +29,15 @@ struct File {
     read: RefCell<Vec<&'static str>>,
 }
 
+/// Reťaz, v ktorej je kľúč uprostred: ten istý kľúč máva aj certifikát od ďalšej autority.
+fn chain(key: &str) -> Vec<Authority> {
+    let one = |name: &str, key: &str| Authority {
+        name: name.to_owned(),
+        key: key.to_owned(),
+    };
+    vec![one("prvá", "11"), one("známa", key), one("koreň", "22")]
+}
+
 impl File {
     fn good(program: &Program) -> Self {
         let latest = program.latest.as_ref().unwrap();
@@ -37,8 +47,8 @@ impl File {
             signature: Ok(Signature {
                 name: signer.clone(),
                 organization: signer,
-                root: latest.root.clone(),
-                stamp_root: Some(latest.root.clone()),
+                issuers: chain(&latest.authority),
+                stamp_issuers: chain(&latest.authority),
             }),
             content: EMPTY_MARK.to_vec(),
             package: Package {
@@ -126,11 +136,12 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
         let change = move |f: &mut File| f.signature.as_mut().unwrap().name = name.to_owned();
         refused(&program, change, "niekto iný", 2);
     }
-    // Meno aj organizáciu si vie do vlastného certifikátu napísať hocikto, koreň nie.
+    // Meno aj organizáciu si vie do vlastného certifikátu napísať hocikto, autoritu nie.
     refused(&program, sign(|s| s.organization.clear()), "niekto iný", 2);
-    refused(&program, sign(|s| s.root = "00".repeat(32)), "autorita", 2);
-    refused(&program, sign(|s| s.stamp_root = None), "pečiatky", 2);
-    let foreign = sign(|s| s.stamp_root = Some("00".repeat(32)));
+    refused(&program, sign(|s| drop(s.issuers.remove(1))), "autorita", 2);
+    refused(&program, sign(|s| s.issuers.clear()), "autorita", 2);
+    refused(&program, sign(|s| s.stamp_issuers.clear()), "pečiatky", 2);
+    let foreign = sign(|s| drop(s.stamp_issuers.remove(1)));
     refused(&program, foreign, "pečiatky", 2);
 
     // Nastavenia mimo podpisu podpis nepokazia, a predsa menia, čo sa nainštaluje.
@@ -240,7 +251,7 @@ fn only_one_program_may_go_without_a_hash() {
         only,
     );
     rejected("\"signer\": \"Google LLC\"", "\"signer\": null", only);
-    rejected("\"root\": \"5", "\"root\": \"6", only);
+    rejected("\"authority\": \"0", "\"authority\": \"1", only);
     rejected("{C1DFDF69", "{C1DFDF68", only);
     rejected(
         "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise_arm64.msi",
@@ -279,7 +290,7 @@ fn only_one_program_may_go_without_a_hash() {
         "odtlačok, alebo pravidlá",
     );
     rejected("Google\\\\Chrome", "Google\\\\..\\\\x", "priečinka");
-    rejected("\"root\":", "\"koren\":", "nedá prečítať");
+    rejected("\"authority\":", "\"koren\":", "nedá prečítať");
 }
 
 #[test]

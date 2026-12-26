@@ -9,8 +9,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
 use zora_core::programs::{
-    Added, Day, Entry, Evidence, Found, Identity, Kind, Package, Program, Programs, Signature,
-    embedded, load,
+    Added, Authority, Day, Entry, Evidence, Found, Identity, Kind, Package, Program, Programs,
+    Signature, embedded, load,
 };
 use zora_helper::programs::{Ended, Inventory, Launch, Vault, Workshop};
 use zora_helper::supply::{Shop, Source};
@@ -60,8 +60,8 @@ pub fn signed(changes: &[(usize, &str)]) -> Vec<u8> {
     let mut lines = [
         signer,
         signer,
-        &latest.root,
-        &latest.root,
+        &latest.authority,
+        &latest.authority,
         CHROME_CODE,
         family,
         &latest.product,
@@ -87,6 +87,13 @@ impl Signed {
         let line = self.0.split(|byte| *byte == b'\n').nth(number);
         String::from_utf8_lossy(line.unwrap_or_default()).into_owned()
     }
+
+    fn authority(&self, line: usize) -> Authority {
+        Authority {
+            name: "Autorita".to_owned(),
+            key: self.line(line),
+        }
+    }
 }
 
 impl Evidence for Signed {
@@ -101,8 +108,8 @@ impl Evidence for Signed {
         Ok(Signature {
             name: self.line(0),
             organization: self.line(1),
-            root: self.line(2),
-            stamp_root: Some(self.line(3)),
+            issuers: vec![self.authority(2)],
+            stamp_issuers: vec![self.authority(3)],
         })
     }
 
