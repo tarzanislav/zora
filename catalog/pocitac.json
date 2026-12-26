@@ -369,7 +369,7 @@
       "recommended": false,
       "name": "Domovská stránka",
       "description": "Stránka, ktorá sa otvorí s prehliadačom a po kliknutí na domček. Vo Firefoxe platí v každom konte, kde si nikto nevybral vlastnú. V Chrome a Edge iba v kontách, ktoré ten prehliadač ešte neotvorili; inde si ju nastav priamo v ňom.",
-      "side_effect": "Chrome a Edge ju prečítajú iba raz, pri prvom otvorení, a musia už byť nainštalované. Konto, ktoré si ju takto prečítalo, si ju nechá aj po vrátení. Firefox napíše, že ho spravuje organizácia.",
+      "side_effect": "Chrome a Edge ju prečítajú iba raz, pri prvom otvorení, a musia už byť nainštalované. Chrome, ktorý ZORA pridá v tom istom behu, ju dostane hneď po inštalácii. Konto, ktoré si ju takto prečítalo, si ju nechá aj po vrátení. Firefox napíše, že ho spravuje organizácia.",
       "restart": "none",
       "scope": "computer",
       "editions": ["home", "pro", "pro-education", "education", "enterprise"],

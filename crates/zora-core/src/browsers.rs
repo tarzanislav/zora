@@ -379,6 +379,12 @@ fn filled(operation: &Operation) -> Option<(Named, &Option<String>)> {
 }
 
 impl Setting {
+    /// Či dopĺňa súbor vedľa programu. Taká voľba ide až po programoch, ktoré v tom istom behu pribudnú.
+    pub fn follows_programs(&self) -> bool {
+        let mut places = self.operations.iter().filter_map(Operation::place);
+        places.any(|place| matches!(place, Place::InitialPreferences(_)))
+    }
+
     /// Ktoré operácie sa vynechajú, lebo to isté už v počítači určil niekto iný, napríklad jeho správca.
     /// Prehliadač, ktorému odkazy alebo stránku dal niekto iný, sa nechá tak celý. Zoznam je v poradí
     /// operácií, pri inej voľbe prázdny.

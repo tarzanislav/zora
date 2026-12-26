@@ -130,7 +130,7 @@
 - Po reštarte ZORA pri otvorení porovnanie doplní aj o spustené služby a oznámi to tenkým riadkom nad voľbami. Posledné porovnanie je v „Návrhu pre tento počítač“, aj spolu so skorším behom. Po vrátení zmien ostane a povie to.
 - Porovnanie je aj v zázname behu, v správe pre vývojára a vo výsledku behu bez otázok.
 - Skupina „Edge“ sa volá „Prehliadače“ a pribudli v nej štyri voľby. „Vlastné odkazy“ dajú priečinok s odkazmi na lištu záložiek v Chrome, Edge aj Firefoxe naraz, pre každé konto a aj pre prehliadač, ktorý pribudne neskôr. Píšu sa po riadkoch alebo sa vložia viaceré naraz z textu a pri zlej adrese je hneď jasné, ktorá to je. Záložky človeka sa nemenia.
-- „Domovská stránka“: vo Firefoxe v každom konte, kde si nikto nevybral vlastnú, v Chrome a Edge iba v kontách, ktoré ich ešte neotvorili. Okno to povie.
+- „Domovská stránka“: vo Firefoxe v každom konte, kde si nikto nevybral vlastnú, v Chrome a Edge iba v kontách, ktoré ich ešte neotvorili. Okno to povie. Chrome, ktorý ZORA pridá v tom istom behu, ju dostane hneď po inštalácii.
 - „Firefox bez otázok a uvítania“ je vopred zaškrtnutá, „Chrome bez ponúk a behu na pozadí“ nie: Chrome sa po nej označí ako pracovný.
 - Predvolený prehliadač Windows dovolí zmeniť iba človeku. ZORA otvorí v Nastaveniach stránku vybraného prehliadača a povie, čo na nej kliknúť.
 - Odkazy a stránku, ktoré v prehliadači určil niekto iný, ZORA ukáže a nechá tak. Odkazy nahradí iba na výslovné želanie a „Vrátiť zmeny“ ich obnoví. Do súboru `initial_preferences`, ktorý už je, iba doplní svoje a potom vráti presne pôvodný obsah.

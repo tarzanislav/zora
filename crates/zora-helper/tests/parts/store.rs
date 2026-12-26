@@ -214,6 +214,8 @@ pub struct State {
     pub in_account: Vec<String>,
     /// Premenné počítača prepísané kontom. Prvý údaj je, po koľkých otázkach sa objavia.
     pub overridden: (usize, Vec<String>),
+    /// Čo sa stane po každej inštalácii.
+    pub after: Option<Box<dyn Fn() + Send>>,
 }
 
 /// Kópie zdieľajú ten istý počítač.
@@ -239,6 +241,7 @@ impl Default for Store {
             related: Vec::new(),
             in_account: Vec::new(),
             overridden: (0, Vec::new()),
+            after: None,
         })))
     }
 }
@@ -461,6 +464,9 @@ impl Vault for Folder {
                 };
                 state.installed.push((name.clone(), found));
                 state.folders.push(folder.clone());
+                if let Some(after) = &state.after {
+                    after();
+                }
             }
             Launch::RemovePackage(code) => {
                 state

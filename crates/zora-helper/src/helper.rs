@@ -52,20 +52,28 @@ pub fn serve(link: &mut dyn Link, helper: Helper<'_>) -> io::Result<()> {
         Request::Set(choices) => {
             let separated = separate(&programs.programs, choices);
             let (wanted, choices) = separated.map_err(|_| ErrorKind::InvalidData)?;
-            if wanted.is_empty() || !choices.is_empty() {
-                let settings = permitted(system, catalog, &choices)?;
-                let mut settings: Vec<&Setting> = settings.iter().collect();
-                // Bod má zachytiť počítač, ktorého sa ešte nikto nedotkol, preto je prvý.
-                settings.sort_by_key(|setting| !setting.is_restore_point());
-                let mut run = Run::new(records);
-                let mut sink = |reply| send(link, PATIENCE, &reply);
-                if let Ok(number) = run.number() {
-                    sink(Reply::Record(number))?;
-                }
-                let programs = !wanted.is_empty();
-                run.set(system, Scope::Computer, &settings, programs, &mut sink)?;
+            let installs = !wanted.is_empty();
+            let settings = match choices[..] {
+                [] if installs => Vec::new(),
+                _ => permitted(system, catalog, &choices)?,
+            };
+            let (last, mut first): (Vec<&Setting>, Vec<&Setting>) = settings
+                .iter()
+                .partition(|setting| installs && setting.follows_programs());
+            // Bod má zachytiť počítač, ktorého sa ešte nikto nedotkol, preto je prvý.
+            first.sort_by_key(|setting| !setting.is_restore_point());
+            let mut run = Run::new(records);
+            if !settings.is_empty()
+                && let Ok(number) = run.number()
+            {
+                send(link, PATIENCE, &Reply::Record(number))?;
             }
+            let scope = Scope::Computer;
+            let sink = &mut |reply| send(link, PATIENCE, &reply);
+            run.set(system, scope, &first, installs, sink)?;
             install(link, PATIENCE, workshop, programs.number, &wanted)?;
+            let sink = &mut |reply| send(link, PATIENCE, &reply);
+            run.set(system, scope, &last, installs, sink)?;
         }
         Request::Undo { record, close } => {
             if let Err(reason) = undo(link, system, catalog, records, record, close) {

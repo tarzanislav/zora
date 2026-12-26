@@ -13,8 +13,8 @@ use zora_helper::protocol::{MAX_REPLY, Reply, Request, SetReport, UndoReport, re
 
 use crate::store::Store;
 use crate::support::{
-    Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, NAME, PLAY, Random, TestFolder, Wire, catalog,
-    choice, named, start_helper, start_with,
+    Computer, DRIVE, EDGE, EXTENSIONS, GROUP, HELP, HOMEPAGE, LINKS, NAME, PLAY, Random,
+    TestFolder, Wire, catalog, choice, named, start_helper, start_with,
 };
 
 const TIME: Duration = Duration::from_secs(5);
@@ -413,9 +413,6 @@ fn forged_messages_never_reach_beyond_the_catalog() {
     let writes = computer.writes.lock().unwrap();
     assert!(!writes.is_empty() && writes.iter().all(|place| allowed.contains(place)));
 }
-
-const LINKS: &str = "pocitac.odkazy";
-const HOMEPAGE: &str = "pocitac.domovska-stranka";
 
 fn links(address: &str) -> String {
     format!(r#"{{"priecinok":"A","zoznam":[{{"nazov":"a","adresa":"{address}"}}]}}"#)

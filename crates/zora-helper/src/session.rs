@@ -161,11 +161,12 @@ impl Session<'_> {
             started: None,
             progress,
         };
-        let mut remote = Vec::new();
+        let (mut remote, mut last) = (Vec::new(), Vec::new());
         for item in plan(&*self.system, distinct(settings, Scope::Computer)) {
             match item.status {
                 // Čo sa nedá prečítať bez práv správcu, možno prečíta skrytá časť.
                 Status::Change(_) | Status::Unknown(_) => remote.push(item.setting),
+                Status::AlreadySet if item.setting.follows_programs() => last.push(item),
                 Status::AlreadySet => {
                     results.add(item.setting, SetReport::AlreadySet, item.left_out);
                 }
@@ -187,6 +188,14 @@ impl Session<'_> {
         set_account(&mut *self.system, &mut run, &drives, &mut results);
         self.system.forget_password();
         let mut ready = supply(&mut |reply| results.note(reply.clone()));
+        for item in last {
+            if ready.is_empty() {
+                results.add(item.setting, SetReport::AlreadySet, item.left_out);
+            } else {
+                // Program, ktorý teraz pribudne, ju ešte nemá.
+                remote.push(item.setting);
+            }
+        }
         if ready.is_empty() && remote.iter().all(|setting| setting.is_restore_point()) {
             for point in remote.drain(..) {
                 results.note(part::needless(point));

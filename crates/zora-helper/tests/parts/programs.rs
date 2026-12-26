@@ -8,7 +8,11 @@ use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use zora_core::browsers::Browser;
+use zora_core::catalog::Setting;
+use zora_core::choice::choose;
 use zora_core::programs::{Day, Program};
+use zora_core::state::{Place, State};
 use zora_helper::programs::Ended;
 use zora_helper::protocol::{MAX_REPLY, ProgramReport, Reply, Request, SetReport, receive, send};
 use zora_helper::supply::{BESIDE, Downloads, Source, Step};
@@ -18,7 +22,7 @@ use crate::store::{
     CHROME, CHROME_CODE, CODE, FIRST, NEWEST, NUMBER, SECOND, Server, Store, chrome, content,
     found, list, signed,
 };
-use crate::support::{Computer, EDGE, TestFolder, Wire, catalog, choice, start_with};
+use crate::support::{Computer, EDGE, HOMEPAGE, TestFolder, Wire, catalog, choice, start_with};
 
 const TIME: Duration = Duration::from_secs(5);
 
@@ -571,6 +575,8 @@ struct Bench {
     data: TestFolder,
     beside: TestFolder,
     shared: TestFolder,
+    computer: Computer,
+    settings: Vec<Setting>,
 }
 
 impl Bench {
@@ -582,6 +588,8 @@ impl Bench {
             data: TestFolder::new(&format!("{name}-data")),
             beside: TestFolder::new(&format!("{name}-vedla")),
             shared: TestFolder::new(&format!("{name}-pocitac")),
+            computer: Computer::default(),
+            settings: Vec::new(),
         }
     }
 
@@ -598,12 +606,12 @@ impl Bench {
         let (settings, programs) = (catalog(), &self.programs);
         let mut session = Session {
             catalog: &settings,
-            system: Box::new(Computer::default()),
+            system: Box::new(self.computer.clone()),
             account: Ok(Folder::new(self.data.0.clone())),
             computer: Box::new(self.shared.records()),
             helper: Box::new(|| {
                 let (window, _) =
-                    start_with(&Computer::default(), &self.shared.0, catalog(), &self.store);
+                    start_with(&self.computer, &self.shared.0, catalog(), &self.store);
                 Ok(Box::new(window))
             }),
         };
@@ -638,7 +646,8 @@ impl Bench {
                 },
             )
         };
-        session.set(&[], &mut supply, &mut |reply| {
+        let settings: Vec<_> = self.settings.iter().collect();
+        session.set(&settings, &mut supply, &mut |reply| {
             if let Reply::Program(result) = reply {
                 let before = done.insert(result.program.clone(), result.report.clone());
                 assert_eq!(before, None, "{result:?} prišlo dvakrát");
@@ -649,6 +658,41 @@ impl Bench {
         assert_eq!(done.len(), programs.len(), "{done:?}");
         (done, steps)
     }
+}
+
+/// Chrome číta súbor so stránkou iba raz. Keď pribudne v tom istom behu, musí ho mať hneď po inštalácii,
+/// aj keď je to v ostatných prehliadačoch už nastavené.
+#[test]
+fn homepage_waits_for_the_browser_from_the_same_run() {
+    let mut bench = Bench::new("domov");
+    let edge = Place::InitialPreferences(Browser::Edge);
+    bench.computer.put(edge.clone(), State::File(None));
+    let homepage = choice(HOMEPAGE, Some("https://example.com"));
+    bench.settings = choose(&bench.computer, &catalog(), &[homepage]).unwrap();
+    let programs = std::mem::take(&mut bench.programs);
+    bench.run(None);
+    assert!(matches!(
+        bench.computer.get(&edge),
+        Some(State::File(Some(_)))
+    ));
+
+    let before = bench.computer.write_count();
+    bench.programs = programs;
+    let chrome = Place::InitialPreferences(Browser::Chrome);
+    let (computer, place) = (bench.computer.clone(), chrome.clone());
+    bench.store.state().after = Some(Box::new(move || {
+        let file = r#"{"distribution":{"msi":true}}"#.to_owned();
+        computer.put(place.clone(), State::File(Some(file)));
+    }));
+    bench.run(None);
+    let Some(State::File(Some(file))) = bench.computer.get(&chrome) else {
+        panic!("súbor chýba");
+    };
+    assert!(file.contains("https://example.com") && file.contains("distribution"));
+
+    // Zapísalo sa iba to, čo chýbalo, a beh má vlastný záznam na vrátenie.
+    assert_eq!(bench.computer.write_count(), before + 1);
+    assert_eq!(bench.shared.count(), 2);
 }
 
 #[test]

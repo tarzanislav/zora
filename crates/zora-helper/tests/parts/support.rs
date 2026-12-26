@@ -24,6 +24,8 @@ pub const PLAY: &str = "pocitac.automaticke-prehravanie";
 /// Voľby, ktoré si pýtajú text.
 pub const GROUP: &str = "pocitac.skupina";
 pub const NAME: &str = "pocitac.nazov";
+pub const LINKS: &str = "pocitac.odkazy";
+pub const HOMEPAGE: &str = "pocitac.domovska-stranka";
 /// Voľba konta, ktorá pripája sieťový disk.
 pub const DRIVE: &str = "konto.sietovy-disk";
 /// Voľba konta.

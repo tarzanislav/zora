@@ -10,6 +10,9 @@ on:
     paths:
       - catalog/programy.json
       - crates/zora-core/src/programs/latest.rs
+      - crates/zora-core/src/browsers.rs
+      - crates/zora-helper/src/helper.rs
+      - crates/zora-helper/src/session.rs
       - crates/zora-helper/src/supply.rs
       - crates/zora-win/src/package.rs
       - crates/zora-win/src/trust.rs

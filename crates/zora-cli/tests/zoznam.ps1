@@ -166,6 +166,27 @@ function Podvrhy($jeden) {
     'dopísané nastavenia s platným podpisom, zmenený bajt, iný procesor, Chrome Beta'
 }
 
+# Chrome si súbor s domovskou stránkou prečíta iba raz, pri prvom otvorení. Keď pribudne v tom istom behu,
+# musí ho mať hneď po inštalácii.
+function DomovskaStranka($jeden) {
+    $adresa = 'https://example.com/domov'
+    $subor = "$pf\Google\Chrome\Application\initial_preferences"
+    # Súbor vedľa programu ostal z predošlej skúšky. Bez ponúk preto, aby Chrome nezačal prihlásením.
+    $vystup = Beh "nastav pocitac.domovska-stranka=$adresa pocitac.chrome-bez-ponuk $($jeden.id)"
+    Obsahuje $vystup 'nainštalovaný a overený'
+    $obsah = Get-Content $subor -Raw -ErrorAction SilentlyContinue
+    $nastavenia = $obsah | ConvertFrom-Json
+    Over ($nastavenia.homepage -eq $adresa -and $nastavenia.distribution) "initial_preferences: $obsah; $vystup"
+    Start-Process "$(Split-Path $subor)\chrome.exe" "--user-data-dir=$praca\profil"
+    try { Vyprsi 'domovská stránka v čerstvom Chrome' 60 { (Get-Process chrome -ErrorAction SilentlyContinue).MainWindowTitle -match 'Example Domain' } }
+    finally { Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+    $vystup = AkoKonto (Prihlaseny) "& $program\zora-cli.exe vrat --naozaj"
+    $vratene = Get-Content $subor -Raw | ConvertFrom-Json
+    Over ($vratene.distribution -and -not $vratene.homepage) "po vrátení: $(Get-Content $subor -Raw); $vystup"
+    Obsahuje (Beh 'odinstaluj') 'odinštalovaný'
+    'Chrome pribudol v tom istom behu a otvoril sa na nej, po vrátení ostal súbor od inštalátora'
+}
+
 # ---- programy ----
 
 $procesor = if ((Get-CimInstance Win32_Processor).Architecture -eq 12) { 'arm64' } else { 'x64' }
@@ -280,7 +301,11 @@ foreach ($jeden in $programy) {
         $kratko = { param($co) $text = $co -join '; '; if ($text.Length -gt 900) { $text.Substring(0, 900) + '…' } else { $text } }
         "$hash, podpis $(if ($kto) { $kto } else { 'nemá' }); stiahnutie $stiahnute s, inštalácia $trvalo s, odinštalovanie $odinstalovane s, na disku $miesto MB; zmenil: $(& $kratko $zmeny); po odinštalovaní: $(if ($ostalo) { & $kratko (Skratene $ostalo) } else { 'ako predtým' })$(if ($kontrola) { "; $kontrola" })"
     }
-    if ($jeden.latest) { Skuska "$($jeden.name): súbor vedľa programu a podvrhy s pravým podpisom" { Podvrhy $jeden } }
+    if ($jeden.latest) {
+        Skuska "$($jeden.name): súbor vedľa programu a podvrhy s pravým podpisom" { Podvrhy $jeden }
+        # Servera sa voľby netýkajú.
+        if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { Skuska 'domovská stránka v čerstvom Chrome' { DomovskaStranka $jeden } }
+    }
 }
 
 if ($dobre.Count) { Sprava notice "Programy zo zoznamu: prešlo $($dobre.Count)" $dobre }
