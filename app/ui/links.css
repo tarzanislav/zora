@@ -112,7 +112,7 @@
   }
 }
 
-/* Prehliadače sú tlačidlá priamo vo vete pod domovskou stránkou. */
+/* Prehliadače sú tlačidlá priamo vo vete na konci zoznamu. */
 .browsers {
   font-weight: normal;
 
@@ -125,11 +125,6 @@
   span {
     white-space: nowrap;
   }
-}
-
-/* Medzi dlaždicami by veta nechala prázdne miesto. */
-[data-look="tiles"] #settings .part:has(.browsers) {
-  order: 1;
 }
 
 /* Názov a adresa sa vedľa seba zmestia iba na celú šírku. */

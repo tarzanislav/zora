@@ -120,8 +120,8 @@ function addGroup({ name, settings: views, programs, cleanup }) {
       list.append(element("li", "part", part));
     }
     list.append(row);
-    if (view.field?.what === "homepage") list.append(defaultBrowser());
   }
+  if (views.some((view) => view.field?.what === "homepage")) list.append(defaultBrowser());
   if (programs) {
     const remove = element("button", "remove quiet", "Odinštalovať programy, ktoré pridala ZORA");
     remove.type = "button";
