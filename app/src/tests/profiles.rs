@@ -39,7 +39,7 @@ impl Bench {
 
     /// Beh bez otázok: kód a záznam. S právami správcu namiesto záznamu krátky výsledok a overenie,
     /// že sa do priečinka konta ani programu nezapísalo nič.
-    fn unattended(&self, session: Session<'_>, args: &[&str], elevated: bool) -> (u8, String) {
+    pub fn unattended(&self, session: Session<'_>, args: &[&str], elevated: bool) -> (u8, String) {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         let host = Host {
             data: (!elevated).then(|| self.data.0.clone()),
@@ -79,7 +79,7 @@ impl Bench {
         }
     }
 
-    fn profile(&self, name: &str, text: &str) {
+    pub fn profile(&self, name: &str, text: &str) {
         fs::write(self.beside.0.join(format!("{name}.json")), text).unwrap();
     }
 }

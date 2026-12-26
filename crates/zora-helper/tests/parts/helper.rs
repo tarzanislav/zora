@@ -3,6 +3,7 @@
 use std::io::{ErrorKind, Write};
 use std::time::Duration;
 
+use zora_core::browsers::Links;
 use zora_core::catalog::Scope;
 use zora_core::names::Named;
 use zora_core::startup::{Item, Mark, Program, with_programs};
@@ -231,6 +232,18 @@ fn text_is_judged_again_and_one_mistake_refuses_everything() {
         (NAME, Some("12345")),
         (NAME, Some("PČ-01")),
         (NAME, Some(&long)),
+        // odkazy a stránka: iná adresa než http, meno v nej, cudzie pole, chýbajúci zoznam
+        (HOMEPAGE, Some(r"C:\Windows\a.exe")),
+        (HOMEPAGE, Some("https://meno@example.com")),
+        (HOMEPAGE, None),
+        (LINKS, None),
+        (LINKS, Some("https://example.com")),
+        (LINKS, Some(&links("javascript:alert(1)"))),
+        (
+            LINKS,
+            Some(&links("https://example.com").replace("nazov", "kluc")),
+        ),
+        (LINKS, Some(&links(&format!("https://example.com/{huge}")))),
         // aplikácie konta odoberá iba okno, skrytá časť ich nepozná
         ("aplikacia.solitaire", None),
         // rovnako ako dnešný počítač a dnešná skupina
@@ -399,4 +412,39 @@ fn forged_messages_never_reach_beyond_the_catalog() {
     assert_eq!(Named::Workgroup.check(&group.0), Ok(()));
     let writes = computer.writes.lock().unwrap();
     assert!(!writes.is_empty() && writes.iter().all(|place| allowed.contains(place)));
+}
+
+const LINKS: &str = "pocitac.odkazy";
+const HOMEPAGE: &str = "pocitac.domovska-stranka";
+
+fn links(address: &str) -> String {
+    format!(r#"{{"priecinok":"A","zoznam":[{{"nazov":"a","adresa":"{address}"}}]}}"#)
+}
+
+/// Najdlhší zoznam, aký okno prijme, sa zmestí do žiadosti aj s ostatnými voľbami a vráti sa.
+#[test]
+fn longest_list_of_links_fits_into_the_request() {
+    let folder = TestFolder::new("odkazy");
+    let computer = Computer::default();
+    // Úvodzovky sa v žiadosti aj v zozname predlžujú najviac.
+    let link = |name: &str| {
+        let quotes = "\"".repeat(210);
+        serde_json::json!({ "nazov": name, "adresa": format!("https://example.com/{quotes}") })
+    };
+    let list = |count: usize| {
+        let links: Vec<_> = (0..count).map(|n| link(&n.to_string())).collect();
+        serde_json::json!({ "priecinok": "A", "zoznam": links }).to_string()
+    };
+    let longest = (1..60)
+        .rev()
+        .map(list)
+        .find(|text| Links::parse(text).is_ok());
+    let longest = longest.unwrap();
+    assert!(longest.len() > 15_000, "{}", longest.len());
+    let request = Request::Set(vec![choice(EDGE, None), choice(LINKS, Some(&longest))]);
+    let (replies, ok) = exchange(&computer, &folder, &request);
+    assert!(ok, "{replies:?}");
+    assert!(computer.write_count() > 6);
+    let (_, ok) = exchange(&computer, &folder, &undo(&folder));
+    assert!(ok && folder.count() == 0 && computer.values().is_empty());
 }

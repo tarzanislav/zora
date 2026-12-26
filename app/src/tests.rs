@@ -37,6 +37,7 @@ pub mod store;
 mod support;
 
 pub mod apps;
+mod browsers;
 mod profiles;
 mod programs;
 mod report;

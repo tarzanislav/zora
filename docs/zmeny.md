@@ -122,3 +122,10 @@
 - Tri voľby napájania zo siete, na batérii sa nemení nič: „Wi-Fi na plný výkon v zásuvke“ je vopred zaškrtnutá a počítača bez Wi-Fi sa netýka. „USB bez uspávania v zásuvke“ navrhne rozbor stolnému počítaču, „PCI Express bez úspory v zásuvke“ iba výkonnému stolnému.
 - „Odobrať starý protokol SMB 1“: vopred zaškrtnutá nie je a okno pri nej ukáže stopy, že ho ešte niečo môže používať. „Vrátiť zmeny“ zapne presne tie časti, ktoré boli zapnuté. Zmena platí po reštarte.
 - Správa pre vývojára hovorí aj o rýchlom spustení: či počítač vie hibernovať a čo má Windows v registri.
+- Skupina „Edge“ sa volá „Prehliadače“ a pribudli v nej štyri voľby. „Vlastné odkazy“ dajú priečinok s odkazmi na lištu záložiek v Chrome, Edge aj Firefoxe naraz, pre každé konto a aj pre prehliadač, ktorý pribudne neskôr. Píšu sa po riadkoch alebo sa vložia viaceré naraz z textu a pri zlej adrese je hneď jasné, ktorá to je. Záložky človeka sa nemenia.
+- „Domovská stránka“: vo Firefoxe v každom konte, kde si nikto nevybral vlastnú, v Chrome a Edge iba v kontách, ktoré ich ešte neotvorili. Okno to povie.
+- „Firefox bez otázok a uvítania“ je vopred zaškrtnutá, „Chrome bez ponúk a behu na pozadí“ nie: Chrome sa po nej označí ako pracovný.
+- Predvolený prehliadač Windows dovolí zmeniť iba človeku. ZORA otvorí v Nastaveniach stránku vybraného prehliadača a povie, čo na nej kliknúť.
+- Odkazy a stránku, ktoré v prehliadači určil niekto iný, ZORA ukáže a nechá tak. Odkazy nahradí iba na výslovné želanie a „Vrátiť zmeny“ ich obnoví. Do súboru `initial_preferences`, ktorý už je, iba doplní svoje a potom vráti presne pôvodný obsah.
+- Odkazy aj domovská stránka sa ukladajú do profilu a platia aj v behu bez otázok; staršie profily platia ďalej. V zázname, denníku ani správe adresy ani názvy odkazov nie sú.
+- Skúška otvorí skutočný Chrome, Edge aj Firefox a overí, že odkazy a stránku naozaj vidno a po vrátení už nie.

@@ -59,9 +59,9 @@ ZORA si píše podrobný denník: čo si v okne stlačil, čo robila ona, ako dl
 
 - Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
 - Každé nastavenie prejde štyrmi krokmi: **zisti → ukáž → nastav → over**. Pôvodný stav sa uloží, aby sa dal vrátiť.
-- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu, k trom z nich overený názov a programy po štarte, ktoré si v počítači sama nájde. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
-- Voľby na jednom mieste: názvy, časové pásmo, napájanie, nepotrebné služby, súkromie a reklamy, Štart a panel úloh, plocha a Prieskumník, zvuky a klávesnica, Edge, aplikácie na pozadí a programy po štarte. Čo Microsoft sľubuje iba pre niektoré edície, to má napísané v popise alebo sa na ostatných ukáže ako „Netýka sa“.
-- Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii Microsoftu.
+- Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu, k niektorým z nich overený názov, odkazy alebo adresu, a programy po štarte, ktoré si v počítači sama nájde. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
+- Voľby na jednom mieste: názvy, časové pásmo, napájanie, nepotrebné služby, súkromie a reklamy, Štart a panel úloh, plocha a Prieskumník, zvuky a klávesnica, prehliadače, aplikácie na pozadí a programy po štarte. Čo Microsoft sľubuje iba pre niektoré edície, to má napísané v popise alebo sa na ostatných ukáže ako „Netýka sa“.
+- Každé nastavenie v katalógu uvádza vedľajší účinok a zdroj v dokumentácii výrobcu.
 - Okno má tri vzhľady – Obzor, Svetlá v oknách a Dlaždice – na deň aj na noc. Celé sa dá ovládať klávesnicou.
 
 Programy sa bez otázok neinštalujú. Aby ich každý počítač nesťahoval znova, daj ich súbory do priečinka `Zora-programy` vedľa `Zora.exe`; názov súboru je v popise programu v technických podrobnostiach. Zmenený súbor ZORA odmietne.

@@ -194,6 +194,17 @@ pub fn load(
             "Nastaví aj názov počítača. Dva počítače v sieti ho nesmú mať rovnaký.".to_owned(),
         );
     }
+    let in_browsers = |choice: &Choice| {
+        let setting = catalog.iter().find(|setting| setting.id == choice.id);
+        let field = setting.and_then(Setting::field);
+        field.is_some_and(|field| field.name.is_in_browsers())
+    };
+    if choices.iter().any(in_browsers) {
+        notes.push(
+            "Má aj odkazy alebo domovskú stránku do prehliadačov. Pred spustením si ich skontroluj."
+                .to_owned(),
+        );
+    }
     let apps = choices
         .iter()
         .filter(|choice| choice.id.starts_with(zora_core::apps::PREFIX));

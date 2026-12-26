@@ -523,3 +523,80 @@ fn startup_programs_are_kept_by_name() {
     let secret = with(r#"{"id":"konto.run:Tajné","text":"a"}"#).unwrap_err();
     assert!(secret.contains("Program po štarte (voľba č. 1)") && !secret.contains("Tajné"));
 }
+
+/// Odkazy majú v profile vlastné pole, ktoré prečíta aj človek. Verzia formátu sa kvôli nim nemení.
+#[test]
+fn links_have_a_field_of_their_own() {
+    let text = r#"{"priecinok":"Moje \"odkazy\"","zoznam":[{"nazov":"Počasie","adresa":"https://example.com/a?b=1&c=2"}],"nahradit":true}"#;
+    let choice = |id: &str, text: &str| Choice {
+        id: id.to_owned(),
+        text: Some(text.to_owned()),
+    };
+    let choices = vec![
+        choice("pocitac.odkazy", text),
+        choice("pocitac.domovska-stranka", "https://example.org"),
+    ];
+    let profile = Profile {
+        choices,
+        ..Profile::default()
+    };
+    let written = profile.to_json(&catalog(), &[]).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&written).unwrap();
+    assert_eq!(value["format"], 1);
+    let links = &value["volby"][0]["odkazy"];
+    assert_eq!(links["zoznam"][0]["nazov"], "Počasie");
+    assert_eq!(value["volby"][0].get("text"), None);
+    assert_eq!(value["volby"][1]["text"], "https://example.org");
+    assert_eq!(read(&written).unwrap().profile, profile);
+
+    let links = r#""odkazy":{"priecinok":"A","zoznam":[{"nazov":"a","adresa":"ADRESA"}]}"#;
+    let good = links.replace("ADRESA", "https://example.com");
+    for (entry, part) in [
+        (
+            r#"{"id":"pocitac.odkazy"}"#.to_owned(),
+            "chýba jej v profile pole",
+        ),
+        (
+            r#"{"id":"pocitac.odkazy","text":"a"}"#.to_owned(),
+            "ktoré k nej nepatrí",
+        ),
+        (
+            format!(r#"{{"id":"pocitac.odkazy","text":"a",{good}}}"#),
+            "ktoré k nej nepatrí",
+        ),
+        (
+            format!(r#"{{"id":"pocitac.casove-pasmo",{good}}}"#),
+            "ktoré k nej nepatrí",
+        ),
+        (
+            format!(
+                r#"{{"id":"pocitac.odkazy",{}}}"#,
+                links.replace("ADRESA", "file:tajne")
+            ),
+            "Odkaz č. 1: adresa sa musí začínať",
+        ),
+        (
+            r#"{"id":"pocitac.domovska-stranka","text":"tajne"}"#.to_owned(),
+            "Adresa sa musí začínať",
+        ),
+        (
+            r#"{"id":"pocitac.odkazy","odkazy":["a"]}"#.to_owned(),
+            "má zlú hodnotu",
+        ),
+    ] {
+        let problem = with(&entry).unwrap_err();
+        assert!(
+            problem.contains(part) && !problem.contains("tajne"),
+            "{entry}: {problem}"
+        );
+    }
+    assert!(with(&format!(r#"{{"id":"pocitac.odkazy",{good}}}"#)).is_ok());
+    // Voľba z novšej ZORY s takým poľom sa iba vynechá.
+    assert_eq!(
+        with(&format!(r#"{{"id":"nova.volba",{good}}}"#))
+            .unwrap()
+            .unknown
+            .len(),
+        1
+    );
+}
