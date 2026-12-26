@@ -36,7 +36,7 @@ use zora_core::audit::Page;
 use zora_core::catalog::{Catalog, Setting, embedded};
 use zora_core::choice::{Choice, choose};
 use zora_core::drive::Form;
-use zora_core::programs::{embedded as embedded_programs, separate};
+use zora_core::programs::separate;
 use zora_core::secret::Secret;
 use zora_core::startup::Item;
 
@@ -561,7 +561,7 @@ fn main() -> ExitCode {
     };
     #[cfg(windows)]
     window.watch_helper(diary::helper);
-    let lists = (embedded(), embedded_programs(), zora_core::apps::embedded());
+    let lists = (embedded(), program::programs(), zora_core::apps::embedded());
     let (Ok(catalog), Ok(list), Ok(apps)) = lists else {
         show_error("Zabudovaný katalóg je chybný. Stiahni si ZORU znova.");
         return ExitCode::FAILURE;

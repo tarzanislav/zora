@@ -6,7 +6,7 @@ use zora_helper::access::FolderAccess;
 use zora_helper::programs::Ended;
 
 use super::apps::NO_APPS;
-use super::store::{FIRST, SECOND, content};
+use super::store::{CHROME, FIRST, NEWEST, SECOND, chrome, content, signed};
 use super::*;
 use crate::programs::removal;
 use crate::run::uninstall;
@@ -107,6 +107,80 @@ fn state_of_a_program_says_its_version() {
     let expired = bench.look(SECOND);
     assert_eq!(expired.kind, Kind::NotApplicable);
     assert!(expired.reason.unwrap().contains("novšiu ZORU"));
+}
+
+#[test]
+fn signed_program_tells_that_nobody_tried_the_file() {
+    let mut bench = Bench::new("podpis");
+    bench.programs = vec![chrome()];
+    bench.store.state().version = Some(String::new());
+    let catalog = embedded().unwrap();
+    let view = overview(
+        &catalog,
+        &bench.programs,
+        &[],
+        &FolderAccess::ThisAccount,
+        None,
+    );
+    let about = &view.groups.last().unwrap().settings[0];
+    for part in [
+        "najnovšia verzia",
+        "vopred nevyskúšala",
+        "aktualizuje sám",
+        "služb",
+        "úloh",
+    ] {
+        assert!(about.side_effect.contains(part), "{}", about.side_effect);
+    }
+    let licence = about
+        .facts
+        .iter()
+        .find(|(name, _)| *name == "Licencia")
+        .unwrap();
+    assert!(
+        licence.1.contains("nie je to slobodný softvér"),
+        "{licence:?}"
+    );
+    assert!(
+        about
+            .technical
+            .iter()
+            .any(|line| line.contains("podpis Google LLC"))
+    );
+    assert!(!about.recommended);
+
+    // Pred stiahnutím sa verzia nevie a okno to nezamlčí.
+    let missing = bench.look(CHROME);
+    assert_eq!(missing.changes[0].to, "najnovšia verzia");
+    assert!(missing.notes[0].contains("asi 0,2 MB"), "{missing:?}");
+    assert!(
+        missing.notes[1].contains("vopred nevyskúšala"),
+        "{missing:?}"
+    );
+
+    // V priečinku vedľa programu je podvrh, stiahne sa pravý; v súhrne je verzia zo súboru.
+    let folder = bench.beside.0.join(zora_helper::supply::BESIDE);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("chrome-x64.msi"), signed(&[(0, "Niekto")])).unwrap();
+    let summary = bench.install(&[], &[CHROME], |_| false);
+    assert_eq!(summary.title, "Hotovo", "{summary:?}");
+    let text = bench.log(&summary);
+    for part in [
+        "Google Chrome: súbor v priečinku vedľa programu sa nepoužije: súbor podpísal niekto iný",
+        "Sťahuje sa Google Chrome, asi 0,2 MB",
+        "Google Chrome: podpis súboru je v poriadku, je v ňom verzia 160.0.8200.2",
+        "program: nebol → 160.0.8200.2",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    // Neskôr sa aktualizuje sám. V okne je jeho dnešná verzia a odinštalovať sa dá.
+    assert_eq!(NEWEST, "160.0.8200.2");
+    bench.store.state().installed[0].1.version = Some("171.0.9000.2".to_owned());
+    let seen = bench.look(CHROME);
+    assert_eq!((seen.kind, seen.label), (Kind::AlreadySet, "Už v počítači"));
+    assert_eq!(seen.reason.unwrap(), "v počítači je verzia 171.0.9000.2");
+    let plan = removal(&bench.host().shop).unwrap();
+    assert_eq!(plan.rows[0].changes[0].from, "Google Chrome 171.0.9000.2");
 }
 
 #[test]

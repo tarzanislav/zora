@@ -24,7 +24,7 @@ const RESERVE: u64 = 200 << 20;
 
 /// Čo okno potrebuje od Windows a zo siete.
 pub trait Source {
-    /// Stiahne súbor programu, najviac jeho presnú dĺžku. `progress` dostáva počet prijatých bajtov
+    /// Stiahne súbor programu, najviac jeho prípustnú dĺžku. `progress` dostáva počet prijatých bajtov
     /// a vráti, či pokračovať.
     fn download(
         &self,
@@ -38,6 +38,10 @@ pub trait Source {
 
     /// Odtlačok otvoreného súboru.
     fn sha256(&self, file: &mut File) -> io::Result<String>;
+
+    /// Overí otvorený súbor podľa pravidiel namiesto odtlačku, pozri [`Program::verify`]. Okno smie na
+    /// internet, preto zistí aj to, či vydavateľ svoj certifikát neodvolal.
+    fn verify(&self, program: &Program, file: &File, path: &Path) -> Result<Program, String>;
 
     /// Voľné miesto na disku s týmto priečinkom, ak sa dá zistiť.
     fn free_space(&self, folder: &Path) -> Option<u64>;
@@ -68,10 +72,12 @@ pub struct Ready<'a> {
 /// Čo sa pri príprave deje.
 #[derive(Debug)]
 pub enum Step {
-    /// Súbor v priečinku vedľa programu je iný, než má byť; stiahne sa.
-    WrongFile,
+    /// Súbor v priečinku vedľa programu sa nepoužije, toto je dôvod; stiahne sa.
+    WrongFile(String),
     /// Sťahuje sa, hotových je toľkoto percent.
     Percent(u32),
+    /// Súbor bez pevného odtlačku je overený a má v sebe túto verziu.
+    Verified(String),
     /// Program sa inštalovať nebude, toto je výsledok.
     Done(ProgramReport),
 }
@@ -149,12 +155,12 @@ impl<'a> Shop<'a> {
             }
             let name = program.file_name();
             let beside = beside.map(|folder| folder.join(BESIDE).join(&name));
-            let nearby = beside.and_then(|path| self.verified(program, &path).transpose());
+            let nearby = beside.and_then(|path| self.verified(program, &path, note).transpose());
             let content = match nearby {
                 Some(Ok(file)) => Ok(file),
                 nearby => {
-                    if nearby.is_some() {
-                        note(program, Step::WrongFile);
+                    if let Some(Err(reason)) = nearby {
+                        note(program, Step::WrongFile(reason));
                     }
                     self.fetch(program, &downloads.0.join(&name), stop, note)
                 }
@@ -168,14 +174,24 @@ impl<'a> Shop<'a> {
     }
 
     /// Otvorí súbor a overí ho; `None`, keď tam nie je.
-    fn verified(&self, program: &Program, path: &Path) -> Result<Option<File>, String> {
+    fn verified(
+        &self,
+        program: &Program,
+        path: &Path,
+        note: &mut dyn FnMut(&Program, Step),
+    ) -> Result<Option<File>, String> {
         let mut file = match self.source.hold(path) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             result => result.map_err(|error| error.to_string())?,
         };
+        if program.latest.is_some() {
+            let exact = self.source.verify(program, &file, path)?;
+            note(program, Step::Verified(exact.version));
+            return Ok(Some(file));
+        }
         let mut check = || -> io::Result<bool> {
             let right = file.metadata()?.len() == program.size
-                && self.source.sha256(&mut file)? == program.sha256;
+                && Some(self.source.sha256(&mut file)?) == program.sha256;
             file.rewind()?;
             Ok(right)
         };
@@ -207,7 +223,8 @@ impl<'a> Shop<'a> {
             .map_err(|error| failed(format!("súbor sa nemá kam stiahnuť: {error}")))?;
         let mut shown = None;
         let mut progress = |received: u64| {
-            let percent = u32::try_from(received * 100 / program.size).unwrap_or(100);
+            // Dĺžka súboru bez pevného odtlačku je v zozname iba približná.
+            let percent = (received * 100 / program.size).min(100) as u32;
             if shown != Some(percent) {
                 shown = Some(percent);
                 note(program, Step::Percent(percent));
@@ -225,7 +242,7 @@ impl<'a> Shop<'a> {
             return Err(stopped());
         }
         done.map_err(|reason| failed(format!("súbor sa nepodarilo stiahnuť: {reason}")))?;
-        let verified = self.verified(program, path);
+        let verified = self.verified(program, path, note);
         let verified = verified.map_err(|reason| failed(format!("stiahnutý {reason}")))?;
         verified.ok_or_else(|| failed("stiahnutý súbor zmizol".to_owned()))
     }

@@ -1,4 +1,5 @@
-//! Programy, ktoré vie ZORA nainštalovať: presná verzia, dĺžka a odtlačok každého inštalátora.
+//! Programy, ktoré vie ZORA nainštalovať: presná verzia, dĺžka a odtlačok každého inštalátora. Jediná
+//! výnimka má namiesto odtlačku pravidlá, pozri [`Latest`].
 //!
 //! Zoznam sú údaje. Povie, čo stiahnuť a s akými pevnými parametrami spustiť, a je zabudovaný
 //! v programe. Čítanie ([`load`]) je od zabudovania oddelené, aby sa dal zoznam neskôr vydávať aj
@@ -7,10 +8,12 @@
 
 mod age;
 mod installed;
+mod latest;
 mod validate;
 
 pub use age::{Age, Day};
 pub use installed::{Added, Entry, Found, Identity, Presence, uninstaller};
+pub use latest::{Evidence, Latest, Package, Processor, Signature};
 
 use serde::Deserialize;
 
@@ -65,18 +68,20 @@ pub struct Program {
     pub description: String,
     /// Na čo si dať pozor, napríklad služba, ktorú program pridá.
     pub side_effect: String,
-    /// Presná verzia, ktorú po inštalácii ukáže zoznam nainštalovaných programov.
+    /// Presná verzia, ktorú po inštalácii ukáže zoznam nainštalovaných programov. Pri programe
+    /// s pravidlami `latest` je to najnižšia, ktorú ZORA prijme.
     pub version: String,
     /// Deň, keď niekto overil súbor aj inštaláciu.
     pub verified: Day,
     /// Odkiaľ sa súbor stiahne.
     pub url: String,
-    /// Presná dĺžka súboru v bajtoch.
+    /// Presná dĺžka súboru v bajtoch, s pravidlami `latest` iba približná.
     pub size: u64,
     /// Koľko megabajtov zaberie nainštalovaný program.
     pub disk: u32,
-    /// Odtlačok súboru, 64 šestnástkových číslic.
-    pub sha256: String,
+    /// Odtlačok súboru, 64 šestnástkových číslic. Chýba iba s pravidlami `latest`.
+    #[serde(deserialize_with = "required")]
+    pub sha256: Option<String>,
     /// Druh inštalátora.
     pub kind: Kind,
     /// Parametre tichej inštalácie pre všetky kontá. `{target}` nahradí cieľový priečinok.
@@ -93,9 +98,12 @@ pub struct Program {
     /// Koľko minút smie inštalácia trvať.
     pub minutes: u32,
     /// Meno v podpise súboru, ak je podpísaný. Porovnáva ho kontrola zoznamu, nie program: v počítači
-    /// rozhoduje odtlačok, a ten je prísnejší.
+    /// rozhoduje odtlačok, a ten je prísnejší. S pravidlami `latest` rozhoduje aj v počítači.
     #[serde(deserialize_with = "required")]
     pub signer: Option<String>,
+    /// Pravidlá namiesto odtlačku.
+    #[serde(default)]
+    pub latest: Option<Latest>,
 }
 
 /// Druh inštalátora. Určuje, ktoré parametre musí zoznam obsahovať.
@@ -117,12 +125,18 @@ impl Program {
     pub fn file_name(&self) -> String {
         let name = self.id.strip_prefix(PREFIX).unwrap_or(&self.id);
         let end = if self.kind == Kind::Msi { "msi" } else { "exe" };
-        format!("{name}-{}.{end}", self.version)
+        let version = match &self.latest {
+            Some(latest) if latest.processor == Processor::Arm64 => "arm64",
+            Some(_) => "x64",
+            None => &self.version,
+        };
+        format!("{name}-{version}.{end}")
     }
 
-    /// Názov aj s verziou.
+    /// Názov aj s verziou, ak sa už pozná.
     pub fn title(&self) -> String {
-        format!("{} {}", self.name, self.version)
+        let version = self.exact_version();
+        version.map_or_else(|| self.name.clone(), |v| format!("{} {v}", self.name))
     }
 
     /// Parametre s doplneným cieľovým priečinkom.
@@ -133,7 +147,8 @@ impl Program {
     /// Veľkosť súboru pre človeka.
     pub fn megabytes(&self) -> String {
         let tenths = self.size.div_ceil(100_000);
-        format!("{},{} MB", tenths / 10, tenths % 10)
+        let about = if self.latest.is_some() { "asi " } else { "" };
+        format!("{about}{},{} MB", tenths / 10, tenths % 10)
     }
 
     /// Či taký záznam vznikne inštaláciou práve tejto verzie. Balík MSI má vlastný kód, pod ktorým sa

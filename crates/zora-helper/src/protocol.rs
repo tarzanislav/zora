@@ -15,7 +15,7 @@ use zora_core::state::State;
 use crate::Link;
 
 /// Verzia reči. Obe časti sú ten istý súbor, takže iná znamená, že na druhej strane nie je ZORA.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// Najdlhšia správa pre skrytú časť: stačí na stovky volieb.
 pub const MAX_REQUEST: u32 = 64 * 1024;
@@ -60,7 +60,8 @@ pub enum Reply {
     Undone(UndoResult),
     /// Človek má v okienku skrytej časti potvrdiť zoznam programov.
     Confirming,
-    /// Pošli obsah programu s týmto označením. Odpoveďou sú holé bajty presne v dĺžke zo zoznamu.
+    /// Pošli obsah programu s týmto označením. Odpoveďou sú holé bajty presne v dĺžke zo zoznamu. Keď ju
+    /// zoznam iba ohraničuje, je pred nimi v ôsmich bajtoch, najnižší prvý.
     Content(String),
     /// S programom je hotovo.
     Program(ProgramResult),
@@ -119,6 +120,8 @@ pub struct ProgramResult {
 pub enum ProgramReport {
     /// Nainštalovaný a nájdený v správnej verzii.
     Installed {
+        /// Nainštalovaná verzia.
+        version: String,
         /// Či inštalátor žiada reštart.
         restart: bool,
     },

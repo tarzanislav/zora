@@ -1,7 +1,11 @@
 //! Zoznam nainštalovaných programov v registri. Iba číta.
 
-use windows_sys::Win32::Foundation::ERROR_NO_MORE_ITEMS;
-use windows_sys::Win32::System::ApplicationInstallationAndServicing::MsiEnumRelatedProductsW;
+use std::ptr;
+
+use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS, ERROR_UNKNOWN_PRODUCT};
+use windows_sys::Win32::System::ApplicationInstallationAndServicing::{
+    MSIINSTALLCONTEXT_USERUNMANAGED, MsiEnumProductsExW, MsiEnumRelatedProductsW,
+};
 use windows_sys::Win32::System::Registry::{KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE};
 use zora_core::catalog::{Hive, RegistryData};
 use zora_core::programs::{Entry, Found, Identity};
@@ -79,6 +83,39 @@ fn related(upgrade_code: &str) -> Result<Vec<String>, SystemError> {
         codes.push(String::from_utf16_lossy(&code[..38]));
     }
     Ok(codes)
+}
+
+/// Či má konto, pod ktorým program beží, vlastný zápis služby Windows Installer o tomto balíku alebo o inej
+/// jeho verzii. Zapísať si ho tam vie hociktorý program konta a Windows Installer by pri inštalácii pre
+/// celý počítač otvoril aj úpravu balíka (transformáciu), na ktorú zápis ukazuje.
+pub fn is_in_account(identity: &Identity) -> Result<bool, SystemError> {
+    let mut codes: Vec<String> = identity.key.iter().cloned().collect();
+    if let Some(code) = &identity.upgrade_code {
+        codes.extend(related(code)?);
+    }
+    for code in codes {
+        let code = wide(&code)?;
+        // SAFETY: `code` je ukončený nulou, nulové konto znamená to dnešné a výsledky netreba, tie
+        // ukazovatele smú byť nulové.
+        let result = unsafe {
+            MsiEnumProductsExW(
+                code.as_ptr(),
+                ptr::null(),
+                MSIINSTALLCONTEXT_USERUNMANAGED.cast_unsigned(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        };
+        match result {
+            ERROR_SUCCESS => return Ok(true),
+            ERROR_NO_MORE_ITEMS | ERROR_UNKNOWN_PRODUCT => {}
+            code => check(code)?,
+        }
+    }
+    Ok(false)
 }
 
 /// Prečíta jeden kľúč zoznamu pre celý počítač.

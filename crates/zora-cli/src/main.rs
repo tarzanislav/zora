@@ -51,7 +51,7 @@ fn run() -> Result<ExitCode, String> {
         ask: &mut ask,
         connect: |drive, secret| Box::new(zora_win::Connector::new(drive, secret)),
     };
-    let programs = zora_core::programs::embedded().map_err(|_| "Zoznam programov je chybný.")?;
+    let programs = zora_helper::windows::programs()?;
     let goods = zora_cli::Goods {
         shop: Shop {
             programs: &programs.programs,

@@ -3,26 +3,37 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, Write};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-use zora_core::programs::{Added, Day, Entry, Found, Identity, Kind, Program, Programs, load};
+use zora_core::programs::{
+    Added, Day, Entry, Evidence, Found, Identity, Kind, Package, Program, Programs, Signature,
+    embedded, load,
+};
 use zora_helper::programs::{Ended, Inventory, Launch, Vault, Workshop};
 use zora_helper::supply::{Shop, Source};
 
-/// Prvý program má inštalátor Nullsoft, druhý balík MSI.
+/// Prvý program má inštalátor Nullsoft, druhý balík MSI. Chrome má namiesto odtlačku pravidlá.
 pub const FIRST: &str = "program.prvy";
 pub const SECOND: &str = "program.druhy";
+pub const CHROME: &str = "program.chrome";
 
 /// Kód, pod ktorým sa zapíše balík MSI.
 pub const CODE: &str = "{0A1B2C3D-0000-1111-2222-333344445555}";
 /// Kód, ktorý majú všetky verzie toho istého balíka.
 pub const FAMILY: &str = "{0A1B2C3D-0000-1111-2222-333344446666}";
 
+/// Verzia Chrome, ktorá je práve na serveri, a kód jej balíka.
+pub const NEWEST: &str = "160.0.8200.2";
+pub const CHROME_CODE: &str = "{7A1B2C3D-0000-1111-2222-333344445555}";
+
 /// Obsahy inštalátorov; dlhšie než jedna časť prenosu.
 pub fn content(id: &str) -> Vec<u8> {
+    if id == CHROME {
+        return signed(&[]);
+    }
     let start = if id == FIRST { 7 } else { 11 };
     (0..150_000_u32 + start).map(|i| (i % 251) as u8).collect()
 }
@@ -39,9 +50,91 @@ pub fn digest(content: &[u8]) -> String {
     (1..5).map(|seed| format!("{:016x}", part(seed))).collect()
 }
 
-/// Zoznam programov na skúšky, overený v deň [`TODAY`].
+/// Balík Chrome na skúšky. Čo by na ňom zistil Windows, má napísané na začiatku, každý údaj na svojom
+/// riadku; `changes` určí iný obsah niektorých.
+pub fn signed(changes: &[(usize, &str)]) -> Vec<u8> {
+    let chrome = chrome();
+    let latest = chrome.latest.as_ref().unwrap();
+    let signer = chrome.signer.as_deref().unwrap();
+    let family = chrome.installed.upgrade_code.as_deref().unwrap();
+    let mut lines = [
+        signer,
+        signer,
+        &latest.root,
+        &latest.root,
+        CHROME_CODE,
+        family,
+        &latest.product,
+        &latest.manufacturer,
+        NEWEST,
+        "x64;1033",
+    ];
+    for (line, text) in changes {
+        lines[*line] = text;
+    }
+    let mut content = lines.join("\n").into_bytes();
+    // Prázdna značka, akú má v sebe pravý inštalátor.
+    content.extend(b"\nGact2.0Omaha\0\0\0");
+    content.resize(170_003, 0);
+    content
+}
+
+/// Takýto balík ako dôkaz.
+struct Signed(Vec<u8>);
+
+impl Signed {
+    fn line(&self, number: usize) -> String {
+        let line = self.0.split(|byte| *byte == b'\n').nth(number);
+        String::from_utf8_lossy(line.unwrap_or_default()).into_owned()
+    }
+}
+
+impl Evidence for Signed {
+    fn size(&self) -> Result<u64, String> {
+        Ok(self.0.len() as u64)
+    }
+
+    fn signature(&self) -> Result<Signature, String> {
+        if self.line(0).is_empty() {
+            return Err("súbor nie je podpísaný".to_owned());
+        }
+        Ok(Signature {
+            name: self.line(0),
+            organization: self.line(1),
+            root: self.line(2),
+            stamp_root: Some(self.line(3)),
+        })
+    }
+
+    fn content(&self) -> Result<Box<dyn Read + '_>, String> {
+        Ok(Box::new(&self.0[..]))
+    }
+
+    fn package(&self) -> Result<Package, String> {
+        Ok(Package {
+            code: self.line(4),
+            upgrade_code: self.line(5),
+            product: self.line(6),
+            manufacturer: self.line(7),
+            version: self.line(8),
+            platform: self.line(9),
+        })
+    }
+}
+
+/// Zoznam programov na skúšky, overený v deň [`TODAY`], bez Chrome.
 pub fn list() -> Vec<Program> {
-    whole_list().programs.clone()
+    whole_list().programs[..2].to_vec()
+}
+
+/// Chrome zo zabudovaného zoznamu, iba súbor má kratší.
+pub fn chrome() -> Program {
+    let all = embedded().unwrap().programs;
+    let mut chrome = all.into_iter().find(|p| p.id == CHROME).unwrap();
+    chrome.verified = TODAY;
+    chrome.size = 170_000;
+    chrome.latest.as_mut().unwrap().sizes = [100_000, 300_000];
+    chrome
 }
 
 /// To isté aj s číslom zoznamu [`NUMBER`].
@@ -78,7 +171,9 @@ fn make_list() -> Programs {
         program(FIRST, "Prvy", "nullsoft", "/S /D={target}", r#""/S""#),
         program(SECOND, "Druhy", "msi", target, "null")
     );
-    load("skuska.json", &text).unwrap()
+    let mut list = load("skuska.json", &text).unwrap();
+    list.programs.push(chrome());
+    list
 }
 
 pub const TODAY: Day = Day(20810);
@@ -108,6 +203,8 @@ pub struct State {
     pub broken_disk: bool,
     /// Balíky so spoločným kódom [`FAMILY`], ako ich pozná Windows Installer: ich vlastné kódy.
     pub related: Vec<String>,
+    /// Kódy balíkov, o ktorých má zápis Windows Installera konto.
+    pub in_account: Vec<String>,
     /// Premenné počítača prepísané kontom. Prvý údaj je, po koľkých otázkach sa objavia.
     pub overridden: (usize, Vec<String>),
 }
@@ -133,6 +230,7 @@ impl Default for Store {
             vaults: 0,
             broken_disk: false,
             related: Vec::new(),
+            in_account: Vec::new(),
             overridden: (0, Vec::new()),
         })))
     }
@@ -217,6 +315,13 @@ impl Inventory for Store {
         Ok(state.overridden.1.clone())
     }
 
+    fn is_in_account(&self, identity: &Identity) -> Result<bool, String> {
+        let own = [&identity.key, &identity.upgrade_code];
+        let state = self.state();
+        let mut codes = state.in_account.iter();
+        Ok(codes.any(|code| own.contains(&&Some(code.clone()))))
+    }
+
     fn is_used(&self, folder: &str) -> Result<bool, String> {
         Ok(self.state().folders.iter().any(|used| used == folder))
     }
@@ -284,6 +389,30 @@ impl Drop for Folder {
     }
 }
 
+impl Folder {
+    fn signed(&self) -> Result<Signed, String> {
+        Ok(Signed(self.content.clone().ok_or("chýba súbor")?))
+    }
+}
+
+impl Evidence for Folder {
+    fn size(&self) -> Result<u64, String> {
+        self.signed()?.size()
+    }
+
+    fn signature(&self) -> Result<Signature, String> {
+        self.signed()?.signature()
+    }
+
+    fn content(&self) -> Result<Box<dyn Read + '_>, String> {
+        Ok(Box::new(self.content.as_deref().ok_or("chýba súbor")?))
+    }
+
+    fn package(&self) -> Result<Package, String> {
+        self.signed()?.package()
+    }
+}
+
 impl Vault for Folder {
     fn create(&mut self, _: &str) -> Result<(), String> {
         self.content = Some(Vec::new());
@@ -317,7 +446,8 @@ impl Vault for Folder {
                 let version = Some(version).filter(|version| !version.is_empty());
                 let version = version.unwrap_or_else(|| program.version.clone());
                 let found = if program.kind == Kind::Msi {
-                    found(CODE, Some(&version), &format!("MsiExec.exe /X{CODE}"))
+                    let code = program.installed.key.as_deref().unwrap();
+                    found(code, Some(&version), &format!("MsiExec.exe /X{code}"))
                 } else {
                     let path = format!(r#""C:\Program Files\{folder}\uninstall.exe""#);
                     found(name, Some(&version), &path)
@@ -329,7 +459,9 @@ impl Vault for Folder {
                 state
                     .installed
                     .retain(|(_, found)| found.msi_code() != Some(code));
-                state.folders.retain(|folder| folder != "Druhy");
+                let own = CODE.contains(code.as_str());
+                let gone = if own { "Druhy" } else { r"Google\Chrome" };
+                state.folders.retain(|folder| folder != gone);
             }
             Launch::Remove { path, .. } => {
                 state.installed.retain(|(_, found)| {
@@ -384,6 +516,15 @@ impl Source for Server {
         let mut content = Vec::new();
         file.read_to_end(&mut content)?;
         Ok(digest(&content))
+    }
+
+    fn verify(&self, program: &Program, file: &File, _: &Path) -> Result<Program, String> {
+        let mut content = Vec::new();
+        let mut file = file;
+        file.read_to_end(&mut content)
+            .and_then(|_| file.rewind())
+            .map_err(|error| error.to_string())?;
+        program.verify(&Signed(content))
     }
 
     fn free_space(&self, _: &Path) -> Option<u64> {

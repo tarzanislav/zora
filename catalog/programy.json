@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "number": 2,
+  "number": 3,
   "programs": [
     {
       "id": "program.firefox",
@@ -25,6 +25,37 @@
       "updates_itself": true,
       "minutes": 10,
       "signer": "Mozilla Corporation"
+    },
+    {
+      "id": "program.chrome",
+      "name": "Google Chrome",
+      "section": "Internet",
+      "publisher": "Google",
+      "license": "Vlastná licencia Google, nie je to slobodný softvér; zadarmo doma aj vo firme",
+      "website": "https://www.google.com/chrome/",
+      "description": "Prehliadač webových stránok. Má aj slovenčinu, jazyk si vyberie podľa Windows.",
+      "side_effect": "Inštaluje sa najnovšia verzia priamo od Google. ZORA ju vopred nevyskúšala ako ostatné programy: overí podpis Google a že je to naozaj Chrome, nie presný súbor. Chrome sa potom aktualizuje sám a pridá si na to dve služby a naplánovanú úlohu Google Updater. Tretia jeho služba chráni uložené údaje. V bráne Windows povolí hľadanie zariadení v miestnej sieti. Na plochu dá ikonu. Predvolený prehliadač nezmení.",
+      "version": "159.0.8154.113",
+      "verified": "2026-12-26",
+      "url": "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi",
+      "size": 177389568,
+      "disk": 541,
+      "sha256": null,
+      "kind": "msi",
+      "parameters": "",
+      "uninstall": null,
+      "folder": "Google\\Chrome",
+      "installed": { "key": null, "upgrade_code": "{C1DFDF69-5945-32F2-A35E-EE94C99C7CF4}", "name": "Google Chrome" },
+      "updates_itself": true,
+      "minutes": 15,
+      "signer": "Google LLC",
+      "latest": {
+        "url_arm64": "https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise_arm64.msi",
+        "sizes": [100000000, 500000000],
+        "product": "Google Chrome",
+        "manufacturer": "Google LLC",
+        "root": "552f7bdcf1a7af9e6ce672017f4f12abf77240c78e761ac203d1d9d20ac89988"
+      }
     },
     {
       "id": "program.vlc",

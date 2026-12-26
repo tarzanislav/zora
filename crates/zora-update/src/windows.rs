@@ -50,7 +50,8 @@ impl World for ThisWorld {
 
     fn large(&self, path: &str, size: u64, out: &mut File, go_on: GoOn<'_>) -> Result<(), String> {
         let (host, path) = place(path)?;
-        download::download(host, &path, size, out, &mut |_| go_on())
+        let redirect = download::Redirect::Https;
+        download::download(host, &path, size..=size, redirect, out, &mut |_| go_on())
     }
 
     fn create(&self, path: &Path) -> io::Result<File> {

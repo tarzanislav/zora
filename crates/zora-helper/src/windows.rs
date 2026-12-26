@@ -8,11 +8,13 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use zora_core::catalog::{Scope, Setting, embedded};
-use zora_core::programs::{Added, Day, Entry, Found, Identity, Program, embedded as programs};
+use zora_core::programs::{self, Added, Day, Entry, Found, Identity, Program, Programs};
 use zora_core::record::Record;
 use zora_core::startup::with_programs;
 use zora_core::system::SystemError;
+use zora_win::download::{Redirect, download};
 use zora_win::files::{free_space, lock_file, open_folder};
+use zora_win::package::SignedPackage;
 use zora_win::pipe::{self, Pipe};
 use zora_win::process::{self, Process};
 pub use zora_win::process::{Rights, show_message};
@@ -21,7 +23,8 @@ use zora_win::screen::has_screen;
 use zora_win::security::{describe, local_app_data, random_key};
 use zora_win::startup;
 use zora_win::vault::{self, Turn, program_files, program_files_32};
-use zora_win::{ThisComputer, download, hash, installed, launch};
+use zora_win::version::processor;
+use zora_win::{ThisComputer, hash, installed, launch};
 
 use crate::access::{self, FolderAccess};
 use crate::programs::{Ended, Inventory, Launch, Vault, Workshop};
@@ -135,6 +138,11 @@ impl Inventory for Installed {
         launch::overridden_variables().map_err(|error| format!("premenné konta: {error}"))
     }
 
+    fn is_in_account(&self, identity: &Identity) -> Result<bool, String> {
+        installed::is_in_account(identity)
+            .map_err(|error| format!("zápisy Windows Installera: {error}"))
+    }
+
     fn is_used(&self, folder: &str) -> Result<bool, String> {
         match fs::read_dir(program_files().map_err(text)?.join(folder)) {
             Ok(mut inside) => Ok(inside.next().is_some()),
@@ -173,6 +181,10 @@ impl Inventory for ThisWorkshop {
 
     fn overridden(&self) -> Result<Vec<String>, String> {
         self.installed.overridden()
+    }
+
+    fn is_in_account(&self, identity: &Identity) -> Result<bool, String> {
+        self.installed.is_in_account(identity)
     }
 
     fn is_used(&self, folder: &str) -> Result<bool, String> {
@@ -263,7 +275,13 @@ impl Source for Internet {
         progress: &mut dyn FnMut(u64) -> bool,
     ) -> Result<(), String> {
         let (host, path) = program.address().ok_or("adresa nie je https")?;
-        download::download(host, path, program.size, file, progress)
+        // Bez pevného odtlačku má súbor prísť priamo od vydavateľa.
+        let redirect = if program.latest.is_some() {
+            Redirect::Never
+        } else {
+            Redirect::Https
+        };
+        download(host, path, program.sizes(), redirect, file, progress)
     }
 
     fn hold(&self, path: &Path) -> std::io::Result<File> {
@@ -274,9 +292,23 @@ impl Source for Internet {
         hash::sha256(file)
     }
 
+    fn verify(&self, program: &Program, file: &File, path: &Path) -> Result<Program, String> {
+        let package = SignedPackage::new(file, path);
+        if package.is_revoked() {
+            return Err("súbor je podpísaný certifikátom, ktorý vydavateľ odvolal".to_owned());
+        }
+        program.verify(&package)
+    }
+
     fn free_space(&self, folder: &Path) -> Option<u64> {
         free_space(folder)
     }
+}
+
+/// Zabudovaný zoznam programov pre procesor tohto počítača.
+pub fn programs() -> Result<Programs, String> {
+    let list = programs::embedded().map_err(|_| "zoznam programov je chybný")?;
+    Ok(list.on(processor().map_err(text)?))
 }
 
 /// Spadne, keď sa program volá `pad-<place>.exe`. Iba v skúšobnom zostavení.
@@ -297,7 +329,7 @@ fn serve_computer(link: &mut dyn Link) -> Result<(), String> {
     #[cfg(feature = "skusobny-pad")]
     crash_on_purpose("skryta-cast");
     let settings = own_settings()?;
-    let programs = programs().map_err(|_| "zoznam programov je chybný")?;
+    let programs = programs()?;
     let helper = Helper {
         system: &mut ThisComputer,
         catalog: &settings,

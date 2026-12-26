@@ -45,13 +45,7 @@ fn view(program: &Program) -> SettingView {
             ("Stiahne sa", program.megabytes()),
             ("Na disku", format!("asi {} MB", program.disk)),
         ],
-        technical: vec![
-            program.website.clone(),
-            program.url.clone(),
-            format!("SHA-256 {}", program.sha256),
-            format!("parametre {}", program.parameters),
-            format!("názov súboru v priečinku {BESIDE}: {}", program.file_name()),
-        ],
+        technical: technical(program),
         computer: true,
         program: Some(ProgramView {
             section: program.section.clone(),
@@ -59,6 +53,29 @@ fn view(program: &Program) -> SettingView {
         }),
         ..SettingView::default()
     }
+}
+
+fn technical(program: &Program) -> Vec<String> {
+    let mut lines = vec![program.website.clone(), program.url.clone()];
+    lines.extend(
+        program
+            .sha256
+            .as_ref()
+            .map(|hash| format!("SHA-256 {hash}")),
+    );
+    if let Some(latest) = &program.latest {
+        lines.push(format!(
+            "podpis {}, koreňový certifikát SHA-256 {}",
+            program.signer.as_deref().unwrap_or_default(),
+            latest.root
+        ));
+        lines.push(format!("najnižšia prijatá verzia {}", program.version));
+    } else {
+        lines.push(format!("parametre {}", program.parameters));
+    }
+    let name = program.file_name();
+    lines.push(format!("názov súboru v priečinku {BESIDE}: {name}"));
+    lines
 }
 
 /// Jedna zmena programu: z čoho na čo.
@@ -78,12 +95,23 @@ pub fn preview(program: &Program, shop: &Shop<'_>) -> Finding {
         let mut notes = vec![format!(
             "Stiahne sa {size}, ak súbor nie je v priečinku {BESIDE}"
         )];
+        if program.latest.is_some() {
+            notes.push(format!(
+                "Súbor ZORA vopred nevyskúšala. Overí, že ho podpísal {} a že je to naozaj {}; potom sa \
+                 aktualizuje sám",
+                program.signer.as_deref().unwrap_or_default(),
+                program.name
+            ));
+        }
         let age = program.age(shop.today);
         if matches!(age, Age::Aging(_)) {
             notes.push(format!("Pozor, {age}"));
         }
         return Finding {
-            changes: change("nie je", &program.version),
+            changes: change(
+                "nie je",
+                program.exact_version().unwrap_or("najnovšia verzia"),
+            ),
             notes,
             ..Finding::new(&program.id, Kind::Change, "Nie je v počítači", None)
         };
@@ -105,10 +133,9 @@ pub fn preview(program: &Program, shop: &Shop<'_>) -> Finding {
 pub fn finding(result: &ProgramResult, programs: &[Program]) -> Finding {
     let id = &result.program;
     let program = programs.iter().find(|program| program.id == *id);
-    let wanted = program.map_or("?", |program| &program.version);
     match &result.report {
-        ProgramReport::Installed { restart } => Finding {
-            changes: change("nebol", wanted),
+        ProgramReport::Installed { version, restart } => Finding {
+            changes: change("nebol", version),
             restart: *restart,
             ..Finding::new(id, Kind::Changed, "Nainštalovaný", None)
         },

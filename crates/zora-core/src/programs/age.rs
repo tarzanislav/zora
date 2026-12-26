@@ -107,11 +107,12 @@ impl fmt::Display for Age {
             Self::Fresh => Ok(()),
             Self::Aging(days) => write!(
                 f,
-                "túto verziu niekto naposledy overil pred {days} dňami; novšia ZORA môže mať novšiu"
+                "tento program niekto naposledy overil pred {days} dňami; novšia ZORA môže poznať jeho \
+                 novšiu verziu"
             ),
             Self::Expired(days) => write!(
                 f,
-                "túto verziu niekto naposledy overil pred {days} dňami, preto ju ZORA už \
+                "tento program niekto naposledy overil pred {days} dňami, preto ho ZORA už \
                  neinštaluje; stiahni si novšiu ZORU"
             ),
             Self::WrongClock => f.write_str(

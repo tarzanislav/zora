@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::Path;
+use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
@@ -13,7 +14,10 @@ use zora_helper::protocol::{MAX_REPLY, ProgramReport, Reply, Request, SetReport,
 use zora_helper::supply::{BESIDE, Downloads, Source, Step};
 use zora_helper::{Folder, Session};
 
-use crate::store::{CODE, FIRST, NUMBER, SECOND, Server, Store, content, found, list};
+use crate::store::{
+    CHROME, CHROME_CODE, CODE, FIRST, NEWEST, NUMBER, SECOND, Server, Store, chrome, content,
+    found, list, signed,
+};
 use crate::support::{Computer, EDGE, TestFolder, Wire, catalog, choice, start_with};
 
 const TIME: Duration = Duration::from_secs(5);
@@ -50,7 +54,17 @@ fn exchange(
 }
 
 fn right(id: &str) -> Option<Vec<u8>> {
-    Some(content(id))
+    Some(framed(id, content(id)))
+}
+
+/// Obsah tak, ako ho posiela okno: bez pevnej dĺžky v zozname je pred ním jeho dĺžka.
+fn framed(id: &str, content: Vec<u8>) -> Vec<u8> {
+    let mut frame = Vec::new();
+    if id == CHROME {
+        frame.extend((content.len() as u64).to_le_bytes());
+    }
+    frame.extend(content);
+    frame
 }
 
 /// Výsledky programov v poradí, v akom prišli.
@@ -70,7 +84,15 @@ fn skipped(report: &ProgramReport, part: &str) -> bool {
     matches!(report, ProgramReport::Skipped(reason) if reason.contains(part))
 }
 
-const INSTALLED: ProgramReport = ProgramReport::Installed { restart: false };
+fn installed(version: &str) -> ProgramReport {
+    ProgramReport::Installed {
+        version: version.to_owned(),
+        restart: false,
+    }
+}
+
+/// Oba obyčajné programy na skúšky majú rovnakú verziu.
+static INSTALLED: LazyLock<ProgramReport> = LazyLock::new(|| installed("26.1"));
 
 #[test]
 fn only_known_programs_are_accepted() {
@@ -119,7 +141,7 @@ fn confirmed_programs_are_sent_checked_run_and_recorded() {
     assert!(matches!(result.report, SetReport::Changed(_)));
     assert_eq!(
         reports(&replies),
-        [(FIRST, &INSTALLED), (SECOND, &INSTALLED)]
+        [(FIRST, &*INSTALLED), (SECOND, &*INSTALLED)]
     );
     let state = store.state();
     assert_eq!(
@@ -175,7 +197,7 @@ fn other_content_is_never_run_and_the_next_program_continues() {
         let (replies, ok) = exchange(&store, &install(&[FIRST, SECOND]), &changed(at));
         let reports = reports(&replies);
         assert!(ok && failed(reports[0].1, "nie je ten"), "{replies:?}");
-        assert_eq!(reports[1], (SECOND, &INSTALLED));
+        assert_eq!(reports[1], (SECOND, &*INSTALLED));
         let state = store.state();
         assert!(state.launched.len() == 1 && state.launched[0].contains("/i"));
         assert!(!state.added.contains_key(FIRST) && state.vaults == 0);
@@ -218,7 +240,7 @@ fn shorter_content_ends_everything_and_longer_never_reaches_the_file() {
     };
     let (replies, _) = exchange(&store, &install(&[FIRST, SECOND]), &long);
     let reports = reports(&replies);
-    assert_eq!(reports[0], (FIRST, &INSTALLED));
+    assert_eq!(reports[0], (FIRST, &*INSTALLED));
     assert!(failed(reports[1].1, "nie je ten"), "{replies:?}");
     assert_eq!(store.state().launched.len(), 1);
 }
@@ -238,7 +260,7 @@ fn old_list_and_a_wrong_clock_install_nothing() {
     assert!(store.state().questions.is_empty());
     store.state().today = Day(first_day + 120);
     let (replies, _) = exchange(&store, &install(&[FIRST]), &right);
-    assert_eq!(reports(&replies), [(FIRST, &INSTALLED)]);
+    assert_eq!(reports(&replies), [(FIRST, &*INSTALLED)]);
 }
 
 #[test]
@@ -264,7 +286,7 @@ fn present_program_and_foreign_folder_are_left_alone() {
     let started = list()[0].added(None);
     store.state().added.insert(FIRST.to_owned(), started);
     let (replies, _) = exchange(&store, &install(&[FIRST]), &right);
-    assert_eq!(reports(&replies), [(FIRST, &INSTALLED)]);
+    assert_eq!(reports(&replies), [(FIRST, &*INSTALLED)]);
 }
 
 #[test]
@@ -489,7 +511,7 @@ fn interrupted_installation_has_a_way_out() {
     assert!(failed(&report, "nainštalovať znova"), "{report:?}");
     assert!(store.state().added.contains_key(FIRST), "záznam sa stratil");
     let (replies, _) = exchange(&store, &install(&[FIRST]), &right);
-    assert_eq!(reports(&replies), [(FIRST, &INSTALLED)]);
+    assert_eq!(reports(&replies), [(FIRST, &*INSTALLED)]);
     let removed = ProgramReport::Removed { restart: false };
     assert_eq!(uninstall(&store), removed);
     assert!(store.state().added.is_empty() && store.state().folders.is_empty());
@@ -531,7 +553,7 @@ fn older_list_installs_nothing_after_a_newer_one() {
     for (newest, id) in [(0, FIRST), (NUMBER, SECOND)] {
         store.state().newest_list = Ok(newest);
         let (replies, _) = exchange(&store, &install(&[id]), &right);
-        assert_eq!(reports(&replies), [(id, &INSTALLED)]);
+        assert_eq!(reports(&replies), [(id, &*INSTALLED)]);
         assert_eq!(store.state().newest_list, Ok(NUMBER));
     }
     // Odinštalovať smie aj stará ZORA.
@@ -543,6 +565,7 @@ fn older_list_installs_nothing_after_a_newer_one() {
 
 /// Celá cesta: okno pripraví súbory, spustí skrytú časť a dostane výsledky.
 struct Bench {
+    programs: Vec<Program>,
     store: Store,
     server: Server,
     data: TestFolder,
@@ -553,6 +576,7 @@ struct Bench {
 impl Bench {
     fn new(name: &str) -> Self {
         Self {
+            programs: list(),
             store: Store::default(),
             server: Server::default(),
             data: TestFolder::new(&format!("{name}-data")),
@@ -565,12 +589,13 @@ impl Bench {
     fn put(&self, id: &str, content: &[u8]) {
         let folder = self.beside.0.join(BESIDE);
         fs::create_dir_all(&folder).unwrap();
-        let program = list().into_iter().find(|program| program.id == id).unwrap();
+        let mut programs = self.programs.iter();
+        let program = programs.find(|program| program.id == id).unwrap();
         fs::write(folder.join(program.file_name()), content).unwrap();
     }
 
     fn run(&self, stop_at: Option<u32>) -> (BTreeMap<String, ProgramReport>, Vec<String>) {
-        let (settings, programs) = (catalog(), list());
+        let (settings, programs) = (catalog(), &self.programs);
         let mut session = Session {
             catalog: &settings,
             system: Box::new(Computer::default()),
@@ -582,7 +607,7 @@ impl Bench {
                 Ok(Box::new(window))
             }),
         };
-        let shop = self.store.shop(&programs, &self.server);
+        let shop = self.store.shop(programs, &self.server);
         let downloads = Downloads::new(&self.data.0);
         let stop = AtomicBool::new(false);
         let mut steps = Vec::new();
@@ -602,7 +627,8 @@ impl Bench {
                             report,
                         }));
                     }
-                    Step::WrongFile => steps.push(format!("{} zlý", program.id)),
+                    Step::WrongFile(_) => steps.push(format!("{} zlý", program.id)),
+                    Step::Verified(version) => steps.push(format!("{} {version}", program.id)),
                     Step::Percent(percent) => {
                         steps.push(format!("{} {percent}", program.id));
                         if stop_at.is_some_and(|at| percent >= at) {
@@ -620,7 +646,7 @@ impl Bench {
         });
         drop(downloads);
         assert!(!self.data.0.join("programy").exists());
-        assert_eq!(done.len(), 2, "{done:?}");
+        assert_eq!(done.len(), programs.len(), "{done:?}");
         (done, steps)
     }
 }
@@ -631,7 +657,10 @@ fn window_uses_the_nearby_file_or_downloads_it() {
     bench.put(FIRST, &content(FIRST));
     bench.put(SECOND, b"podvrh");
     let (done, steps) = bench.run(None);
-    assert!(done.values().all(|report| *report == INSTALLED), "{done:?}");
+    assert!(
+        done.values().all(|report| *report == *INSTALLED),
+        "{done:?}"
+    );
     assert_eq!(*bench.server.asked.lock().unwrap(), [SECOND]);
     let (zero, whole) = (format!("{SECOND} 0"), format!("{SECOND} 100"));
     assert_eq!(steps[..2], [format!("{SECOND} zlý"), zero]);
@@ -698,7 +727,7 @@ fn window_judges_like_the_helper_and_downloads_only_with_room() {
             let (done, _) = bench.run(None);
             for (id, enough, needed) in [(FIRST, first, "207 MB"), (SECOND, second, "MB voľných")]
             {
-                assert_eq!(done[id] == INSTALLED, enough, "{megabytes}: {done:?}");
+                assert_eq!(done[id] == *INSTALLED, enough, "{megabytes}: {done:?}");
                 assert_eq!(failed(&done[id], needed), !enough, "{megabytes}: {done:?}");
             }
         }
@@ -732,6 +761,10 @@ impl Source for Broken {
 
     fn sha256(&self, file: &mut File) -> io::Result<String> {
         self.0.sha256(file)
+    }
+
+    fn verify(&self, program: &Program, file: &File, path: &Path) -> Result<Program, String> {
+        self.0.verify(program, file, path)
     }
 
     fn free_space(&self, folder: &Path) -> Option<u64> {
@@ -780,7 +813,7 @@ fn package_waits_until_the_account_has_no_computer_variables() {
         assert!(ok);
         let mut all = reports(&replies);
         all.sort_by_key(|(id, _)| *id == SECOND);
-        assert_eq!(all[0], (FIRST, &INSTALLED), "{replies:?}");
+        assert_eq!(all[0], (FIRST, &*INSTALLED), "{replies:?}");
         for part in ["ProgramData, PUBLIC", "premenné prostredia"] {
             assert!(skipped(all[1].1, part), "{replies:?}");
         }
@@ -834,7 +867,7 @@ fn newer_package_of_the_same_family_is_present() {
         store.state().ended = ended;
         let (replies, _) = exchange(&store, &install(&[SECOND]), &sends);
         let good = ended == Ended::Code(0);
-        assert_eq!(reports(&replies)[0].1 == &INSTALLED, good, "{replies:?}");
+        assert_eq!(reports(&replies)[0].1 == &*INSTALLED, good, "{replies:?}");
         let state = store.state();
         let recorded = state
             .added
@@ -843,4 +876,221 @@ fn newer_package_of_the_same_family_is_present() {
         let recorded = recorded.map(|entry| entry.key);
         assert_eq!(recorded.as_deref(), good.then_some(CODE));
     }
+}
+
+/// Obchod, v ktorom sa nainštaluje presne tá verzia, ktorá sa spustila.
+fn as_listed() -> Store {
+    let store = Store::default();
+    store.state().version = Some(String::new());
+    store
+}
+
+#[test]
+fn signed_program_is_verified_before_the_question() {
+    let store = as_listed();
+    let (replies, ok) = exchange(&store, &install(&[CHROME, FIRST]), &right);
+    assert!(ok, "{replies:?}");
+    // Najprv sa overí súbor, až potom sa ZORA pýta. Druhý raz ho už nepýta.
+    let [
+        Reply::Content(wanted),
+        Reply::Confirming,
+        Reply::Started(chrome),
+        Reply::Program(_),
+        Reply::Started(_),
+        Reply::Content(_),
+        Reply::Program(_),
+        Reply::Finished,
+    ] = &replies[..]
+    else {
+        panic!("{replies:?}");
+    };
+    assert!([wanted, chrome] == [CHROME, CHROME]);
+    let done = reports(&replies);
+    assert_eq!(done, [(CHROME, &installed(NEWEST)), (FIRST, &*INSTALLED)]);
+    let state = store.state();
+    assert_eq!(
+        state.launched[0],
+        r#""SYSTEM\msiexec.exe" /i "SUBOR" /qn /norestart REBOOT=ReallySuppress ALLUSERS=1"#
+    );
+    // V okienku je skutočná verzia zo súboru a čím je tento program iný.
+    let question = &state.questions[0];
+    for part in [
+        "Google Chrome 160.0.8200.2 – Google *\nPrvy 26.1 – Vydavateľ Prvy\n\n* ",
+        "Nie je vopred vyskúšaný",
+        "podpísal Google LLC",
+        "aktualizovať sám",
+    ] {
+        assert!(question.contains(part), "{question}");
+    }
+    let added = &state.added[CHROME];
+    assert_eq!(added.version, NEWEST);
+    assert_eq!(added.entry.as_ref().unwrap().key, CHROME_CODE);
+    assert_eq!(state.vaults, 0);
+}
+
+#[test]
+fn signed_program_is_refused_for_every_wrong_thing() {
+    let older = chrome().version.replace("159.", "158.");
+    for (changes, part) in [
+        (&[(0, "")][..], "nie je podpísaný"),
+        (&[(0, "Google Inc")], "niekto iný"),
+        (&[(1, "Iná firma")], "niekto iný"),
+        (&[(2, "0011")], "certifikačná autorita"),
+        (&[(3, "0011")], "pečiatky"),
+        (&[(4, "kod")], "kód balíka"),
+        (&[(5, CODE)], "nie je to Google Chrome"),
+        (&[(6, "Google Chrome Beta")], "Google Chrome Beta"),
+        (&[(7, "Google Inc")], "nie je to Google Chrome"),
+        (&[(8, older.as_str())], "najmenej 159."),
+        (&[(8, "160.0.8200.x")], "najmenej 159."),
+        (&[(9, "Arm64;1033")], "procesora"),
+        (&[(9, "")], "procesora"),
+    ] {
+        let store = Store::default();
+        let sends = |id: &str| match id {
+            CHROME => Some(framed(CHROME, signed(changes))),
+            _ => right(id),
+        };
+        let (replies, ok) = exchange(&store, &install(&[CHROME, FIRST]), &sends);
+        let done = reports(&replies);
+        assert!(ok && failed(done[0].1, part), "{changes:?} {replies:?}");
+        assert_eq!(done[1], (FIRST, &*INSTALLED));
+        let state = store.state();
+        assert!(!state.questions[0].contains("Chrome") && state.launched.len() == 1);
+        assert!(!state.added.contains_key(CHROME) && state.vaults == 0);
+        drop(state);
+        // Keď iný program nie je, ZORA sa ani neopýta.
+        let store = Store::default();
+        let (_, ok) = exchange(&store, &install(&[CHROME]), &sends);
+        assert!(ok && store.state().questions.is_empty());
+    }
+}
+
+#[test]
+fn signed_program_with_added_settings_is_refused() {
+    // Podpis aj dĺžka súboru ostali, pribudol iba text medzi nulami na konci.
+    let mut content = signed(&[]);
+    let text = b"Gact2.0Omaha\0\x0Aetoken=abc";
+    let end = content.len() - 4;
+    content[end - text.len()..end].copy_from_slice(text);
+    let store = Store::default();
+    let sends = |_: &str| Some(framed(CHROME, content.clone()));
+    let (replies, _) = exchange(&store, &install(&[CHROME]), &sends);
+    let done = reports(&replies);
+    assert!(failed(done[0].1, "vlastné nastavenia"), "{replies:?}");
+    assert!(store.state().questions.is_empty() && store.state().launched.is_empty());
+}
+
+#[test]
+fn signed_program_cannot_have_any_length() {
+    let [least, most] = chrome().latest.unwrap().sizes;
+    for size in [0, least - 1, most + 1, u64::MAX] {
+        let store = Store::default();
+        let sends = |_: &str| Some(size.to_le_bytes().to_vec());
+        let (replies, ok) = exchange(&store, &install(&[CHROME]), &sends);
+        assert!(!ok && replies.len() == 1, "{size}: {replies:?}");
+        let state = store.state();
+        assert!(state.questions.is_empty() && state.launched.is_empty() && state.vaults == 0);
+    }
+}
+
+#[test]
+fn signed_program_waits_for_a_yes_like_the_others() {
+    let store = Store::default();
+    store.state().answer = Ok(false);
+    let (replies, ok) = exchange(&store, &install(&[CHROME]), &right);
+    assert!(ok && skipped(reports(&replies)[0].1, "nepotvrdil"));
+    store.state().answer = Ok(true);
+    store.state().busy = true;
+    let (replies, _) = exchange(&store, &install(&[CHROME]), &right);
+    assert!(skipped(reports(&replies)[0].1, "iná ZORA"), "{replies:?}");
+    assert!(!replies.iter().any(|r| matches!(r, Reply::Content(_))));
+    let state = store.state();
+    assert!(state.launched.is_empty() && state.added.is_empty() && state.vaults == 0);
+}
+
+#[test]
+fn updated_signed_program_is_present_and_can_be_uninstalled() {
+    let store = as_listed();
+    let (replies, _) = exchange(&store, &install(&[CHROME]), &right);
+    assert_eq!(reports(&replies), [(CHROME, &installed(NEWEST))]);
+    // Aktualizoval sa sám: kód balíka ostal, verzia je iná.
+    store.state().installed[0].1.version = Some("171.0.9000.9".to_owned());
+    let (replies, _) = exchange(&store, &install(&[CHROME]), &right);
+    let present = ProgramReport::Present(Some("171.0.9000.9".to_owned()));
+    assert_eq!(reports(&replies), [(CHROME, &present)]);
+    let uninstall = Request::Uninstall(vec![CHROME.to_owned()]);
+    let (replies, _) = exchange(&store, &uninstall, &right);
+    let removed = ProgramReport::Removed { restart: false };
+    assert_eq!(reports(&replies), [(CHROME, &removed)]);
+    let state = store.state();
+    assert!(state.launched[1].contains(&format!("/x {CHROME_CODE}")));
+    assert!(state.added.is_empty() && state.installed.is_empty());
+}
+
+#[test]
+fn package_is_refused_when_the_account_has_its_own_record_of_it() {
+    // Zápis o ktorejkoľvek verzii balíka stačí na odmietnutie ešte pred otázkou, zápis presne o tej
+    // v súbore Chrome sa nájde, až keď ju ZORA pozná.
+    let family = chrome().installed.upgrade_code.unwrap();
+    for (id, code, asks) in [
+        (SECOND, CODE, false),
+        (CHROME, family.as_str(), false),
+        (CHROME, CHROME_CODE, true),
+    ] {
+        let store = Store::default();
+        store.state().in_account.push(code.to_owned());
+        let (replies, ok) = exchange(&store, &install(&[id]), &right);
+        assert!(
+            ok && skipped(reports(&replies)[0].1, "vlastný zápis"),
+            "{replies:?}"
+        );
+        let state = store.state();
+        assert_eq!(state.questions.len(), usize::from(asks));
+        assert!(state.launched.is_empty() && state.added.is_empty());
+    }
+    // Rovnako pri odinštalovaní.
+    let store = Store::default();
+    exchange(&store, &install(&[SECOND]), &right);
+    store.state().in_account.push(CODE.to_owned());
+    let uninstall = Request::Uninstall(vec![SECOND.to_owned()]);
+    let (replies, _) = exchange(&store, &uninstall, &right);
+    assert!(
+        failed(reports(&replies)[0].1, "vlastný zápis"),
+        "{replies:?}"
+    );
+    assert!(store.state().launched.len() == 1 && store.state().added.contains_key(SECOND));
+}
+
+#[test]
+fn window_verifies_the_signed_program_too() {
+    let mut bench = Bench::new("chrome");
+    bench.programs = vec![chrome()];
+    bench.store = as_listed();
+    // Starší súbor vedľa programu sa nepoužije, stiahne sa nový.
+    bench.put(CHROME, &signed(&[(8, "100.0.4000.1")]));
+    let (done, steps) = bench.run(None);
+    assert_eq!(done[CHROME], installed(NEWEST), "{done:?}");
+    assert_eq!(*bench.server.asked.lock().unwrap(), [CHROME]);
+    assert_eq!(steps[0], format!("{CHROME} zlý"));
+    assert_eq!(steps.last(), Some(&format!("{CHROME} {NEWEST}")));
+
+    // Dobrý sa použije, aj keď ho server už nemá.
+    let mut bench = Bench::new("chrome-vedla");
+    bench.programs = vec![chrome()];
+    bench.store = as_listed();
+    bench.put(CHROME, &signed(&[(8, "159.0.9000.1")]));
+    let (done, _) = bench.run(None);
+    assert_eq!(done[CHROME], installed("159.0.9000.1"), "{done:?}");
+    assert!(bench.server.asked.lock().unwrap().is_empty());
+
+    // Čo nemá správny podpis, sa k skrytej časti ani nedostane.
+    let mut bench = Bench::new("chrome-podvrh");
+    bench.programs = vec![chrome()];
+    bench.store = as_listed();
+    let wrong = signed(&[(2, "0011")]);
+    bench.server.sends.insert(CHROME.to_owned(), wrong);
+    let (done, _) = bench.run(None);
+    assert!(failed(&done[CHROME], "certifikačná autorita"), "{done:?}");
+    assert!(bench.store.state().questions.is_empty());
 }

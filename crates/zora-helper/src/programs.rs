@@ -4,12 +4,18 @@
 //! do chráneného priečinka, tam sa overí jeho odtlačok a až potom sa spustí s parametrami zo
 //! zoznamu. Čo sa má inštalovať, potvrdí človek v okienku samotnej skrytej časti: okno bez práv mohol
 //! ovládnuť iný program.
+//!
+//! Program s pravidlami namiesto odtlačku ([`zora_core::programs::Latest`]) sa vypýta a overí ešte pred
+//! okienkom, aby v ňom bola skutočná verzia zo súboru. Od overenia až do konca inštalácie ho v chránenom
+//! priečinku nikto nezmení.
 
+use std::borrow::Cow;
+use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::time::Duration;
 
 use zora_core::programs::{
-    Added, Day, Entry, Found, Identity, Kind, Presence, Program, uninstaller,
+    Added, Day, Entry, Evidence, Found, Identity, Kind, Presence, Program, uninstaller,
 };
 
 use crate::Link;
@@ -41,6 +47,10 @@ pub trait Inventory {
     /// Premenné počítača, napríklad `ProgramData`, ktoré má prepísané konto, pod ktorým ZORA beží.
     fn overridden(&self) -> Result<Vec<String>, String>;
 
+    /// Či má konto, pod ktorým ZORA beží, vlastný zápis Windows Installera o tomto balíku alebo o inej
+    /// jeho verzii.
+    fn is_in_account(&self, identity: &Identity) -> Result<bool, String>;
+
     /// Či v `Program Files` taký priečinok už je a nie je prázdny.
     fn is_used(&self, folder: &str) -> Result<bool, String>;
 }
@@ -70,8 +80,9 @@ pub trait Workshop: Inventory {
     fn vault(&mut self) -> Result<Box<dyn Vault>, String>;
 }
 
-/// Chránený priečinok: jeden súbor inštalátora a jeho dočasné súbory.
-pub trait Vault {
+/// Chránený priečinok: jeden súbor inštalátora a jeho dočasné súbory. Ako dôkaz ([`Evidence`]) platí
+/// súbor až po [`Vault::seal`].
+pub trait Vault: Evidence {
     /// Založí v priečinku súbor.
     fn create(&mut self, name: &str) -> Result<(), String>;
 
@@ -113,7 +124,7 @@ impl Launch<'_> {
                 if program.kind == Kind::Msi {
                     let line =
                         format!(r#""{installer}" /i "{file}" {silent} ALLUSERS=1 {parameters}"#);
-                    (installer, line)
+                    (installer, line.trim_end().to_owned())
                 } else {
                     (file.to_owned(), format!(r#""{file}" {parameters}"#))
                 }
@@ -172,12 +183,26 @@ impl Window<'_> {
         self.send(&Reply::Program(ProgramResult { program, report }))
     }
 
-    /// Prevezme presne `size` bajtov. Vnútorná chyba je zlý zápis: vtedy sa obsah aj tak prečíta celý,
-    /// aby sa dalo pokračovať ďalším programom. Vonkajšia znamená koniec spojenia.
-    fn receive(&mut self, size: u64, vault: &mut dyn Vault) -> io::Result<Result<(), String>> {
+    /// Vypýta si obsah a prevezme presne toľko bajtov, koľko určuje zoznam. Keď zoznam dĺžku iba
+    /// ohraničuje, povie ju druhá strana. Vnútorná chyba je zlý zápis: vtedy sa obsah aj tak prečíta
+    /// celý, aby sa dalo pokračovať ďalším programom. Vonkajšia znamená koniec spojenia.
+    fn receive(
+        &mut self,
+        program: &Program,
+        write: &mut dyn FnMut(&[u8]) -> Result<(), String>,
+    ) -> io::Result<Result<(), String>> {
+        self.send(&Reply::Content(program.id.clone()))?;
         self.link.limit(TRANSFER);
+        let mut left = program.size;
+        if program.latest.is_some() {
+            let mut size = [0; 8];
+            self.link.read_exact(&mut size)?;
+            left = u64::from_le_bytes(size);
+            if !program.sizes().contains(&left) {
+                return Err(ErrorKind::InvalidData.into());
+            }
+        }
         let mut buffer = vec![0; CHUNK];
-        let mut left = size;
         let mut written = Ok(());
         while left > 0 {
             let part = usize::try_from(left).unwrap_or(CHUNK).min(CHUNK);
@@ -185,7 +210,7 @@ impl Window<'_> {
             self.link.read_exact(part)?;
             left -= part.len() as u64;
             if written.is_ok() {
-                written = vault.write(part);
+                written = write(part);
             }
         }
         Ok(written)
@@ -212,62 +237,109 @@ pub(crate) fn install(
     if chosen.is_empty() {
         return Ok(());
     }
-    let lines = chosen
-        .iter()
-        .map(|program| format!("{} – {}", program.title(), program.publisher));
-    let question = format!(
-        "ZORA nainštaluje pre všetky kontá v počítači:\n\n{}\n\nSedí to s tým, čo si vybral?",
-        lines.collect::<Vec<_>>().join("\n")
-    );
-    let agreed = match newer_than_before(workshop, number) {
+    let ready = newer_than_before(workshop, number);
+    let ready = ready.and_then(|newer| workshop.open().map(|()| newer));
+    // Program a jeho obsah, ak je už overený.
+    let mut items = Vec::new();
+    for program in chosen {
+        if ready.is_err() || program.latest.is_none() {
+            items.push((Cow::Borrowed(program), None));
+            continue;
+        }
+        match fetch(&mut window, workshop, program)? {
+            Ok((program, vault)) => items.push((program, Some(vault))),
+            Err(reason) => window.report(&program.id, ProgramReport::Failed(reason))?,
+        }
+    }
+    if items.is_empty() {
+        return Ok(());
+    }
+    let agreed = match ready {
         Err(reason) => Err(reason),
-        Ok(newer) => match agree(&mut window, workshop, &question)? {
-            Ok(()) if newer => workshop.remember_list(number),
-            agreed => agreed,
-        },
+        Ok(newer) => {
+            let question = question(items.iter().map(|(program, _)| &**program));
+            match ask(&mut window, workshop, &question)? {
+                Ok(()) if newer => workshop.remember_list(number),
+                agreed => agreed,
+            }
+        }
     };
     if let Err(reason) = agreed {
-        for program in chosen {
+        for (program, _) in items {
             window.report(&program.id, ProgramReport::Skipped(reason.clone()))?;
         }
         return Ok(());
     }
     let mut blocked = false;
-    for program in chosen {
+    for (program, vault) in items {
+        let id = program.id.clone();
         if blocked {
             let reason = "predošlá inštalácia ešte neskončila".to_owned();
-            window.report(&program.id, ProgramReport::Skipped(reason))?;
+            window.report(&id, ProgramReport::Skipped(reason))?;
             continue;
         }
         // Kým človek odpovedal, mohla program nainštalovať iná ZORA alebo on sám.
-        if let Some(report) = judge(workshop, program, workshop.today()) {
-            window.report(&program.id, report)?;
+        if let Some(report) = judge(workshop, &program, workshop.today()) {
+            window.report(&id, report)?;
             continue;
         }
-        window.send(&Reply::Started(program.id.clone()))?;
-        window.send(&Reply::Content(program.id.clone()))?;
-        let mut vault = workshop.vault();
-        let content = match &mut vault {
-            Ok(vault) => {
-                let created = vault.create(&program.file_name());
-                let written = window.receive(program.size, &mut **vault)?;
-                created
-                    .and(written)
-                    .and_then(|()| check(&mut **vault, program))
-            }
-            Err(reason) => {
-                let reason = reason.clone();
-                let _ = window.receive(program.size, &mut Nowhere)?;
-                Err(reason)
-            }
+        window.send(&Reply::Started(id.clone()))?;
+        let content = match vault {
+            Some(vault) => Ok((program, vault)),
+            None => fetch(&mut window, workshop, &program)?,
         };
-        let report = match (content, vault) {
-            (Ok(()), Ok(mut vault)) => run(workshop, &mut *vault, program, &mut blocked),
-            (Err(reason), _) | (_, Err(reason)) => ProgramReport::Failed(reason),
+        let report = match content {
+            Ok((program, mut vault)) => run(workshop, &mut *vault, &program, &mut blocked),
+            Err(reason) => ProgramReport::Failed(reason),
         };
-        window.report(&program.id, report)?;
+        window.report(&id, report)?;
     }
     Ok(())
+}
+
+/// Čo sa ide inštalovať, presne tak, ako sa to naozaj stane.
+fn question<'a>(programs: impl Iterator<Item = &'a Program>) -> String {
+    let mut lines = Vec::new();
+    let mut notes = String::new();
+    for program in programs {
+        let mark = if program.latest.is_some() { " *" } else { "" };
+        lines.push(format!("{} – {}{mark}", program.title(), program.publisher));
+        if program.latest.is_some() {
+            notes = format!(
+                "\n\n* Nie je vopred vyskúšaný: ZORA overila, že súbor podpísal {}. Bude sa aktualizovať \
+                 sám, pridá si na to služby a úlohu.",
+                program.signer.as_deref().unwrap_or_default()
+            );
+        }
+    }
+    format!(
+        "ZORA nainštaluje pre všetky kontá v počítači:\n\n{}{notes}\n\nSedí to s tým, čo si vybral?",
+        lines.join("\n")
+    )
+}
+
+/// Vypýta si obsah programu do nového chráneného priečinka a overí ho. Vráti program aj s verziou, ktorá je
+/// v súbore. Vonkajšia chyba znamená koniec spojenia.
+#[allow(clippy::type_complexity)]
+fn fetch<'a>(
+    window: &mut Window<'_>,
+    workshop: &mut dyn Workshop,
+    program: &'a Program,
+) -> io::Result<Result<(Cow<'a, Program>, Box<dyn Vault>), String>> {
+    let vault = workshop.vault().and_then(|mut vault| {
+        vault.create(&program.file_name())?;
+        Ok(vault)
+    });
+    let mut vault = match vault {
+        Ok(vault) => vault,
+        Err(reason) => {
+            let _ = window.receive(program, &mut |_| Ok(()))?;
+            return Ok(Err(reason));
+        }
+    };
+    let written = window.receive(program, &mut |part| vault.write(part))?;
+    let checked = written.and_then(|()| check(&mut *vault, program));
+    Ok(checked.map(|program| (program, vault)))
 }
 
 /// Prečo sa program inštalovať nemá; `None`, keď sa má. Okno aj skrytá časť to posúdia rovnako.
@@ -283,7 +355,7 @@ pub fn judge(inventory: &dyn Inventory, program: &Program, today: Day) -> Option
             return Ok(Some(ProgramReport::Skipped(age.to_string())));
         }
         if program.kind == Kind::Msi
-            && let Err(reason) = check_variables(inventory)
+            && let Err(reason) = check_account(inventory, &program.installed)
         {
             return Ok(Some(ProgramReport::Skipped(reason)));
         }
@@ -302,19 +374,28 @@ pub fn judge(inventory: &dyn Inventory, program: &Program, today: Day) -> Option
     look().unwrap_or_else(|reason: String| Some(ProgramReport::Failed(reason)))
 }
 
-/// Či konto nemá prepísané premenné počítača. Balík MSI vykonáva služba Windows Installer a tá sa nimi
-/// riadi: účet systému by zapisoval tam, kam mu ukáže hociktorý program konta.
-fn check_variables(inventory: &dyn Inventory) -> Result<(), String> {
+/// Či prácu s balíkom MSI nemôže ovplyvniť konto, ktoré dáva povolenie. Balík vykonáva služba Windows
+/// Installer s právami systému, a tá číta z registra konta dve veci: premenné prostredia, podľa ktorých by
+/// zapisovala na cudzie miesto, a zápisy o balíkoch, z ktorých by si vzala aj ich úpravu (transformáciu).
+fn check_account(inventory: &dyn Inventory, identity: &Identity) -> Result<(), String> {
     let names = inventory.overridden()?;
-    if names.is_empty() {
-        return Ok(());
+    if !names.is_empty() {
+        return Err(format!(
+            "konto, ktoré dáva povolenie, má prepísanú systémovú premennú {}. Windows Installer by podľa \
+             nej zapisoval na cudzie miesto. Do vyhľadávania v ponuke Štart napíš „premenné prostredia“, \
+             otvor úpravu premenných pre svoje konto, túto zmaž a skús to znova",
+            names.join(", ")
+        ));
     }
-    Err(format!(
-        "konto, ktoré dáva povolenie, má prepísanú systémovú premennú {}. Windows Installer by podľa \
-         nej zapisoval na cudzie miesto. Do vyhľadávania v ponuke Štart napíš „premenné prostredia“, \
-         otvor úpravu premenných pre svoje konto, túto zmaž a skús to znova",
-        names.join(", ")
-    ))
+    if inventory.is_in_account(identity)? {
+        return Err(
+            "konto, ktoré dáva povolenie, má o tomto programe vlastný zápis Windows Installera. Cudzí \
+             program by ním vedel inštaláciu zmeniť, preto ju ZORA nespustí. Ak máš program iba pre toto \
+             konto, najprv ho odinštaluj v Nastaveniach Windows; ak nie, skontroluj počítač antivírusom"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 /// Či je tento zoznam novší než všetky, s ktorými sa v počítači inštalovalo. Starší je chyba: stará
@@ -329,15 +410,12 @@ fn newer_than_before(workshop: &dyn Workshop, number: u32) -> Result<bool, Strin
     Ok(newest < number)
 }
 
-/// Obsadí inštalovanie a opýta sa človeka. Vnútorná chyba je dôvod, prečo sa nič neurobí.
-fn agree(
+/// Opýta sa človeka. Vnútorná chyba je dôvod, prečo sa nič neurobí.
+fn ask(
     window: &mut Window<'_>,
     workshop: &mut dyn Workshop,
     question: &str,
 ) -> io::Result<Result<(), String>> {
-    if let Err(reason) = workshop.open() {
-        return Ok(Err(reason));
-    }
     window.send(&Reply::Confirming)?;
     Ok(match workshop.confirm(question) {
         Ok(true) => Ok(()),
@@ -346,9 +424,16 @@ fn agree(
     })
 }
 
-fn check(vault: &mut dyn Vault, program: &Program) -> Result<(), String> {
-    if vault.seal()? == program.sha256 {
-        Ok(())
+/// Overí prenesený súbor, ktorý odteraz už nikto nezmení.
+fn check<'a>(vault: &mut dyn Vault, program: &'a Program) -> Result<Cow<'a, Program>, String> {
+    let hash = vault.seal()?;
+    if program.latest.is_some() {
+        let exact = program.verify(vault);
+        let refused = |reason| format!("prenesený {reason}; nespustil sa");
+        return exact.map(Cow::Owned).map_err(refused);
+    }
+    if program.sha256.as_ref() == Some(&hash) {
+        Ok(Cow::Borrowed(program))
     } else {
         Err("prenesený súbor nie je ten, ktorý ZORA pozná; nespustil sa".to_owned())
     }
@@ -364,7 +449,7 @@ fn run(
     let id = &program.id;
     // Kým sa obsah prenášal, mohlo sa konto zmeniť.
     if program.kind == Kind::Msi
-        && let Err(reason) = check_variables(workshop)
+        && let Err(reason) = check_account(workshop, &program.installed)
     {
         return ProgramReport::Skipped(reason);
     }
@@ -398,7 +483,10 @@ fn run(
         (Ok(_), Presence::Missing, _) => ProgramReport::Failed(
             "inštalátor chybu neohlásil, ale medzi nainštalovanými program nie je".to_owned(),
         ),
-        (Ok(restart), Presence::Same, Ok(())) if own => ProgramReport::Installed { restart },
+        (Ok(restart), Presence::Same, Ok(())) if own => ProgramReport::Installed {
+            version: program.version.clone(),
+            restart,
+        },
         (Ok(_), Presence::Same, Err(reason)) => ProgramReport::Failed(format!(
             "program je nainštalovaný, ale ZORA si to nezapísala a neskôr ho nebude vedieť \
              odinštalovať: {reason}"
@@ -439,7 +527,10 @@ pub(crate) fn uninstall(
          programov ostanú. Odinštalovať?",
         lines.join("\n")
     );
-    let agreed = agree(&mut window, workshop, &question)?;
+    let agreed = match workshop.open() {
+        Ok(()) => ask(&mut window, workshop, &question)?,
+        Err(reason) => Err(reason),
+    };
     let mut blocked = false;
     for (id, added) in chosen {
         let report = match &agreed {
@@ -529,7 +620,9 @@ fn remove(
         (None, None) => return Err("program už neinštaluje Windows Installer".to_owned()),
     };
     if matches!(launch, Launch::RemovePackage(_)) {
-        check_variables(workshop)?;
+        let mut identity = added.installed.clone();
+        identity.key = found.entry.map(|entry| entry.key);
+        check_account(workshop, &identity)?;
     }
     let limit = Duration::from_secs(u64::from(UNINSTALL_MINUTES) * 60);
     let ended = workshop.vault()?.run(&launch, limit)?;
@@ -546,37 +639,21 @@ fn remove(
     Ok(ProgramReport::Removed { restart })
 }
 
-/// Kam sa číta obsah, ktorý sa nemá kam uložiť.
-struct Nowhere;
-
-impl Vault for Nowhere {
-    fn create(&mut self, _: &str) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn write(&mut self, _: &[u8]) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn seal(&mut self) -> Result<String, String> {
-        Err(String::new())
-    }
-
-    fn run(&mut self, _: &Launch<'_>, _: Duration) -> Result<Ended, String> {
-        Err(String::new())
-    }
-}
-
 /// Pošle obsah programu presne v dĺžke zo zoznamu. Kratší alebo dlhší obsah je chyba a tá ukončí celé
-/// spojenie, inak by si druhá strana ďalšiu správu pomýlila s obsahom.
+/// spojenie, inak by si druhá strana ďalšiu správu pomýlila s obsahom. Keď zoznam dĺžku iba ohraničuje, je
+/// pred obsahom v ôsmich bajtoch.
 pub(crate) fn send_content(
     link: &mut dyn Link,
     program: &Program,
-    content: &mut dyn Read,
+    content: &mut File,
 ) -> io::Result<()> {
     link.limit(TRANSFER);
-    let mut buffer = vec![0; CHUNK];
     let mut left = program.size;
+    if program.latest.is_some() {
+        left = content.metadata()?.len();
+        link.write_all(&left.to_le_bytes())?;
+    }
+    let mut buffer = vec![0; CHUNK];
     while left > 0 {
         let part = usize::try_from(left).unwrap_or(CHUNK).min(CHUNK);
         let part = &mut buffer[..part];

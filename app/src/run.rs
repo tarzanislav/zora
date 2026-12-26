@@ -223,9 +223,13 @@ fn prepare<'p>(
             let program = program.id.clone();
             note(&Reply::Program(ProgramResult { program, report }));
         }
-        Step::WrongFile => run.borrow_mut().write(&format!(
-            "{}: súbor v priečinku vedľa programu nie je ten, ktorý ZORA pozná",
+        Step::WrongFile(reason) => run.borrow_mut().write(&format!(
+            "{}: súbor v priečinku vedľa programu sa nepoužije: {reason}",
             program.title()
+        )),
+        Step::Verified(version) => run.borrow_mut().write(&format!(
+            "{}: podpis súboru je v poriadku, je v ňom verzia {version}",
+            program.name
         )),
         Step::Percent(percent) => {
             if percent == 0 {

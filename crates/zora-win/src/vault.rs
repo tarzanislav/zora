@@ -2,7 +2,7 @@
 //! názvom a prístupom iba pre SYSTEM a Administrators.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::windows::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
@@ -14,11 +14,13 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_OPEN_REPARSE_POINT,
 };
 use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86};
+use zora_core::programs::{Evidence, Package, Signature};
 use zora_core::system::SystemError;
 
 use crate::error::check_bool;
 use crate::files::lock_file;
 use crate::hash::sha256;
+use crate::package::SignedPackage;
 use crate::security::{Descriptor, known_folder, random_key, wide_path};
 
 /// Čím sa začína názov chráneného priečinka; za ním je 32 náhodných šestnástkových číslic.
@@ -161,8 +163,10 @@ fn check_free(path: &Path) -> io::Result<()> {
 pub struct Vault {
     folder: PathBuf,
     file: Option<PathBuf>,
-    /// Najprv na zápis, po overení na čítanie. Druhému programu nedovolí súbor zmeniť nikdy.
+    /// Najprv na zápis, po dopísaní na čítanie. Druhému programu nedovolí súbor zmeniť nikdy.
     handle: Option<File>,
+    /// Či je už dopísaný.
+    sealed: bool,
     kept: bool,
 }
 
@@ -181,6 +185,7 @@ impl Vault {
             folder,
             file: None,
             handle: None,
+            sealed: false,
             kept: false,
         })
     }
@@ -225,7 +230,36 @@ impl Vault {
         let file = lock_file(self.file.as_ref().ok_or_else(missing)?)?;
         let hash = sha256(&file)?;
         self.handle = Some(file);
+        self.sealed = true;
         Ok(hash)
+    }
+}
+
+impl Vault {
+    /// Overovať sa dá, až keď súbor nikto nezmení.
+    fn sealed(&self) -> Result<SignedPackage<'_>, String> {
+        let both = self.handle.as_ref().zip(self.file.as_deref());
+        let both = both.filter(|_| self.sealed);
+        both.map(|(file, path)| SignedPackage::new(file, path))
+            .ok_or_else(|| "súbor ešte nie je dopísaný".to_owned())
+    }
+}
+
+impl Evidence for Vault {
+    fn size(&self) -> Result<u64, String> {
+        self.sealed()?.size()
+    }
+
+    fn signature(&self) -> Result<Signature, String> {
+        self.sealed()?.signature()
+    }
+
+    fn content(&self) -> Result<Box<dyn Read + '_>, String> {
+        self.sealed()?.reader()
+    }
+
+    fn package(&self) -> Result<Package, String> {
+        self.sealed()?.package()
     }
 }
 

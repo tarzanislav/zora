@@ -3,11 +3,6 @@
 use std::ptr;
 
 use windows_sys::Win32::Foundation::{S_OK, TRUST_E_NOSIGNATURE};
-use windows_sys::Win32::Security::WinTrust::{
-    WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
-    WTD_CACHE_ONLY_URL_RETRIEVAL, WTD_CHOICE_FILE, WTD_DISABLE_MD2_MD4, WTD_REVOKE_NONE,
-    WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE, WinVerifyTrust,
-};
 use windows_sys::Win32::Storage::FileSystem::{
     GetDriveTypeW, GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
@@ -15,6 +10,7 @@ use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 use zora_core::computer::name;
 
 use crate::error::wide;
+use crate::trust::{Subject, verify};
 
 /// Najväčší opis verzie. Skutočný má niekoľko KB.
 const MAX_INFO: u32 = 1024 * 1024;
@@ -86,32 +82,13 @@ pub(crate) fn signature(path: &str) -> &'static str {
     let Some(path) = local(path) else {
         return "nedá sa overiť";
     };
-    let mut file = WINTRUST_FILE_INFO {
-        cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
-        pcwszFilePath: path.as_ptr(),
-        ..Default::default()
+    let subject = Subject {
+        path: &path,
+        file: ptr::null_mut(),
+        kind: None,
+        online: false,
     };
-    let mut data = WINTRUST_DATA {
-        cbStruct: size_of::<WINTRUST_DATA>() as u32,
-        dwUIChoice: WTD_UI_NONE,
-        fdwRevocationChecks: WTD_REVOKE_NONE,
-        dwUnionChoice: WTD_CHOICE_FILE,
-        Anonymous: WINTRUST_DATA_0 { pFile: &mut file },
-        dwStateAction: WTD_STATEACTION_VERIFY,
-        dwProvFlags: WTD_CACHE_ONLY_URL_RETRIEVAL | WTD_DISABLE_MD2_MD4,
-        ..Default::default()
-    };
-    let mut action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
-    let mut verify = |data: &mut WINTRUST_DATA| {
-        // SAFETY: `data` má vyplnenú dĺžku a ukazuje na `file`, a ten na cestu ukončenú nulou; všetko
-        // volanie prežije. Bez okna sa Windows nikoho nepýta.
-        unsafe { WinVerifyTrust(ptr::null_mut(), &mut action, ptr::from_mut(data).cast()) }
-    };
-    let result = verify(&mut data);
-    // Uvoľní, čo si Windows pri overovaní odložil.
-    data.dwStateAction = WTD_STATEACTION_CLOSE;
-    verify(&mut data);
-    match result {
+    match verify(&subject, |result, _| result) {
         S_OK => "platný",
         TRUST_E_NOSIGNATURE => "v súbore nie je",
         _ => "nepotvrdil sa",

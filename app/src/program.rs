@@ -156,6 +156,17 @@ impl Program {
     }
 }
 
+/// Zoznam programov na inštaláciu pre tento počítač.
+#[cfg(windows)]
+pub fn programs() -> Result<Programs, String> {
+    zora_helper::windows::programs()
+}
+
+#[cfg(not(windows))]
+pub fn programs() -> Result<Programs, String> {
+    zora_core::programs::embedded().map_err(|_| "zoznam programov je chybný".to_owned())
+}
+
 /// Vyplní do volieb sieťový disk. Heslo dostane iba časť, ktorá ho odovzdá Windows; keď sa disk
 /// nepripája, hneď sa zahodí.
 pub fn with_drive(

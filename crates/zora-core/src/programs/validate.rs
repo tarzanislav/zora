@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use super::installed::{numbers, package_code};
-use super::{Kind, PREFIX, Program, Programs, TARGET};
+use super::{Kind, PREFIX, Program, Programs, TARGET, latest};
 use crate::catalog::{Problem, check_text, is_valid_id};
 
 const MAX_NAME: usize = 80;
@@ -79,6 +79,10 @@ fn check(program: &Program, out: &mut Vec<String>) {
     if let Some(signer) = &program.signer {
         check_text("meno v podpise", signer, MAX_NAME, out);
     }
+    if let Some(latest) = &program.latest {
+        check_text("názov výrobku", &latest.product, MAX_NAME, out);
+        check_text("výrobca", &latest.manufacturer, MAX_NAME, out);
+    }
     let key = program.installed.key.as_deref();
     let mut require = |ok: bool, message: &str| {
         if !ok {
@@ -96,9 +100,13 @@ fn check(program: &Program, out: &mut Vec<String>) {
     let upgrade_code = program.installed.upgrade_code.as_deref();
     require(
         match program.kind {
-            Kind::Msi => [key, upgrade_code]
-                .iter()
-                .all(|code| code.and_then(package_code).is_some()),
+            // Bez odtlačku sa kód jednej verzie pozná až zo súboru.
+            Kind::Msi => [
+                key.or(program.latest.as_ref().and(upgrade_code)),
+                upgrade_code,
+            ]
+            .iter()
+            .all(|code| code.and_then(package_code).is_some()),
             _ => upgrade_code.is_none(),
         },
         "balík MSI má mať v kľúči svoj kód a pri ňom kód spoločný pre všetky verzie, iný program nie",
@@ -121,17 +129,31 @@ fn check(program: &Program, out: &mut Vec<String>) {
         (1..=MAX_DISK).contains(&program.disk),
         "miesto na disku je mimo rozsahu",
     );
-    require(
-        program.sha256.len() == 64
-            && (program.sha256.bytes()).all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-        "odtlačok má mať 64 malých šestnástkových číslic",
-    );
+    match (&program.sha256, &program.latest) {
+        (Some(hash), None) => require(
+            hash.len() == 64 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            "odtlačok má mať 64 malých šestnástkových číslic",
+        ),
+        (None, Some(rules)) => {
+            require(
+                is_address(&rules.url_arm64) && (1..=MAX_SIZE).contains(&rules.sizes[1]),
+                "adresa alebo dĺžka súboru pre ARM je mimo rozsahu",
+            );
+            latest::check(program, rules, &mut require);
+        }
+        _ => require(
+            false,
+            "program má mať odtlačok, alebo pravidlá namiesto neho",
+        ),
+    }
     require(
         (1..=MAX_MINUTES).contains(&program.minutes),
         "časový limit je mimo rozsahu",
     );
+    // Bez cieľa v parametroch si priečinok určí program sám a môže byť aj hlbšie.
+    let mut folder = program.folder.split('\\');
     require(
-        is_folder(&program.folder),
+        folder.all(is_folder) && (program.latest.is_some() || !program.folder.contains('\\')),
         "cieľ má byť názov priečinka v Program Files",
     );
     check_parameters(program, &mut require);
@@ -144,6 +166,15 @@ fn check_parameters(program: &Program, require: &mut dyn FnMut(bool, &str)) {
         printable(parameters) && program.uninstall.as_deref().is_none_or(printable),
         "parametre môžu mať iba obyčajné znaky",
     );
+    if program.latest.is_some() {
+        // Nemenný balík cieľ prijať nevie a iné vlastnosti by sa s novou verziou nemuseli znášať.
+        require(parameters.is_empty(), "bez odtlačku parametre nemajú byť");
+        require(
+            program.uninstall.is_none(),
+            "parametre na odinštalovanie má mať každý druh okrem MSI",
+        );
+        return;
+    }
     require(
         parameters.matches(TARGET).count() == 1,
         "parametre musia práve raz určiť cieľ ({target}), inak by si ho inštalátor vzal inde",
