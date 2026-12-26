@@ -1,0 +1,39 @@
+name: Pokus so značkou
+
+on:
+  push:
+    branches: ['skuska/pokus-znacka']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pokus-znacka-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pokus:
+    name: Pokus so značkou (${{ matrix.stroj }})
+    runs-on: ${{ matrix.stroj }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        stroj: [windows-latest, windows-11-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      - name: Zostavenie zora-cli
+        run: cargo build -p zora-cli --locked 2>&1 | sed -E -f .github/anotacie.sed
+      - name: Pokus
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./pokus/znacka.ps1 -Cli target/debug/zora-cli.exe
