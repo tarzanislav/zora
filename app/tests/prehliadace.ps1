@@ -57,7 +57,9 @@ function Otvor([string] $nazov, [string] $subor) {
         $null = Pockaj "okno $nazov s adresou" $citaj
         # Lišta sa môže ukázať o chvíľu neskôr než okno.
         $vidno = try { [bool] (Pockaj 'priečinok' { Prvky $druhy::Button | Where-Object { $_.Current.Name -eq $priecinok -and -not $_.Current.IsOffscreen } } 15) } catch { $false }
-        $vidno, (& $citaj)
+        # Adresa sa ukáže, až keď sa stránka začne načítavať.
+        $adresa = try { Pockaj 'domovská stránka' { & $citaj | Where-Object { $_.Contains($domov) } } 15 } catch { & $citaj }
+        $vidno, $adresa
     } finally {
         Get-Process $meno -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         $null = Pockaj "koniec $nazov" { -not (Get-Process $meno -ErrorAction SilentlyContinue) } 30
