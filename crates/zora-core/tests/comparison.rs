@@ -201,7 +201,7 @@ fn unknown_numbers_are_left_out() {
 }
 
 #[test]
-fn restart_is_recognised_by_uptime_not_by_the_clock() {
+fn restart_is_recognised_even_when_the_clock_moves() {
     let last = done(snapshot(later(1), 100 * GB, 12, 130));
     let at = |time: u64, uptime: u64| Moment {
         time: time * MINUTE,
@@ -210,50 +210,46 @@ fn restart_is_recognised_by_uptime_not_by_the_clock() {
     let start = START.time / MINUTE;
     for (now, due, why) in [
         (later(500), false, "beží ďalej"),
-        (
-            at(start + 100, 50),
-            true,
-            "beží kratšie než predtým, teda reštart",
-        ),
-        // Posun hodín dopredu nie je reštart: inak by si ZORA pripísala zmenu, ktorú nespravila.
+        (at(start + 100, 50), true, "beží kratšie než predtým"),
         (
             at(start + 5000, 300),
-            false,
-            "hodiny ďaleko dopredu, ale beží ďalej",
+            true,
+            "beží dlhšie než predtým, ale znova",
         ),
         (at(start + 60, 130), false, "hodiny o necelú hodinu dopredu"),
-        (
-            at(start - 9000, 130),
-            false,
-            "hodiny dozadu, ale beží ďalej",
-        ),
-        (
-            at(start - 9000, 3),
-            true,
-            "hodiny dozadu a kratší beh, teda reštart",
-        ),
-        (at(0, 0), true, "vybitá batéria hodín aj reštart"),
-        (at(0, 200), false, "hodiny od začiatku, ale beží ďalej"),
+        (at(start - 9000, 130), false, "hodiny dozadu"),
+        (at(start - 9000, 3), true, "hodiny dozadu a reštart"),
+        (at(0, 0), true, "vybitá batéria hodín"),
+        (at(0, 200), false, "hodiny od začiatku, beží ďalej"),
     ] {
         assert_eq!(last.is_due(now), due, "{why}");
     }
 }
 
+/// Bežný prípad: prvé meranie 12 minút po štarte, počítač sa reštartuje a ZORU otvoríme až po hodine,
+/// keď počítač beží dlhšie než pri prvom meraní. Musí sa to spoznať ako reštart.
 #[test]
-fn an_older_comparison_is_not_disturbed_by_a_clock_jump() {
-    // Hotové porovnanie, potom niekto posunie hodiny o desať dní dopredu bez reštartu.
-    let last = done(snapshot(later(1), 100 * GB, 12, 130));
-    let ahead = Moment {
-        time: START.time + 10 * 24 * 60 * MINUTE,
-        uptime: START.uptime + 5 * MINUTE,
+fn restart_is_seen_even_when_the_computer_now_runs_longer_than_at_first() {
+    let twelve = Moment {
+        time: START.time,
+        uptime: 12 * MINUTE,
     };
-    assert!(!last.is_due(ahead), "posun hodín nepýta nové meranie");
-    assert!(!last.is_after_restart(), "posun hodín nie je reštart");
-    // Až skutočný reštart (kratší beh) porovnanie doplní.
-    let mut last = last;
-    assert!(last.is_due(restarted(1)));
-    last.remeasure(snapshot(restarted(1), 100 * GB, 9, 90));
-    assert!(last.is_after_restart());
+    let mut last = Stored::begin(snapshot(twelve, 100 * GB, 12, 130), None).last;
+    last.finish(snapshot(
+        Moment {
+            time: START.time + 2 * MINUTE,
+            uptime: 14 * MINUTE,
+        },
+        100 * GB,
+        12,
+        130,
+    ));
+    // Reštart, potom hodina behu: čas aj beh sú väčšie než pri prvom meraní, no odhad štartu padol zaň.
+    let after = Moment {
+        time: START.time + 90 * MINUTE,
+        uptime: 60 * MINUTE,
+    };
+    assert!(last.is_due(after), "reštart s dlhším behom sa nespoznal");
 }
 
 #[test]
@@ -272,8 +268,7 @@ fn result_is_measured_until_the_computer_settles_and_then_stays() {
     // Vrátenie čaká na ďalší reštart, ten predošlý sa neráta.
     last.undo();
     last.finish(snapshot(restarted(15), 100 * GB, 12, 130));
-    // Posun o deň dopredu (čas od štartu rastie ďalej) nie je reštart; prezradí ho až kratší beh.
-    assert!(!last.is_after_restart() && !last.is_due(next_day) && last.is_due(restarted(2)));
+    assert!(!last.is_after_restart() && !last.is_due(restarted(20)) && last.is_due(next_day));
     assert!(last.notes()[0].contains("vracali"));
 }
 

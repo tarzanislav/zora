@@ -201,9 +201,15 @@ impl Program {
             Marks::Filled => return Err(added()),
             Marks::Unknown => return Err(unknown()),
         }
-        // Potom prúd podpisu, ktorý podpis nekryje. Značku v ňom čítame podľa dvoch bajtov dĺžky a celú,
-        // aj za nulou: tam ju surové prezretie nevidí a nemusí ani ležať súvisle s okolím.
-        match marks_in_signature(&file.signature_stream()?) {
+        // Potom prúd podpisu, ktorý podpis nekryje a v pravom súbore má za značkou dĺžku nula. Číta sa
+        // dvojako: podľa dvoch bajtov dĺžky (prísne, prijme iba nulovú dĺžku) a navyše ešte raz tým istým
+        // surovým spôsobom ako celý súbor, aby nastavenia za značkou s nulovou dĺžkou v inom sektore
+        // neunikli ani čítaniu, ktoré si dĺžku nevšíma. Prúd býva rozložený po sektoroch, Windows ho
+        // poskladá, takže oba spôsoby vidia aj to, čo v surovom poradí bajtov súvisle neleží.
+        let stream = file.signature_stream()?;
+        let by_length = marks_by_length(&stream);
+        let by_raw = read_marks(&mut &stream[..]).map_err(|error| format!("súbor: {error}"))?;
+        match worse(by_length, by_raw) {
             Marks::Empty => {}
             Marks::Filled => return Err(added()),
             Marks::Unknown => return Err(unknown()),
@@ -289,25 +295,43 @@ fn read_marks(content: &mut dyn Read) -> io::Result<Marks> {
     }
 }
 
-/// Čo je v prúde podpisu za značkami. Na rozdiel od surového prezretia prečíta dĺžku z dvoch bajtov
-/// (poradie od najvyššieho) a prezrie celú hodnotu, aj to, čo je za prvou nulou. Pravý súbor má za
-/// značkou dĺžku nula; čokoľvek s nastavením (znakom `=`) sa odmietne.
-fn marks_in_signature(stream: &[u8]) -> Marks {
-    let mut marks = Marks::Unknown;
+/// Horší (prísnejší) z dvoch záverov: `Filled` bije všetko, `Unknown` bije `Empty`.
+fn worse(a: Marks, b: Marks) -> Marks {
+    let rank = |m: Marks| match m {
+        Marks::Empty => 0,
+        Marks::Unknown => 1,
+        Marks::Filled => 2,
+    };
+    if rank(a) >= rank(b) { a } else { b }
+}
+
+/// Čo je v prúde podpisu za značkami, čítané prísne podľa dvoch bajtov dĺžky (poradie od najvyššieho).
+/// Pravý súbor od Google má za značkou dĺžku nula. Prijme sa iba taká:
+/// - dĺžka nula → `Empty`;
+/// - dĺžka väčšia než nula, v ktorej je `=` → `Filled` (pridané nastavenie, aj keď je za nulou);
+/// - dĺžka väčšia než nula bez `=` → `Unknown` (iná podoba, než ZORA pozná, radšej odmietnuť).
+///
+/// Prezrie celú uvedenú dĺžku, aj to, čo je za prvou nulou. Keď značka nie je nikde, je to `Unknown`.
+fn marks_by_length(stream: &[u8]) -> Marks {
+    let mut found: Option<Marks> = None;
     let mut at = 0;
     while let Some(next) = stream[at..].iter().position(|byte| *byte == MARK[0]) {
         at += next;
         if let Some([high, low, value @ ..]) = stream[at..].strip_prefix(MARK) {
             let length = usize::from(u16::from_be_bytes([*high, *low]));
-            let value = value.get(..length).unwrap_or(value);
-            if value.contains(&b'=') {
-                return Marks::Filled;
-            }
-            marks = Marks::Empty;
+            let here = if length == 0 {
+                Marks::Empty
+            } else if value.get(..length).unwrap_or(value).contains(&b'=') {
+                Marks::Filled
+            } else {
+                Marks::Unknown
+            };
+            found = Some(found.map_or(here, |acc| worse(acc, here)));
         }
         at += 1;
     }
-    marks
+    // Žiadna značka: neznáma podoba.
+    found.unwrap_or(Marks::Unknown)
 }
 
 /// Overí v zozname výnimku samu: kto ju má a či sa zhoduje s tým, čo je tu v kóde.
@@ -398,29 +422,38 @@ mod tests {
     }
 
     /// Značka s dvoma bajtmi dĺžky hodnoty (poradie od najvyššieho) a hodnotou. Dĺžky v skúške sú malé.
-    fn with_length(value: &[u8]) -> Vec<u8> {
-        let length = [(value.len() >> 8) as u8, value.len() as u8];
-        [b"podpis", MARK, &length, value, b"zvysok"].concat()
+    fn with_length(length: usize, value: &[u8]) -> Vec<u8> {
+        let two = [(length >> 8) as u8, length as u8];
+        [b"podpis", MARK, &two, value, b"zvysok"].concat()
     }
 
     #[test]
-    fn signature_stream_reads_the_whole_declared_length() {
+    fn signature_stream_accepts_only_zero_length() {
         // Pravá podoba: za značkou je dĺžka nula.
-        assert_eq!(marks_in_signature(&with_length(b"")), Marks::Empty);
-        assert_eq!(marks_in_signature(b"iba podpis bez znacky"), Marks::Unknown);
-        // Nastavenie schované za nulou. Surové prezretie by sa pri nule zastavilo a nič by nenašlo.
-        let hidden = with_length(b"\0&etoken=cudzia-sprava");
-        assert_eq!(marks(&hidden), Some(Marks::Empty));
-        assert_eq!(marks_in_signature(&hidden), Marks::Filled);
-        // Za dvoma bajtmi dĺžky sa `=` nehľadá, iba v hodnote s touto dĺžkou.
+        assert_eq!(marks_by_length(&with_length(0, b"")), Marks::Empty);
+        // Žiadna značka → neznáma podoba.
+        assert_eq!(marks_by_length(b"iba podpis bez znacky"), Marks::Unknown);
+        // Nastavenie v uvedenej dĺžke, aj keď je za nulou → odmietnuť.
         assert_eq!(
-            marks_in_signature(&with_length(b"brand=ABC")),
+            marks_by_length(&with_length(22, b"\0&etoken=cudzia-sprava")),
             Marks::Filled
         );
-        // Dĺžka kratšia než nastavenie ho zakryť nedá: číta sa celá uvedená dĺžka.
-        let mut short = [MARK, &[0, 2], b"xx=y"].concat();
-        assert_eq!(marks_in_signature(&short), Marks::Empty);
-        short[MARK.len() + 1] = 4;
-        assert_eq!(marks_in_signature(&short), Marks::Filled);
+        assert_eq!(
+            marks_by_length(&with_length(9, b"brand=ABC")),
+            Marks::Filled
+        );
+        // Nenulová dĺžka bez „=" nie je pravá prázdna značka (tá má dĺžku nula) → neznáme, odmietnuť.
+        assert_eq!(marks_by_length(&with_length(2, b"xx")), Marks::Unknown);
+        // Číta sa celá uvedená dĺžka: pri dĺžke 4 sa `=` v „xx=y" nájde.
+        assert_eq!(marks_by_length(&with_length(4, b"xx=y")), Marks::Filled);
+    }
+
+    #[test]
+    fn settings_after_a_zero_length_mark_are_caught_by_the_raw_read() {
+        // Útok: dĺžka nula (prejde prísnym čítaním), ale hneď za ňou sú nastavenia. Surové čítanie prúdu,
+        // ktoré si dĺžku nevšíma a číta po prvú nulu, ich zachytí.
+        let sneaky = with_length(0, b"&etoken=cudzia-sprava\0");
+        assert_eq!(marks_by_length(&sneaky), Marks::Empty);
+        assert_eq!(marks(&sneaky), Some(Marks::Filled));
     }
 }

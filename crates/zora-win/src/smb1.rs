@@ -225,9 +225,11 @@ impl Drop for Session {
             // SAFETY: patrí k úspešnému DismInitialize a volá sa raz.
             unsafe { shutdown() };
         }
-        // Až po ukončení DISM: ten dovtedy svoj dočasný priečinok ešte používa. Čo sa nepodarí teraz,
-        // uprace pri ďalšom behu `scratch_folder`.
-        let _ = fs::remove_dir_all(&self.1);
+        // Až po ukončení DISM: ten dovtedy svoj dočasný priečinok ešte používa. Keď v ňom pomocný program
+        // ešte dobieha, priečinok sa nerozmaže napoly, uprace ho ďalší beh cez `clean_scratch`.
+        if crate::vault::check_free(&self.1).is_ok() {
+            let _ = fs::remove_dir_all(&self.1);
+        }
     }
 }
 
@@ -258,15 +260,19 @@ fn scratch_folder() -> Result<PathBuf, SystemError> {
     Ok(folder)
 }
 
-/// Zmaže dočasné priečinky DISM presného tvaru, čo ostali po páde. Odkaz priečinkom nie je, `file_type`
-/// ho nesleduje; iného sa funkcia nedotkne.
+/// Zmaže dočasné priečinky DISM presného tvaru, čo ostali po páde. Zmaže iba taký, ktorý práve nikto
+/// nepoužíva, aby si dve skryté časti naraz (dve kontá alebo dve okná) nezmazali priečinok, do ktorého
+/// druhá ešte píše. Odkaz priečinkom nie je, `file_type` ho nesleduje; iného sa funkcia nedotkne.
 fn clean_scratch(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
     };
     for entry in entries.flatten() {
         let ours = entry.file_name().to_str().is_some_and(is_scratch);
-        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+        if ours
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            && crate::vault::check_free(&entry.path()).is_ok()
+        {
             let _ = fs::remove_dir_all(entry.path());
         }
     }
@@ -281,22 +287,6 @@ fn is_scratch(name: &str) -> bool {
                 .bytes()
                 .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::is_scratch;
-
-    #[test]
-    fn only_the_exact_dism_folder_shape_is_cleaned() {
-        assert!(is_scratch("Zora-dism-0123456789abcdef0123456789abcdef"));
-        // Iná dĺžka, veľké písmená, iné znaky ani iná predpona neprejdú.
-        assert!(!is_scratch("Zora-dism-0123456789abcdef0123456789abcde"));
-        assert!(!is_scratch("Zora-dism-0123456789ABCDEF0123456789abcdef"));
-        assert!(!is_scratch("Zora-dism-0123456789abcdef0123456789abcdeg"));
-        assert!(!is_scratch("Zora-0123456789abcdef0123456789abcdef0123"));
-        assert!(!is_scratch("Temp"));
-    }
 }
 
 pub(crate) fn read() -> Result<Reading, SystemError> {
@@ -379,4 +369,20 @@ pub(crate) fn remark() -> Option<String> {
 /// Pre návrh: či vidno nejakú stopu. Či je protokol zapnutý, sa tu nepýta, trvalo by to dlhšie.
 pub(crate) fn is_used() -> Option<bool> {
     traces().ok().map(|found| !found.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_scratch;
+
+    #[test]
+    fn only_the_exact_dism_folder_shape_is_cleaned() {
+        assert!(is_scratch("Zora-dism-0123456789abcdef0123456789abcdef"));
+        // Iná dĺžka, veľké písmená, iné znaky ani iná predpona neprejdú.
+        assert!(!is_scratch("Zora-dism-0123456789abcdef0123456789abcde"));
+        assert!(!is_scratch("Zora-dism-0123456789ABCDEF0123456789abcdef"));
+        assert!(!is_scratch("Zora-dism-0123456789abcdef0123456789abcdeg"));
+        assert!(!is_scratch("Zora-0123456789abcdef0123456789abcdef0123"));
+        assert!(!is_scratch("Temp"));
+    }
 }

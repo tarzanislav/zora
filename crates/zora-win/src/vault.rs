@@ -136,7 +136,7 @@ fn remove_links(folder: &Path) -> io::Result<()> {
 
 /// Vráti chybu, keď priečinok alebo niečo v ňom drží iný program. Bežiaci program sa nedá otvoriť na
 /// zápis a jeho pracovný priečinok na zmazanie.
-fn check_free(path: &Path) -> io::Result<()> {
+pub(crate) fn check_free(path: &Path) -> io::Result<()> {
     let is_folder = fs::symlink_metadata(path)?.is_dir();
     let mut options = OpenOptions::new();
     if is_folder {

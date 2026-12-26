@@ -198,19 +198,37 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
 #[test]
 fn settings_hidden_in_the_signature_stream_are_refused() {
     let program = on(Processor::X64);
-    let with_length = |value: &[u8]| {
-        let length = u16::try_from(value.len()).unwrap().to_be_bytes();
-        [b"podpis", &b"Gact2.0Omaha"[..], &length, value].concat()
+    // Značka s dvoma bajtmi dĺžky (poradie od najvyššieho) a hodnotou.
+    let mark = |length: usize, value: &[u8]| {
+        let two = [(length >> 8) as u8, length as u8];
+        [b"podpis", &b"Gact2.0Omaha"[..], &two, value].concat()
     };
-    // Surovo je súbor čistý, ale v prúde podpisu je nastavenie schované za nulou. Surové prezretie by
-    // sa pri nule zastavilo; prúd sa číta podľa dĺžky a celý.
+    // Surovo je súbor čistý, ale v prúde podpisu je v uvedenej dĺžke nastavenie schované za nulou.
     let mut file = File::good(&program);
-    file.stream = with_length(b"\0&etoken=cudzia-sprava");
+    file.stream = mark(22, b"\0&etoken=cudzia-sprava");
     let reason = program.verify(&file).unwrap_err();
     assert!(reason.contains("vlastné nastavenia"), "{reason}");
     assert_eq!(
         *file.read.borrow(),
         ["dĺžka", "podpis", "obsah", "prúd podpisu"]
+    );
+    // Dĺžka nula, ale nastavenia hneď za ňou: zachytí ich surové čítanie prúdu.
+    let mut file = File::good(&program);
+    file.stream = mark(0, b"&etoken=cudzia-sprava\0");
+    assert!(
+        program
+            .verify(&file)
+            .unwrap_err()
+            .contains("vlastné nastavenia")
+    );
+    // Nenulová dĺžka bez „=" nie je pravá prázdna značka → odmietnuť ako neznámu podobu.
+    let mut file = File::good(&program);
+    file.stream = mark(3, b"abc");
+    assert!(
+        program
+            .verify(&file)
+            .unwrap_err()
+            .contains("inak, než ZORA pozná")
     );
     // Prúd bez značky ZORA tiež odmietne: číta si ju inak, než pozná.
     let mut file = File::good(&program);

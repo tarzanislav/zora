@@ -58,10 +58,9 @@
 - Obsadené písmeno, už pripojený adresár a údaje, ktoré Windows k serveru už má, sa neprepisujú. Vrátenie odpojí iba disk od ZORY a zmaže iba jej údaje.
 - WebView2 beží v súkromnom režime a nedopĺňa polia.
 - `zora-cli` pripojí disk príkazom `nastav konto.sietovy-disk=<písmeno>:<cesta> --meno=<konto>` a heslo si vypýta bez zobrazenia.
-- Pri Chrome ZORA hľadá v balíku dopísané nastavenia inštalácie nielen v surových bajtoch, ale aj v prúde podpisu, ktorý podpis nekryje. Značku v ňom číta podľa dvoch bajtov dĺžky a celú, aj za nulou, takže sa nastavenia neschovajú za nulu ani do iného sektora prúdu.
+- Pri Chrome ZORA hľadá dopísané nastavenia inštalácie nielen v surových bajtoch, ale aj v prúde podpisu `\5DigitalSignature`, ktorý podpis nekryje. V prúde prijme iba značku s dĺžkou nula, akú má pravý súbor; číta ju podľa dvoch bajtov dĺžky a prúd prezrie aj surovo po prvú nulu, takže sa nastavenie neschová za nulu ani do iného sektora.
 - V adrese domovskej stránky a odkazov ZORA zamieta zvislú čiaru; Firefox ňou delí domovské stránky.
-- Reštart počítača ZORA pozná iba podľa času od štartu, nie podľa hodín. Posun hodín dopredu už nevyzerá ako reštart a staršie uložené porovnanie tým neprekáža.
-- DISM dostane vlastný chránený dočasný priečinok v System32, ktorý ZORA po sebe uprace; zvyšok po páde zmaže ďalší beh a dotýka sa iba priečinkov presného tvaru.
+- DISM dostane vlastný chránený dočasný priečinok v System32, ktorý ZORA po sebe uprace; zvyšok po páde zmaže ďalší beh, a to iba priečinky presného tvaru, ktoré práve nikto nepoužíva, aby si dve skryté časti naraz neprekážali.
 - Vrátenie nerozdelí ani nepreskočí beh, keď sa medzi behmi posunuli hodiny: skrytá časť oznámi oknu číslo svojho záznamu a okno si ho zapíše k svojmu. Reč medzi časťami má verziu 3.
 - Keď počas otázky Windows pribudnú iné zmeny počítača, skrytá časť nevráti nič a okno to povie.
 - Prázdny záznam po násilne ukončenej skrytej časti nezakryje skoršie zmeny počítača.
