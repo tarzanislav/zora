@@ -56,8 +56,12 @@ function Znacka([bool] $zaNulou) {
     $nast = "appguid=$kod&brand=POKUS&ap=pokus&etoken=$etoken"
     $text = if ($zaNulou) { "`0&$nast" } else { $nast }
     $hodnota = [Text.Encoding]::Latin1.GetBytes($text)
-    $mark = [Text.Encoding]::Latin1.GetBytes('Gact2.0Omaha')
-    [byte[]] ($mark + @([byte] ($hodnota.Length -shr 8), [byte] ($hodnota.Length -band 0xFF)) + $hodnota)
+    $list = [Collections.Generic.List[byte]]::new()
+    $list.AddRange([Text.Encoding]::Latin1.GetBytes('Gact2.0Omaha'))
+    $list.Add([byte] ($hodnota.Length -shr 8))
+    $list.Add([byte] ($hodnota.Length -band 0xFF))
+    $list.AddRange($hodnota)
+    , $list.ToArray()
 }
 
 # Podvrh: značka prepíše koncové nuly súboru. Dĺžka súboru sa nemení, podpis sa (ako v skoršom pokuse)
