@@ -41,8 +41,15 @@ function AkoKonto([pscredential] $konto, [string] $prikazy) { Dokonci (SpustiAko
 
 # Náhodné heslo sa nikdy nevypíše a so strojom zanikne.
 function NoveHeslo([string] $meno, [switch] $nove) {
-    $znaky = [char[]](48..57 + 65..90 + 97..122)
-    $tajne = -join (1..12 | ForEach-Object { $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }) + 'a1'
+    # Windows žiada zložitosť: veľké aj malé písmeno, číslicu a znak, a heslo nesmie obsahovať meno konta.
+    # Preto z každej skupiny aspoň jeden znak a zvyšok náhodne; heslo sa nikam nevypisuje.
+    $vel = [char[]](65..90); $mal = [char[]](97..122); $cis = [char[]](48..57); $zn = [char[]]'!@#%^*_-+='
+    $vsetky = $vel + $mal + $cis + $zn
+    $vyber = { param($pole) $pole[[Security.Cryptography.RandomNumberGenerator]::GetInt32($pole.Count)] }
+    do {
+        $tajne = -join (@((& $vyber $vel), (& $vyber $mal), (& $vyber $cis), (& $vyber $zn)) +
+            (1..12 | ForEach-Object { & $vyber $vsetky }))
+    } while ($meno -and $tajne -like "*$meno*")
     if ($nove) { net user $meno $tajne /add | Out-Null } else { net user $meno $tajne | Out-Null }
     Over ($LASTEXITCODE -eq 0) "konto $meno sa nepodarilo pripraviť"
     [pscredential]::new("$env:COMPUTERNAME\$meno", (ConvertTo-SecureString $tajne -AsPlainText -Force))

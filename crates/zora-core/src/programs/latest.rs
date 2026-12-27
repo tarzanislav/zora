@@ -35,7 +35,7 @@ const MARK_REACH: usize = MARK.len() + 2 + 0xFFFF;
 const CHUNK: usize = 1 << 20;
 /// Koľko bajtov od konca súboru číta inštalátor Google ako priestor so značkou. Toľko načíta ako obyčajné
 /// bajty, nájde v nich poslednú značku a za ňou presne toľko bajtov, koľko udávajú dva bajty dĺžky, aj cez
-/// nulu (zo zdrojového kódu Chromia, `chrome/installer`). Preto sa tento koniec číta prísne podľa dĺžky.
+/// nulu (zo zdrojového kódu Chromia, `chrome/updater/tag.cc`). Preto sa tento koniec číta prísne podľa dĺžky.
 const TAG_TAIL: usize = 80 * 1024;
 
 /// Pravidlá namiesto odtlačku.
