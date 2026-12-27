@@ -73,9 +73,10 @@ pub fn signed(changes: &[(usize, &str)]) -> Vec<u8> {
         lines[*line] = text;
     }
     let mut content = lines.join("\n").into_bytes();
-    // Prázdna značka, akú má v sebe pravý inštalátor.
-    content.extend(b"\nGact2.0Omaha\0\0\0");
     content.resize(170_003, 0);
+    // Prázdna značka (dĺžka nula) na konci súboru, v čítacom okne inštalátora, ako má pravý Chrome.
+    let end = content.len() - 4;
+    content[end - 14..end].copy_from_slice(b"Gact2.0Omaha\0\0");
     content
 }
 

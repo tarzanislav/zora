@@ -106,7 +106,8 @@ fn verified_program_has_the_version_and_the_code_from_the_file() {
     let exact = program.verify(&file).unwrap();
     assert_eq!(
         *file.read.borrow(),
-        ["dĺžka", "podpis", "obsah", "prúd podpisu", "balík"]
+        // obsah dvakrát: raz surovo celý, raz posledných TAG_TAIL bajtov.
+        ["dĺžka", "podpis", "obsah", "obsah", "prúd podpisu", "balík"]
     );
     assert_eq!(exact.exact_version(), Some("160.0.8200.2"));
     assert_eq!(exact.title(), format!("{} 160.0.8200.2", program.name));
@@ -156,12 +157,13 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
     let foreign = sign(|s| drop(s.stamp_issuers.remove(1)));
     refused(&program, foreign, "pečiatky", 2);
 
-    // Nastavenia mimo podpisu podpis nepokazia, a predsa menia, čo sa nainštaluje.
+    // Značka sa hľadá na troch miestach (celý súbor surovo, koniec podľa dĺžky, prúd podpisu) a rozhoduje
+    // až najhorší nález, preto sa pred verdiktom prečíta obsah dvakrát aj prúd: päť čítaní.
     let added = |f: &mut File| f.content.extend(b"Gact2.0Omaha\0\x0Aetoken=abc");
-    refused(&program, added, "vlastné nastavenia", 3);
-    refused(&program, |f| f.content.clear(), "inak, než ZORA pozná", 3);
+    refused(&program, added, "vlastné nastavenia", 5);
+    refused(&program, |f| f.content.clear(), "inak, než ZORA pozná", 5);
 
-    // K balíku sa dostane až po surovom obsahu aj prúde podpisu, preto je čítaní päť.
+    // K balíku sa dostane až po všetkých troch, preto je čítaní šesť.
     let pack = |change: fn(&mut Package)| move |f: &mut File| change(&mut f.package);
     for change in [
         (|p| p.product.push_str(" Beta")) as fn(&mut Package),
@@ -169,11 +171,11 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
         |p| p.upgrade_code = CODE.to_owned(),
         |p| p.upgrade_code.clear(),
     ] {
-        refused(&program, pack(change), "nie je to Google Chrome", 5);
+        refused(&program, pack(change), "nie je to Google Chrome", 6);
     }
     for platform in ["Arm64;1033", "Intel;1033", ";1033", "", "x64x;1033"] {
         let change = move |f: &mut File| f.package.platform = platform.to_owned();
-        refused(&program, change, "procesora", 5);
+        refused(&program, change, "procesora", 6);
     }
     for version in [
         "158.9.9999.999",
@@ -184,15 +186,15 @@ fn nothing_more_is_read_after_the_first_wrong_thing() {
         "160.0.8200.2 ",
     ] {
         let change = move |f: &mut File| f.package.version = version.to_owned();
-        refused(&program, change, "najmenej", 5);
+        refused(&program, change, "najmenej", 6);
     }
     refused(
         &program,
         pack(|p| p.version = "1".repeat(40)),
         "najmenej",
-        5,
+        6,
     );
-    refused(&program, pack(|p| p.code = "x".to_owned()), "kód balíka", 5);
+    refused(&program, pack(|p| p.code = "x".to_owned()), "kód balíka", 6);
 }
 
 #[test]
@@ -210,7 +212,7 @@ fn settings_hidden_in_the_signature_stream_are_refused() {
     assert!(reason.contains("vlastné nastavenia"), "{reason}");
     assert_eq!(
         *file.read.borrow(),
-        ["dĺžka", "podpis", "obsah", "prúd podpisu"]
+        ["dĺžka", "podpis", "obsah", "obsah", "prúd podpisu"]
     );
     // Dĺžka nula, ale nastavenia hneď za ňou: zachytí ich surové čítanie prúdu.
     let mut file = File::good(&program);
@@ -235,6 +237,34 @@ fn settings_hidden_in_the_signature_stream_are_refused() {
     file.stream = b"iba podpis".to_vec();
     let reason = program.verify(&file).unwrap_err();
     assert!(reason.contains("inak, než ZORA pozná"), "{reason}");
+}
+
+/// Nastavenia na konci súboru za nulou (tak, ako ich číta inštalátor Google) ZORA odmietne, hoci surové
+/// prezretie po prvú nulu by ich nevidelo. Mimo posledných TAG_TAIL bajtov sa taká značka nehľadá.
+#[test]
+fn settings_behind_a_null_at_the_end_of_the_file_are_refused() {
+    let program = on(Processor::X64);
+    // Značka s dĺžkou zahŕňajúcou nastavenia za nulou, na úplnom konci súboru.
+    let value = b"\0&etoken=cudzia-sprava";
+    let two = [(value.len() >> 8) as u8, value.len() as u8];
+    let tag = [&b"Gact2.0Omaha"[..], &two, value].concat();
+    let mut file = File::good(&program);
+    // Obsah: prázdna značka (ako v pravom súbore) a na konci podvrhnutá značka za nulou.
+    file.content = [b"...Gact2.0Omaha\0\0...".as_slice(), &tag].concat();
+    let reason = program.verify(&file).unwrap_err();
+    assert!(reason.contains("vlastné nastavenia"), "{reason}");
+
+    // Tá istá značka za nulou ďalej než TAG_TAIL od konca, kým na konci (v okne inštalátora) je prázdna
+    // značka ako v pravom súbore: surové prezretie sa pri nule zastaví a koniec súboru ju nevidí, preto
+    // prejde (inštalátor nastavenia odtiaľ nečíta).
+    let mut file = File::good(&program);
+    file.content = [
+        &tag[..],
+        &vec![0; 100 * 1024],
+        b"Gact2.0Omaha\0\0".as_slice(),
+    ]
+    .concat();
+    assert!(program.verify(&file).is_ok(), "{:?}", program.verify(&file));
 }
 
 #[test]

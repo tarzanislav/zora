@@ -33,6 +33,10 @@ const MARK: &[u8] = b"Gact2.0Omaha";
 const MARK_REACH: usize = MARK.len() + 2 + 0xFFFF;
 /// Po koľkých bajtoch sa značka hľadá.
 const CHUNK: usize = 1 << 20;
+/// Koľko bajtov od konca súboru číta inštalátor Google ako priestor so značkou. Toľko načíta ako obyčajné
+/// bajty, nájde v nich poslednú značku a za ňou presne toľko bajtov, koľko udávajú dva bajty dĺžky, aj cez
+/// nulu (zo zdrojového kódu Chromia, `chrome/installer`). Preto sa tento koniec číta prísne podľa dĺžky.
+const TAG_TAIL: usize = 80 * 1024;
 
 /// Pravidlá namiesto odtlačku.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -195,21 +199,20 @@ impl Program {
         let unknown = || {
             "súbor si číta nastavenia inštalácie inak, než ZORA pozná; skús novšiu ZORU".to_owned()
         };
-        // Najprv surovo celý súbor: značka s nastaveniami kdekoľvek v jeho bajtoch.
-        match read_marks(&mut *file.content()?).map_err(|error| format!("súbor: {error}"))? {
-            Marks::Empty => {}
-            Marks::Filled => return Err(added()),
-            Marks::Unknown => return Err(unknown()),
-        }
-        // Potom prúd podpisu, ktorý podpis nekryje a v pravom súbore má za značkou dĺžku nula. Číta sa
-        // dvojako: podľa dvoch bajtov dĺžky (prísne, prijme iba nulovú dĺžku) a navyše ešte raz tým istým
-        // surovým spôsobom ako celý súbor, aby nastavenia za značkou s nulovou dĺžkou v inom sektore
-        // neunikli ani čítaniu, ktoré si dĺžku nevšíma. Prúd býva rozložený po sektoroch, Windows ho
-        // poskladá, takže oba spôsoby vidia aj to, čo v surovom poradí bajtov súvisle neleží.
+        // Značku hľadáme na troch miestach a najhorší nález rozhoduje:
+        // 1. surovo v celom súbore (po prvú nulu) – hrubá poistka pre nastavenia kdekoľvek;
+        // 2. presne tam a tak, ako ich číta inštalátor Google: posledných `TAG_TAIL` bajtov podľa dvoch
+        //    bajtov dĺžky, aj cez nulu – tu musí mať každá značka dĺžku nula;
+        // 3. v prúde podpisu `\5DigitalSignature`, ktorý podpis nekryje: podľa dĺžky aj surovo (prúd je
+        //    rozložený po sektoroch, Windows ho poskladá).
+        let whole = read_marks(&mut *file.content()?).map_err(|error| format!("súbor: {error}"))?;
+        let tail = marks_by_length(&read_tail(&mut *file.content()?, TAG_TAIL)?);
         let stream = file.signature_stream()?;
-        let by_length = marks_by_length(&stream);
-        let by_raw = read_marks(&mut &stream[..]).map_err(|error| format!("súbor: {error}"))?;
-        match worse(by_length, by_raw) {
+        let in_stream = worse(
+            marks_by_length(&stream),
+            read_marks(&mut &stream[..]).unwrap_or(Marks::Unknown),
+        );
+        match worse(worse(whole, tail), in_stream) {
             Marks::Empty => {}
             Marks::Filled => return Err(added()),
             Marks::Unknown => return Err(unknown()),
@@ -292,6 +295,24 @@ fn read_marks(content: &mut dyn Read) -> io::Result<Marks> {
             return Ok(marks);
         }
         seen.drain(..done);
+    }
+}
+
+/// Posledných `n` bajtov súboru; menej, ak je kratší. Číta po častiach, v pamäti drží iba koniec.
+fn read_tail(content: &mut dyn Read, n: usize) -> Result<Vec<u8>, String> {
+    let mut tail = Vec::new();
+    let mut chunk = vec![0; CHUNK];
+    loop {
+        let read = content
+            .read(&mut chunk)
+            .map_err(|error| format!("súbor: {error}"))?;
+        if read == 0 {
+            return Ok(tail);
+        }
+        tail.extend_from_slice(&chunk[..read]);
+        if tail.len() > n {
+            tail.drain(..tail.len() - n);
+        }
     }
 }
 

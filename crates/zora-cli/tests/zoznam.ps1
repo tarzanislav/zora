@@ -144,6 +144,19 @@ function Podvrhy($jeden) {
     Over ((Get-AuthenticodeSignature "$praca\podvrh.msi").Status -eq 'Valid') 'Windows dopísaný text už odmieta sám, skúška nič neskúša'
     & $odmietni 'dopísané nastavenia' $podvrh 'vlastné nastavenia inštalácie'
 
+    # Posledná značka na konci, ktorej dvojbajtová dĺžka zahŕňa nastavenia s etoken: raz priamo, raz za
+    # nulou. Tak ich číta inštalátor Google aj ZORA. Pri podobe za nulou ich surové čítanie po prvú nulu
+    # nevidí, zachytí ich až čítanie konca súboru podľa dĺžky. Oboje musí ZORA odmietnuť pri platnom podpise.
+    foreach ($zaNulou in $false, $true) {
+        $hod = "$(if ($zaNulou) { "`0&" })appguid={8A69D345-D564-463C-AFF1-A69D9E530F96}&etoken=cudzia-sprava"
+        $znacka = [Text.Encoding]::ASCII.GetBytes("Gact2.0Omaha`0$([char] $hod.Length)$hod")
+        $podvrh = [byte[]] $pravy.Clone()
+        $znacka.CopyTo($podvrh, $podvrh.Length - $znacka.Length - 4)
+        [IO.File]::WriteAllBytes("$praca\podvrh.msi", $podvrh)
+        Over ((Get-AuthenticodeSignature "$praca\podvrh.msi").Status -eq 'Valid') "koncová značka$(if ($zaNulou) { ' za nulou' }) pokazila podpis, skúška nič neskúša"
+        & $odmietni "koncová značka s etoken$(if ($zaNulou) { ' za nulou' })" $podvrh 'vlastné nastavenia inštalácie'
+    }
+
     $podvrh = [byte[]] $pravy.Clone()
     $podvrh[$podvrh.Length / 2] = $podvrh[$podvrh.Length / 2] -bxor 1
     & $odmietni 'zmenený bajt' $podvrh 'po podpísaní zmenil'
@@ -163,7 +176,7 @@ function Podvrhy($jeden) {
     Klikni $okienko 7
     Obsahuje (Dokonci $proces 'beh') 'nikto nepotvrdil'
     Over (-not (Test-Path "$pf\Google\Chrome")) 'nainštalovalo sa bez súhlasu'
-    'dopísané nastavenia s platným podpisom, zmenený bajt, iný procesor, Chrome Beta'
+    'dopísané nastavenia s platným podpisom, koncová značka s etoken priamo aj za nulou, zmenený bajt, iný procesor, Chrome Beta'
 }
 
 # Chrome si súbor s domovskou stránkou prečíta iba raz, pri prvom otvorení. Keď pribudne v tom istom behu,
