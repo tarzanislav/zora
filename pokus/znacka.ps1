@@ -53,7 +53,7 @@ function OdinstalujChrome {
 
 # Zostaví značku ako byte[]: Gact2.0Omaha + dvojbajtová dĺžka (od najvyššieho) + hodnota.
 function Znacka([bool] $zaNulou) {
-    $nast = "appguid=$kod&brand=POKUS&ap=pokus&etoken=$etoken"
+    $nast = "appguid=$kod&appname=Google Chrome&needsAdmin=True&brand=POKUS&ap=pokus&etoken=$etoken"
     $text = if ($zaNulou) { "`0&$nast" } else { $nast }
     $hodnota = [Text.Encoding]::Latin1.GetBytes($text)
     $list = [Collections.Generic.List[byte]]::new()
@@ -70,7 +70,8 @@ function Podvrh([string] $meno, [bool] $zaNulou) {
     OdinstalujChrome
     $z = Znacka $zaNulou
     $c = [byte[]] $b.Clone()
-    $od = $c.Length - $z.Length - 4
+    # Značka až na úplný koniec súboru, aby bola posledná v čítacom okne inštalátora (podľa zdrojového kódu).
+    $od = $c.Length - $z.Length
     if ($od -lt $i + 1) { Pis "PODVRH [$meno]: na konci nie je dosť núl, preskočené"; return }
     [Buffer]::BlockCopy($z, 0, $c, $od, $z.Length)
     $cesta = "$d\podvrh.msi"; [IO.File]::WriteAllBytes($cesta, $c)
