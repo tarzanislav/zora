@@ -14,13 +14,14 @@ use std::io::{self, Write as _};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use zora_core::choice::Choice;
+pub use zora_core::hidden::cut;
 use zora_core::startup::{Found, Item};
+use zora_watch::files::Slow;
 
 use crate::log::{Hidden, create_with, dated, forget_old, is_dated, listed, read, safe};
 use crate::run::{Host, Progress, Summary};
@@ -105,41 +106,26 @@ struct Open {
     name: String,
     text: String,
     file: Option<(File, PathBuf)>,
-    copy: Option<Copy>,
+    copy: Option<Slow>,
     full: bool,
 }
 
-/// Kópia vedľa programu. Píše ju vlastné vlákno, pomalý kľúč ani sieť tak okno nezdržia.
-#[derive(Debug)]
-struct Copy {
-    lines: Sender<String>,
-    done: Receiver<()>,
-}
-
-impl Copy {
-    /// Založí kópiu a na oboch miestach zmaže staré denníky.
-    fn start(place: Place, name: String) -> Self {
-        let (lines, received) = channel::<String>();
-        let (finished, done) = channel();
-        std::thread::spawn(move || {
-            forget_old(&place.data, PREFIX, &place.computer, KEEP);
-            if let Some(beside) = &place.beside {
-                match create(beside, &name) {
-                    Ok((mut file, _)) => {
-                        forget_old(beside, PREFIX, &place.computer, KEEP);
-                        for line in received {
-                            if file.write_all(line.as_bytes()).is_err() {
-                                break;
-                            }
-                        }
-                    }
-                    Err(error) => foreign("kópia vedľa programu nebude: ", &error.to_string()),
-                }
+/// Založí kópiu vedľa programu a na oboch miestach zmaže staré denníky.
+fn copy(place: Place, name: String) -> Slow {
+    Slow::start(move || {
+        forget_old(&place.data, PREFIX, &place.computer, KEEP);
+        let beside = place.beside.as_ref()?;
+        match create(beside, &name) {
+            Ok((file, _)) => {
+                forget_old(beside, PREFIX, &place.computer, KEEP);
+                Some(file)
             }
-            drop(finished);
-        });
-        Self { lines, done }
-    }
+            Err(error) => {
+                foreign("kópia vedľa programu nebude: ", &error.to_string());
+                None
+            }
+        }
+    })
 }
 
 fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
@@ -149,16 +135,6 @@ fn create(parent: &Path, name: &str) -> io::Result<(File, PathBuf)> {
 /// Denníky tohto počítača od najnovšieho.
 pub fn all(parent: &Path, computer: &str) -> Vec<PathBuf> {
     listed(parent, |name| is_dated(name, PREFIX, computer))
-}
-
-/// Skráti cudzí text.
-pub fn cut(text: &str, max: usize) -> String {
-    let mut chars = text.chars();
-    let mut short: String = chars.by_ref().take(max).collect();
-    if chars.next().is_some() {
-        short.push_str("… (skrátené)");
-    }
-    short
 }
 
 impl Diary {
@@ -197,7 +173,7 @@ impl Diary {
         self.file = Some(Open {
             text: String::new(),
             file,
-            copy: Some(Copy::start(self.place.clone(), name.clone())),
+            copy: Some(copy(self.place.clone(), name.clone())),
             name,
             full: false,
         });
@@ -227,8 +203,7 @@ impl Diary {
             open.file = None;
         }
         if let Some(copy) = &open.copy {
-            // Keď sa kópia písať nedá, vlákno už skončilo.
-            let _ = copy.lines.send(line);
+            copy.send(line, false);
         }
     }
 
@@ -319,10 +294,8 @@ impl Diary {
         }
         self.write(END, true);
         let copy = self.file.take().and_then(|open| open.copy);
-        if let Some(Copy { lines, done }) = copy {
-            drop(lines);
-            // Skončí sa zavretím druhej strany, nie správou.
-            let _ = done.recv_timeout(PATIENCE);
+        if let Some(copy) = copy {
+            copy.finish(PATIENCE);
         }
     }
 

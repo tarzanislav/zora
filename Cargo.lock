@@ -3803,6 +3803,7 @@ dependencies = [
  "zora-core",
  "zora-helper",
  "zora-update",
+ "zora-watch",
  "zora-win",
 ]
 
@@ -3840,6 +3841,17 @@ dependencies = [
  "serde",
  "serde_json",
  "zora-core",
+ "zora-win",
+]
+
+[[package]]
+name = "zora-watch"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "zora-core",
+ "zora-helper",
  "zora-win",
 ]
 

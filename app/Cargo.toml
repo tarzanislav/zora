@@ -26,6 +26,7 @@ tauri.workspace = true
 zora-core.workspace = true
 zora-helper.workspace = true
 zora-update.workspace = true
+zora-watch.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 zora-win.workspace = true

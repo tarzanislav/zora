@@ -1,9 +1,11 @@
 //! Čo o tomto spustení a o pádoch povie Windows. Mimo Windows je tu iba náhrada, aby sa zvyšok dal
 //! preložiť a skúšať.
 
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::path::Path;
 use std::time::SystemTime;
+
+pub use zora_watch::files::keep_own;
 
 use crate::program::Program;
 
@@ -126,31 +128,6 @@ pub fn restarted_since(time: SystemTime) -> bool {
 #[cfg(not(windows))]
 pub fn restarted_since(_: SystemTime) -> bool {
     false
-}
-
-/// Kým je denník otvorený, iný program ho smie iba čítať.
-#[cfg(windows)]
-pub fn keep_own(options: &mut OpenOptions) -> &mut OpenOptions {
-    zora_win::diagnostics::keep_own(options)
-}
-
-#[cfg(not(windows))]
-pub fn keep_own(options: &mut OpenOptions) -> &mut OpenOptions {
-    options
-}
-
-/// Otvorí samotný súbor, nie cieľ odkazu.
-#[cfg(windows)]
-pub fn open_itself(path: &Path) -> std::io::Result<File> {
-    zora_win::diagnostics::open_itself(path)
-}
-
-#[cfg(not(windows))]
-pub fn open_itself(path: &Path) -> std::io::Result<File> {
-    match std::fs::symlink_metadata(path)?.is_symlink() {
-        true => Err(std::io::ErrorKind::InvalidInput.into()),
-        false => File::open(path),
-    }
 }
 
 /// Či do súboru práve píše iná ZORA. Mimo Windows sa to nerozozná.

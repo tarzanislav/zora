@@ -16,6 +16,7 @@ pub mod comparison;
 pub mod computer;
 pub mod describe;
 pub mod drive;
+pub mod hidden;
 pub mod names;
 pub mod plan;
 pub mod profile;

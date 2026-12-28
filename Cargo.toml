@@ -17,6 +17,7 @@ publish = false
 zora-core = { path = "crates/zora-core" }
 zora-helper = { path = "crates/zora-helper" }
 zora-update = { path = "crates/zora-update" }
+zora-watch = { path = "crates/zora-watch" }
 zora-win = { path = "crates/zora-win" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
