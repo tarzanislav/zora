@@ -1,0 +1,395 @@
+//! Celý beh Dohľadu na napodobnenom počítači.
+
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+
+use zora_core::comparison::Moment;
+use zora_core::hidden::Hidden;
+use zora_watch::compare::{Goal, Own};
+use zora_watch::events::{Channel, Event};
+use zora_watch::output::Output;
+use zora_watch::processes::Running;
+use zora_watch::snapshot::{Area, Fact, Facts};
+use zora_watch::text::Cleaner;
+use zora_watch::{Load, Opened, Subject, Usage, Watch, World};
+
+use crate::TestFolder;
+
+const ZORA: u32 = 100;
+const OWN: u32 = 101;
+
+/// Počítač, ktorý má v každom kole pripravený iný stav.
+#[derive(Default)]
+struct Computer {
+    now: u64,
+    clock: u64,
+    running: Vec<(u32, u32, &'static str)>,
+    /// Procesy s právami správcu, ktoré Windows bežnému kontu neotvorí.
+    locked: Vec<u32>,
+    codes: BTreeMap<u32, u32>,
+    held: Vec<u32>,
+    programs: Facts,
+    own: Vec<Own>,
+    old: Vec<Event>,
+    new: Vec<Event>,
+    silent: bool,
+    broken: bool,
+}
+
+impl World for Computer {
+    fn now(&self) -> Moment {
+        Moment {
+            time: 1_798_472_165_000 + self.clock + self.now,
+            uptime: 600_000 + self.now,
+        }
+    }
+
+    fn processes(&mut self) -> Result<Vec<Running>, String> {
+        if self.broken {
+            return Err("prístup odmietnutý".to_owned());
+        }
+        let running = self.running.iter().map(|(id, parent, name)| Running {
+            id: *id,
+            parent: *parent,
+            name: (*name).to_owned(),
+        });
+        Ok(running.collect())
+    }
+
+    fn may_be_zora(&self, name: &str) -> bool {
+        name == "Zora.exe"
+    }
+
+    fn open(&mut self, id: u32, name: &str) -> Opened {
+        self.held.push(id);
+        Opened {
+            is_zora: name == "Zora.exe",
+            elevated: (!self.locked.contains(&id)).then_some(false),
+        }
+    }
+
+    fn close(&mut self, id: u32) -> Option<u32> {
+        self.held.retain(|held| *held != id);
+        self.codes.get(&id).copied()
+    }
+
+    fn usage(&mut self, _: u32) -> Option<Usage> {
+        Some(Usage {
+            cpu: self.now / 100,
+            memory: 50 << 20,
+            written: 0,
+        })
+    }
+
+    fn responds(&mut self, _: u32) -> Option<bool> {
+        Some(!self.silent)
+    }
+
+    fn load(&mut self) -> Option<Load> {
+        Some(Load {
+            total: 4 * self.now,
+            idle: 3 * self.now,
+            free_memory: 4 << 30,
+        })
+    }
+
+    fn free_space(&mut self) -> Option<u64> {
+        Some(100 << 30)
+    }
+
+    fn read(&mut self, area: Area) -> Result<Facts, String> {
+        match area {
+            Area::Programs => Ok(self.programs.clone()),
+            Area::Tasks => Err("plánovač neodpovedá".to_owned()),
+            _ => Ok(Facts::new()),
+        }
+    }
+
+    fn own(&mut self) -> Vec<Own> {
+        self.own.clone()
+    }
+
+    fn subscribe(&mut self, channel: &'static Channel) -> Result<(), String> {
+        match channel.name {
+            "System" => Ok(()),
+            _ => Err("prístup odmietnutý".to_owned()),
+        }
+    }
+
+    fn history(&mut self, _: &Channel, max: usize, wanted: &dyn Fn(&Event) -> bool) -> Vec<Event> {
+        let old = self.old.iter().rev();
+        old.take_while(|event| wanted(event))
+            .take(max)
+            .cloned()
+            .collect()
+    }
+
+    fn events(&mut self, _: &'static Channel, _: usize) -> Vec<Event> {
+        std::mem::take(&mut self.new)
+    }
+}
+
+fn event(record: u64, number: u32, level: u8, time: u64) -> Event {
+    let second = time / 1000;
+    let text = format!(
+        "<System><Provider Name='Service Control Manager'/><EventID>{number}</EventID><Level>{level}</Level>\
+         <TimeCreated SystemTime='2026-12-28T15:{:02}:{:02}Z'/><EventRecordID>{record}</EventRecordID></System>",
+        second / 60,
+        second % 60
+    );
+    Event::parse(&text).unwrap()
+}
+
+/// Prejde beh po kolách: `rounds` pripraví počítač pred každým z nich. Vráti celý súbor.
+fn watch(test: &TestFolder, computer: Computer, rounds: &[fn(&mut Computer)]) -> String {
+    let path = test.0.join("dohlad.txt");
+    let out = Output::new(Some(File::create(&path).unwrap()), None);
+    let shared = std::cell::RefCell::new(computer);
+    let mut world = Shared(&shared);
+    let subject = Subject {
+        own: OWN,
+        root: ZORA,
+        data: test.0.clone(),
+        catalog: &[],
+        head: vec!["prvý riadok".to_owned()],
+    };
+    let text = Cleaner::new(Hidden::new([("eva".to_owned(), "<konto>")]));
+    let mut watch = Watch::new(&mut world, out, text, subject);
+    watch.begin();
+    let mut alive = true;
+    for round in rounds {
+        assert!(alive, "Dohľad skončil skôr");
+        shared.borrow_mut().now += 1000;
+        round(&mut shared.borrow_mut());
+        alive = watch.tick();
+    }
+    assert!(!alive, "Dohľad neskončil");
+    watch.finish("žiadny proces ZORY už nebeží");
+    watch.close();
+    let held = shared.borrow().held.clone();
+    assert!(
+        !held.contains(&ZORA),
+        "skončený proces ostal otvorený: {held:?}"
+    );
+    fs::read_to_string(path).unwrap()
+}
+
+/// Počítač, ktorý skúška mení počas behu.
+struct Shared<'a>(&'a std::cell::RefCell<Computer>);
+
+macro_rules! pass {
+    ($($name:ident($($arg:ident: $kind:ty),*) $(-> $result:ty)?;)*) => {
+        $(fn $name(&mut self, $($arg: $kind),*) $(-> $result)? {
+            self.0.borrow_mut().$name($($arg),*)
+        })*
+    };
+}
+
+impl World for Shared<'_> {
+    fn now(&self) -> Moment {
+        self.0.borrow().now()
+    }
+
+    fn may_be_zora(&self, name: &str) -> bool {
+        self.0.borrow().may_be_zora(name)
+    }
+
+    pass! {
+        processes() -> Result<Vec<Running>, String>;
+        open(id: u32, name: &str) -> Opened;
+        close(id: u32) -> Option<u32>;
+        usage(id: u32) -> Option<Usage>;
+        responds(id: u32) -> Option<bool>;
+        load() -> Option<Load>;
+        free_space() -> Option<u64>;
+        read(area: Area) -> Result<Facts, String>;
+        own() -> Vec<Own>;
+        subscribe(channel: &'static Channel) -> Result<(), String>;
+        history(channel: &Channel, max: usize, wanted: &dyn Fn(&Event) -> bool) -> Vec<Event>;
+        events(channel: &'static Channel, max: usize) -> Vec<Event>;
+    }
+}
+
+fn computer() -> Computer {
+    Computer {
+        running: vec![
+            (4, 0, "System"),
+            (50, 4, "explorer.exe"),
+            (ZORA, 50, "Zora.exe"),
+            (OWN, ZORA, "Zora.exe"),
+        ],
+        locked: vec![200],
+        ..Computer::default()
+    }
+}
+
+fn has(text: &str, part: &str) {
+    assert!(text.contains(part), "chýba <{part}>:\n{text}");
+}
+
+fn program(name: &str) -> (String, Fact) {
+    (
+        format!(r"hklm\{name}"),
+        Fact::new(format!("program {name}"), "1.0"),
+    )
+}
+
+/// Skrytá časť spustí inštalátor; popri tom niekto iný niečo pridá a ZORA sa nakoniec zatvorí.
+#[test]
+fn whole_run_tells_who_did_what() {
+    let test = TestFolder::new("cely");
+    let text = watch(
+        &test,
+        computer(),
+        &[
+            |pc| pc.running.push((60, 50, "eva.exe")),
+            |pc| pc.running.push((150, 4, "consent.exe")),
+            |pc| {
+                pc.running.retain(|(id, ..)| ![60, 150].contains(id));
+                pc.codes = BTreeMap::from([(60, 0xc000_0005), (200, 0), (210, 3010), (ZORA, 1)]);
+                pc.running.push((200, ZORA, "Zora.exe"));
+            },
+            |pc| pc.running.push((210, 200, "setup.exe")),
+            |pc| {
+                pc.running.retain(|(id, ..)| ![200, 210].contains(id));
+                pc.programs.extend(["ziadany", "pribaleny"].map(program));
+                pc.own.push(Own {
+                    choice: "program.ziadany".to_owned(),
+                    place: Some((Area::Programs, r"hklm\ziadany".to_owned())),
+                    after: Goal::Present,
+                    before: Goal::Gone,
+                });
+            },
+            |pc| pc.programs.extend([program("cudzi")]),
+            |pc| pc.silent = true,
+            |pc| pc.silent = false,
+            |pc| pc.silent = false,
+            |pc| pc.running.retain(|(id, ..)| ![ZORA, OWN].contains(id)),
+        ],
+    );
+    for part in [
+        "prvý riadok\r\n",
+        "Dohľad beží.",
+        "beží 3 procesov",
+        "číta sa: System",
+        "nečíta sa: Application – prístup odmietnutý",
+        "nedajú sa prečítať úlohy: plánovač neodpovedá",
+        "proces   nový      <konto>.exe (číslo 60), spustil explorer.exe",
+        "<konto>.exe (číslo 60), po 2,0 s, kód 0xc0000005",
+        "consent.exe (číslo 150), spustil System – Windows sa pýta na povolenie",
+        "consent.exe (číslo 150), po 1,0 s",
+        "Zora.exe (číslo 200), spustil Zora.exe – skrytá časť ZORY",
+        "setup.exe (číslo 210), spustil Zora.exe – spustila ho skrytá časť ZORY",
+        "setup.exe (číslo 210), po 1,0 s, kód 3010",
+        "po skončení skrytej časti",
+        "[ZORA program.ziadany] program ziadany: nie je → 1.0",
+        "[inštalátor spustený ZOROU] program pribaleny: nie je → 1.0",
+        "[mimo ZORY] program cudzi: nie je → 1.0",
+        "okno ZORY neodpovedá",
+        "okno ZORY znova odpovedá",
+        "Zora.exe (číslo 100), bežal už pred Dohľadom, kód 1 – ZORA",
+        "--- ZORA: 1 ---",
+        "--- inštalátor spustený ZOROU: 1 ---",
+        "--- mimo ZORY: 1 ---",
+        "Dohľad sám: procesor",
+        "Koniec Dohľadu.\r\n",
+    ] {
+        has(&text, part);
+    }
+    assert!(
+        !text.contains("eva") && !text.contains(&format!("číslo {OWN}")),
+        "{text}"
+    );
+}
+
+/// Druhé spustenie povie, čo sa medzitým zmenilo, a udalosti číta od záložky.
+#[test]
+fn next_run_continues_where_the_last_one_ended() {
+    let test = TestFolder::new("medzi");
+    let end: &[fn(&mut Computer)] = &[|pc| pc.running.truncate(2)];
+    let minute = 60_000;
+    let old = vec![
+        event(1, 7040, 4, 10 * minute),
+        event(2, 7034, 2, 35 * minute),
+    ];
+    let first = watch(
+        &test,
+        Computer {
+            old: old.clone(),
+            ..computer()
+        },
+        end,
+    );
+    has(&first, "udalosti Windows za posledných 15 minút:");
+    has(
+        &first,
+        "2026-12-28 15:35:00.000  medzi    CHYBA     System: Service Control Manager 7034",
+    );
+    assert!(
+        !first.contains("7040") && !first.contains("minulý Dohľad"),
+        "{first}"
+    );
+
+    let mut second = computer();
+    second.programs.extend([program("medzicasom")]);
+    second.old = [old, vec![event(3, 7045, 4, 36 * minute)]].concat();
+    // Reštart: počítač beží kratšie než naposledy.
+    second.clock = 3_600_000;
+    let text = watch(&test, second, end);
+    has(
+        &text,
+        "minulý Dohľad bol 2026-12-28 15:36:06.000; Windows sa odvtedy spustil",
+    );
+    has(&text, "[mimo ZORY] program medzicasom: nie je → 1.0");
+    has(&text, "udalosti Windows od minulého Dohľadu:");
+    has(&text, "7045: pribudla služba");
+    assert!(!text.contains("7034"), "{text}");
+}
+
+#[test]
+fn killed_watch_is_known_next_time_and_clock_jump_is_told() {
+    let test = TestFolder::new("zabity");
+    {
+        let out = Output::new(None, None);
+        let mut world = computer();
+        let subject = Subject {
+            own: OWN,
+            root: ZORA,
+            data: test.0.clone(),
+            catalog: &[],
+            head: Vec::new(),
+        };
+        let mut watch = Watch::new(&mut world, out, Cleaner::default(), subject);
+        watch.begin();
+    }
+    let text = watch(
+        &test,
+        computer(),
+        &[
+            |pc| pc.clock += 90_000,
+            |pc| pc.now += 30_000,
+            |pc| pc.broken = true,
+            |pc| pc.broken = false,
+            |pc| pc.running.truncate(2),
+        ],
+    );
+    has(&text, "a nemá koniec: ukončil ho Windows");
+    has(&text, "hodiny počítača sa posunuli dopredu o 90 s");
+    has(&text, "Dohľad 31 s nebežal");
+    has(&text, "procesy sa nedajú čítať: prístup odmietnutý");
+}
+
+/// Program, ktorý dookola vzniká a zaniká, súbor nezaplní.
+#[test]
+fn flood_of_processes_is_counted() {
+    let test = TestFolder::new("zaplava");
+    let mut rounds: Vec<fn(&mut Computer)> = Vec::new();
+    for _ in 0..20 {
+        rounds.push(|pc| pc.running.push((500, 50, "rychly.exe")));
+        rounds.push(|pc| pc.running.retain(|(id, ..)| *id != 500));
+    }
+    rounds.push(|pc| pc.running.truncate(2));
+    let text = watch(&test, computer(), &rounds);
+    assert_eq!(text.matches("rychly.exe (číslo 500), spustil").count(), 5);
+    has(&text, "rychly.exe nový: ešte 15×, nezapísané");
+}
