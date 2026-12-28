@@ -23,10 +23,19 @@ $dobre = [Collections.Generic.List[string]]::new()
 # Vykoná príkazy pod prihláseným kontom bez práv správcu a vráti, čo vypísali. `$medzitym` beží súčasne.
 function AkoKonto([string] $prikazy, [scriptblock] $medzitym) {
     Set-Content "$praca\konto.ps1" "[Console]::OutputEncoding = [Text.Encoding]::UTF8`n& { $prikazy } *> '$praca\konto.txt'"
-    Remove-Item "$praca\konto.txt" -ErrorAction SilentlyContinue
-    $beh = Start-Process (Get-Command pwsh).Source -Credential $konto -WorkingDirectory $praca -PassThru -LoadUserProfile -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$praca\konto.ps1"
+    Remove-Item "$praca\konto.txt", "$praca\konto-chyba.txt" -ErrorAction SilentlyContinue
+    $hodiny = [Diagnostics.Stopwatch]::StartNew()
+    $beh = Start-Process (Get-Command pwsh).Source -Credential $konto -WorkingDirectory $praca -PassThru -LoadUserProfile -RedirectStandardError "$praca\konto-chyba.txt" -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$praca\konto.ps1"
+    # Bez toho by .NET po konci procesu jeho kód už nezistil.
+    $null = $beh.Handle
     if ($medzitym) { & $medzitym }
     Over $beh.WaitForExit(240000) 'beh pod kontom neskončil'
+    # Raz sa stalo, že pwsh skončil bez súboru. Príčina známa nie je, preto skúška povie všetko, čo vie.
+    if (-not (Test-Path "$praca\konto.txt")) {
+        $chyba = Get-Content "$praca\konto-chyba.txt" -Raw -ErrorAction SilentlyContinue
+        $udalosti = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMilliseconds(-$hodiny.ElapsedMilliseconds - 1000) } -MaxEvents 3 -ErrorAction SilentlyContinue
+        throw "pwsh pod kontom nič nezapísal: kód $('0x{0:x8}' -f $beh.ExitCode) po $($hodiny.ElapsedMilliseconds) ms; chyba: $("$chyba".Trim()); Windows: $(($udalosti | ForEach-Object { "$($_.ProviderName) $($_.Id): $(($_.Message -split "`r?`n")[0])" }) -join ' | ')"
+    }
     (Get-Content "$praca\konto.txt" -Raw).Trim()
 }
 

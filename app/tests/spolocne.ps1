@@ -164,10 +164,17 @@ $uac = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
 
 # Prihlásené konto bez práv správcu, teda obyčajný dvojklik. Vstavaného správcu UAC inak
 # neobmedzuje. Náhodné heslo sa nikdy nevypíše a so strojom zanikne.
+#
+# Windows žiada zložitosť a heslo bez mena konta, preto je v ňom z každej skupiny aspoň jeden znak.
+# Dĺžka je presne 14: pri dlhšom hesle sa `net user` pýta na potvrdenie a bez odpovede zlyhá. Rovnaké
+# pravidlo má NoveHeslo v crates/zora-cli/tests/spolocne.ps1.
 function PripravKonto {
     Set-ItemProperty $uac FilterAdministratorToken 1
-    $znaky = [char[]](48..57 + 65..90 + 97..122)
-    $tajne = -join (1..12 | ForEach-Object { $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }) + 'a1'
+    $skupiny = [char[]](65..90), [char[]](97..122), [char[]](48..57), [char[]] '!@#%^*_-+='
+    $vyber = { param($znaky) $znaky[[Security.Cryptography.RandomNumberGenerator]::GetInt32($znaky.Count)] }
+    do {
+        $tajne = -join (@($skupiny | ForEach-Object { & $vyber $_ }) + @(1..10 | ForEach-Object { & $vyber ($skupiny | ForEach-Object { $_ }) }))
+    } while ($tajne.Contains($env:USERNAME, 'OrdinalIgnoreCase'))
     net user $env:USERNAME $tajne | Out-Null
     Over ($LASTEXITCODE -eq 0) 'konto sa nepodarilo pripraviť'
     $script:konto = [pscredential]::new("$env:COMPUTERNAME\$env:USERNAME", (ConvertTo-SecureString $tajne -AsPlainText -Force))
