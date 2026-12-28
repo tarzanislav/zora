@@ -262,6 +262,7 @@ fn meaning(source: &str, number: u32) -> Option<Meaning> {
             &[("BugcheckCode", 0, "kód modrej obrazovky")],
         ),
         ("Kernel-Power", 109) => ("jadro začalo vypnutie", NONE),
+        ("UserModePowerService", 12) => ("program zmenil nastavenie napájania", NONE),
         ("User32", 1074) => (
             "niekto požiadal o vypnutie alebo reštart",
             &[

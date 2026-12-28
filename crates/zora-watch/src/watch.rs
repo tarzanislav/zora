@@ -13,7 +13,7 @@ use crate::flood::Flood;
 use crate::memory::Memory;
 use crate::output::{Output, Weight, lasted, utc};
 use crate::processes::{Kind, News, Processes, Running};
-use crate::snapshot::{Area, Facts, Snapshot, choices};
+use crate::snapshot::{Area, Facts, RUNS, STANDS, Snapshot, choices};
 use crate::text::Cleaner;
 
 /// Koľko nových udalostí z jedného denníka sa vezme za jedno kolo a koľko starých pri štarte.
@@ -703,11 +703,11 @@ impl<'a> Watch<'a> {
             let rest = others.len() - MAX_CHANGES;
             self.note(source, "zmena", &format!("a ešte {rest} ďalších"));
         }
-        for (word, state) in [("spustili sa", "beží"), ("zastavili sa", "stojí")] {
+        for (word, state) in [("spustili sa", RUNS), ("zastavili sa", STANDS)] {
             let names: Vec<&str> = running
                 .iter()
                 // Nová služba, ktorá stojí, sa nezastavila.
-                .filter(|change| change.to == state && (state == "beží" || change.from != MISSING))
+                .filter(|change| change.to == state && (state == RUNS || change.from != MISSING))
                 .map(|change| {
                     change
                         .label
@@ -943,9 +943,11 @@ impl<'a> Watch<'a> {
 }
 
 /// Čo treba vedieť na čítanie súboru.
-const HEAD: [&str; 6] = [
+const HEAD: [&str; 7] = [
     "Stĺpce: čas od štartu Windows v milisekundách (nula je pred ním), svetový čas (UTC), zdroj, druh, text. \
      Ten istý čas od štartu je v hlavičke denníka ZORY.",
+    "Udalosť Windows má svoj vlastný čas, preto riadky nie sú zoradené presne podľa času. Proces, zmena a \
+     stav majú čas, keď si ich Dohľad všimol: proces do sekundy, zmenu až pri ďalšej snímke.",
     "Dohľad iba číta a beží bez práv správcu. Nevidí: kto presne zapísal do registra alebo na disk, denník \
      Security, úlohy iných kont, zmeny súborov, proces kratší než sekunda.",
     "Značky pôvodu: [ZORA voľba] má ju v zázname a je to tak; [ZORA ohlásila, Dohľad nevidel]; \

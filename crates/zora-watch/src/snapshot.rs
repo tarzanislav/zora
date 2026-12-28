@@ -16,6 +16,10 @@ use crate::text::Cleaner;
 
 /// Najviac položiek v jednej oblasti. Skutočný počítač ich má niekoľko sto.
 pub const MAX_FACTS: usize = 5000;
+/// Stav služby.
+pub const RUNS: &str = "beží";
+/// Stav služby.
+pub const STANDS: &str = "stojí";
 /// Poznámka Windows o vypnutom programe po štarte.
 const OFF: [u8; 12] = [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
@@ -128,7 +132,11 @@ impl Snapshot {
     pub fn counts(&self) -> String {
         let counts = Area::ALL.into_iter().filter_map(|area| {
             let facts = self.area(area).filter(|_| area != Area::Computer)?;
-            Some(format!("{} {}", area.name(), facts.len()))
+            let count = match area {
+                Area::Running => facts.values().filter(|fact| fact.text == RUNS).count(),
+                _ => facts.len(),
+            };
+            Some(format!("{} {count}", area.name()))
         });
         counts.collect::<Vec<_>>().join(", ")
     }
@@ -253,7 +261,7 @@ pub fn service(
         state,
         ..Fact::new(label.clone(), start(start_kind))
     };
-    let run = Fact::new(label, if running { "beží" } else { "stojí" });
+    let run = Fact::new(label, if running { RUNS } else { STANDS });
     [(key.clone(), own), (key, run)]
 }
 

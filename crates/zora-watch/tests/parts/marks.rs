@@ -6,7 +6,8 @@ use zora_core::catalog::{Hive, RegistryData, ServiceStart};
 use zora_core::record::{Change as Written, Entry, Record};
 use zora_core::state::{Place, ServiceState, State};
 use zora_watch::compare::{Evidence, Goal, Mark, Own, compare, own};
-use zora_watch::snapshot::{Area, Fact, Facts, Snapshot, locate};
+use zora_watch::snapshot::{Area, Fact, Facts, Snapshot, locate, service};
+use zora_watch::text::Cleaner;
 
 fn place(value: &str) -> Place {
     Place::Registry {
@@ -214,4 +215,22 @@ fn area_that_could_not_be_read_makes_no_changes() {
         changes[0].text(),
         "[mimo ZORY] názov počítača: vlastný → vlastný (iný obsah)"
     );
+}
+
+/// Počet bežiacich služieb sú naozaj bežiace, nie všetky, o ktorých sa vie.
+#[test]
+fn only_running_services_are_counted_as_running() {
+    let mut now = Snapshot::default();
+    for (name, running) in [("jedna", true), ("dva", false), ("tri", true)] {
+        let facts = service(
+            &Cleaner::default(),
+            name,
+            Some(ServiceStart::Manual),
+            running,
+        );
+        for (area, (key, fact)) in [Area::Services, Area::Running].into_iter().zip(facts) {
+            now.0.entry(area).or_default().insert(key, fact);
+        }
+    }
+    assert_eq!(now.counts(), "služby 3, bežiace služby 2");
 }

@@ -373,7 +373,7 @@ Dohľad je na skúšanie vývojovej verzie: keď sa niečo na počítači pokaz�
 
 Okno aj beh bez otázok ho spustia ako prvé, ešte pred načítaním okna (`Zora.exe --dohlad <číslo procesu>`). Beží, kým žije ktorýkoľvek proces ZORY, potom sám skončí, spravidla do troch sekúnd. V relácii je najviac jeden. Píše na tie isté miesta a s rovnakými pravidlami ako denník. Rozhoduje `crates/zora-watch`, Windows číta `crates/zora-win/src/watch`.
 
-**Čo v súbore je:** hlavička a vybrané polia udalostí Windows (System, Application, Setup, kontrola aplikácií, antivírus, balíky aplikácií, aktualizácie, zásady, Obchod, SMB), rozdiely snímok stavu (služby, miesta volieb, politiky, programy, programy po štarte, aplikácie konta, úlohy), nové a skončené procesy (názov, názov rodiča, trvanie, kód), spotreba ZORY a či jej okno odpovedá. Pri každej zmene je odvodené, či pochádza od ZORY, od inštalátora, ktorý spustila, alebo od niekoho iného.
+**Čo v súbore je:** hlavička a vybrané polia udalostí Windows (System, Application, Setup, kontrola aplikácií, antivírus, balíky aplikácií, aktualizácie, Obchod), rozdiely snímok stavu (služby, miesta volieb, politiky, programy, programy po štarte, aplikácie konta, úlohy), nové a skončené procesy (názov, názov rodiča, trvanie, kód), spotreba ZORY a či jej okno odpovedá. Pri každej zmene je odvodené, či pochádza od ZORY, od inštalátora, ktorý spustila, alebo od niekoho iného.
 
 **Čo v ňom nie je:** príkazový riadok, heslo, hodnoty registra mimo katalógu (iba názov, druh a dĺžka), súkromné hodnoty z katalógu, adresy, cesty v sieti, mená kont a počítača, označenia kont (SID), názvy okien a text udalosti od Windows. Z neho sa berú iba pole po poli vymenované údaje; príkaz novej služby medzi nimi nie je.
 
@@ -390,6 +390,7 @@ Okno aj beh bez otázok ho spustia ako prvé, ešte pred načítaním okna (`Zor
 **Čo sa zaručiť nedá:**
 - Kto zmenu naozaj urobil, sa bez práv správcu zistiť nedá. Značka je odvodená z miesta, z času a zo záznamu na vrátenie. Zmena, ktorú urobí niekto iný práve počas inštalátora, vyzerá ako jeho.
 - Mená, ktoré ZORA nepozná, napríklad v názve programu, úlohy alebo politiky, ostanú. Pozná mená všetkých kont, ktoré majú v počítači priečinok.
+- Denníky zásad a SMB Dohľad skúsi tiež, ale na skúšobnom Windows 11 ich bežné konto čítať nesmie. Čo sa čítať nedá, povie na začiatku súboru.
 - Denník `Security`, úlohy iných kont, zápisy na disk a do registra počas behu a procesy kratšie než sekunda Dohľad nevidí.
 - Pri vypnutí alebo reštarte Dohľad ukončí Windows. Porovnanie s poslednou snímkou preto zapíše hneď, ako sa vypnutie ohlási; čo sa zmení potom, povie až ďalšie spustenie.
 - Dohľad beží z toho istého súboru, takže kým neskončí, `Zora.exe` sa nedá vymeniť a USB kľúč s ním bezpečne odobrať.
