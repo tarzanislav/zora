@@ -197,7 +197,9 @@ Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operati
         '\[mimo ZORY, miesto voľby pocitac\.[\w-]+\] služba RemoteRegistry: zakázané → ručne'
         '\[ZORA pocitac\.automaticke-prehravanie\] ', '\[ZORA konto\.pripony-suborov\] '
     )
-    Over ($text -notmatch '\[ZORA ohlásila, Dohľad nevidel\]') "ZORA hlási niečo, čo na počítači nie je: $text"
+    # Tá istá značka je aj vo vysvetlivkách v hlavičke.
+    $nevidel = $text -split "`r`n" -match '^ +\d+ .*\[ZORA ohlásila, Dohľad nevidel\]'
+    Over (-not $nevidel) "ZORA hlási niečo, čo na počítači nie je: $($nevidel -join ' | ')"
     $posledna = $text.Substring($text.IndexOf('===== Čo sa zmenilo'))
     Over ($posledna -match '(?s)--- mimo ZORY: .*ZoraSkuska\\Hodnota' -and $posledna -notmatch '(?s)--- mimo ZORY: .*\[ZORA ') "zmeny nie sú rozdelené: $posledna"
     $velkost = [Math]::Round((Dohlady)[-1].Length / 1KB)
