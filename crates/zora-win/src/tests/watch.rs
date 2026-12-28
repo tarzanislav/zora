@@ -25,9 +25,14 @@ fn services_and_programs_are_the_same_as_windows_tools_say() {
     );
     // Kópie služieb konta majú príponu prihlásenia, tá sa odreže.
     let list = super::powershell(&["-Command", "(Get-Service).Name"]);
+    let is_copy = |line: &str, name: &str| {
+        let end = line.rsplit_once('_');
+        end.is_some_and(|(start, _)| start.eq_ignore_ascii_case(name))
+    };
     let known = |name: &str| {
         list.lines()
-            .any(|line| line.trim().eq_ignore_ascii_case(name))
+            .map(str::trim)
+            .any(|line| line.eq_ignore_ascii_case(name) || is_copy(line, name))
     };
     let unknown = services.iter().filter(|service| !known(&service.name));
     let unknown: Vec<&str> = unknown.map(|service| service.name.as_str()).collect();
@@ -82,7 +87,13 @@ fn new_events_arrive_while_the_program_runs() {
             }
             sleep(Duration::from_millis(100));
         }
-        assert_eq!(all.len(), 3, "{round}. kolo: {all:?}");
+        // Nech je pri chybe jasné, či nepracuje odber, alebo udalosti vôbec nevznikli.
+        let written = watch::history("Application", question, 10, |_| true).map(|all| all.len());
+        assert_eq!(
+            all.len(),
+            3,
+            "{round}. kolo, v denníku je {written:?}: {all:?}"
+        );
         assert_eq!(subscription.take(100), Ok(Vec::new()));
     }
 }

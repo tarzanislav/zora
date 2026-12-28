@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use zora_core::catalog::Setting;
 use zora_core::comparison::Moment;
 
-use crate::compare::{Change, Evidence, Mark, Own, compare};
+use crate::compare::{Change, Evidence, MISSING, Mark, Own, compare};
 use crate::events::{CHANNELS, Channel, Event};
 use crate::flood::Flood;
 use crate::memory::Memory;
@@ -32,6 +32,8 @@ const CLOCK: u64 = 2000;
 const FRESH: u64 = 10_000;
 /// Udalosti o vypnutí, ktoré prídu do tohto času, sú o tom istom.
 const SHUTDOWN: u64 = 60_000;
+/// Druh riadka poslednej snímky.
+const LAST: &str = "koniec";
 /// Najviac riadkov jedného zoznamu zmien.
 const MAX_CHANGES: usize = 300;
 const MB: u64 = 1024 * 1024;
@@ -140,6 +142,9 @@ pub struct Watch<'a> {
     last: Snapshot,
     /// Záznamy ZORY v čase poslednej snímky.
     own: Vec<Own>,
+    /// Záznamy, ku ktorým zmena pri poslednej snímke ešte chýbala, a tie, ktoré sa práve asi vracali.
+    doubts: Vec<Own>,
+    unfinished: Vec<Own>,
     /// Kto urobil poslednú zmenu položky.
     marks: BTreeMap<(Area, String), Mark>,
     /// Kedy sa čítali staré udalosti; čo je staršie, mohlo prísť aj druhýkrát.
@@ -209,6 +214,8 @@ impl<'a> Watch<'a> {
             first: Snapshot::default(),
             last: Snapshot::default(),
             own: Vec::new(),
+            doubts: Vec::new(),
+            unfinished: Vec::new(),
             marks: BTreeMap::new(),
             opened: now.time,
             unreadable: BTreeSet::new(),
@@ -292,7 +299,7 @@ impl<'a> Watch<'a> {
         self.note("dohľad", "koniec", why);
         self.look_at_processes(self.world.now().uptime);
         self.take_events(NEW_EVENTS);
-        self.look("koniec", "posledná snímka");
+        self.look(LAST, "posledná snímka");
         self.tell_skipped(true);
         self.compare_all("Čo sa zmenilo od začiatku po koniec");
         self.sum_up();
@@ -601,7 +608,8 @@ impl<'a> Watch<'a> {
             choices: &|area, key| choices(self.subject.catalog, area, key),
         };
         let changes = compare(&self.last, &new, &evidence);
-        let unseen = evidence.unseen(&new);
+        let unseen = evidence.unseen(&new, &self.doubts);
+        let unfinished = evidence.unfinished(&new, &changes);
         let end = self.world.now().uptime;
         self.note(
             "snímka",
@@ -613,24 +621,74 @@ impl<'a> Watch<'a> {
             self.marks.insert(place, change.mark.clone());
         }
         self.tell_changes("snímka", &changes);
-        for unseen in unseen {
-            let text = match unseen.place {
-                Some((label, now)) => format!(
-                    "[ZORA ohlásila, Dohľad nevidel] {}: {label}, teraz: {now}",
-                    unseen.choice
-                ),
-                None => format!(
-                    "{}: ZORA zmenu ohlásila, toto miesto Dohľad nečíta",
-                    unseen.choice
-                ),
-            };
-            self.line("snímka", "POZOR", &text, Weight::Vital);
-        }
+        self.correct_returned(&new, &after, &changes);
+        self.tell_unseen(&new, unseen, kind == LAST);
+        self.unfinished = unfinished;
         self.last = new;
         self.own = after;
         self.installer = !self.processes.of(&[Kind::Installer]).is_empty();
         self.looked = end;
         self.remember(false);
+    }
+
+    /// Snímka mohla zachytiť vrátenú zmenu skôr, než ZORA zmazala jej záznam, a vtedy vyzerala ako cudzia.
+    fn correct_returned(&mut self, new: &Snapshot, after: &[Own], changes: &[Change]) {
+        for own in std::mem::take(&mut self.unfinished) {
+            let Some(place) = own.place.clone().filter(|_| !after.contains(&own)) else {
+                continue;
+            };
+            if changes
+                .iter()
+                .all(|change| (change.area, &change.key) != (place.0, &place.1))
+            {
+                let mark = Mark::Returned(own.choice);
+                let (label, _) = self.described(new, &place);
+                let text = format!(
+                    "[{}] {label}: pôvod z minulej snímky je týmto opravený",
+                    mark.text()
+                );
+                self.line("snímka", "zmena", &text, Weight::Kept);
+                self.marks.insert(place, mark);
+            }
+        }
+    }
+
+    /// Čo ZORA ohlásila a na počítači to nie je. Povie sa, až keď to tak je v dvoch snímkach za sebou alebo
+    /// v poslednej: vtedy už ZORA nebeží a jej zmeny sú dokončené.
+    fn tell_unseen(&mut self, new: &Snapshot, unseen: Vec<Own>, is_last: bool) {
+        let doubts = std::mem::take(&mut self.doubts);
+        for own in unseen {
+            let text = match &own.place {
+                Some(_) if !is_last && !doubts.contains(&own) => {
+                    self.doubts.push(own);
+                    continue;
+                }
+                Some(place) => {
+                    let (label, now) = self.described(new, place);
+                    let choice = &own.choice;
+                    format!("[ZORA ohlásila, Dohľad nevidel] {choice}: {label}, teraz: {now}")
+                }
+                None => format!(
+                    "{}: ZORA zmenu ohlásila, toto miesto Dohľad nečíta",
+                    own.choice
+                ),
+            };
+            self.line("snímka", "POZOR", &text, Weight::Vital);
+        }
+    }
+
+    /// Názov položky a čo o nej hovorí nová snímka. Čo z nej zmizlo, má názov v niektorej staršej.
+    fn described(&self, new: &Snapshot, (area, key): &(Area, String)) -> (String, String) {
+        let find = |from: &Snapshot| from.area(*area).and_then(|facts| facts.get(key)).cloned();
+        let now = find(new);
+        let known = now
+            .clone()
+            .or_else(|| find(&self.last))
+            .or_else(|| find(&self.first));
+        (
+            known.map_or_else(|| key.clone(), |fact| fact.label),
+            now.map_or_else(|| MISSING.to_owned(), |fact| fact.text),
+        )
     }
 
     /// Zmeny po riadkoch; služby, ktoré sa iba spustili alebo zastavili, spolu.
@@ -648,7 +706,8 @@ impl<'a> Watch<'a> {
         for (word, state) in [("spustili sa", "beží"), ("zastavili sa", "stojí")] {
             let names: Vec<&str> = running
                 .iter()
-                .filter(|change| change.to == state)
+                // Nová služba, ktorá stojí, sa nezastavila.
+                .filter(|change| change.to == state && (state == "beží" || change.from != MISSING))
                 .map(|change| {
                     change
                         .label

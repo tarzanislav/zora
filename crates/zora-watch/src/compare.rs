@@ -6,6 +6,9 @@ use zora_core::state::State;
 
 use crate::snapshot::{Area, Fact, Snapshot, locate};
 
+/// Stav položky, ktorá v snímke nie je.
+pub const MISSING: &str = "nie je";
+
 /// Kto zmenu asi urobil.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Mark {
@@ -165,40 +168,39 @@ impl Evidence<'_> {
         }
     }
 
-    /// Čo ZORA odvtedy zapísala do záznamu, ale na počítači to nie je.
-    pub fn unseen(&self, now: &Snapshot) -> Vec<Unseen> {
-        let new = self.after.iter().filter(|own| !self.before.contains(own));
-        let mut found: Vec<Unseen> = new
-            .filter_map(|own| {
-                let Some((area, key)) = &own.place else {
-                    return Some(Unseen {
-                        choice: own.choice.clone(),
-                        place: None,
-                    });
-                };
-                let facts = now.area(*area)?;
-                let fact = facts.get(key);
-                (!own.after.holds(fact)).then(|| Unseen {
-                    choice: own.choice.clone(),
-                    place: Some((
-                        fact.map_or_else(|| key.clone(), |fact| fact.label.clone()),
-                        fact.map_or_else(|| "nie je".to_owned(), |fact| fact.text.clone()),
-                    )),
-                })
-            })
-            .collect();
-        found.dedup();
+    /// Čo má ZORA v zázname, ale na počítači to nie je: nové záznamy a tie, pri ktorých to tak bolo aj
+    /// minule. Záznam vzniká pred zmenou, prvý raz to preto ešte nemusí nič znamenať.
+    pub fn unseen(&self, now: &Snapshot, doubts: &[Own]) -> Vec<Own> {
+        let mut found: Vec<Own> = Vec::new();
+        for own in self.after {
+            let asked = !self.before.contains(own) || doubts.contains(own);
+            let is_missing = match &own.place {
+                Some((area, key)) => {
+                    let facts = now.area(*area);
+                    facts.is_some_and(|facts| !own.after.holds(facts.get(key)))
+                }
+                None => true,
+            };
+            if asked && is_missing && !found.contains(own) {
+                found.push(own.clone());
+            }
+        }
         found
     }
-}
 
-/// Zmena, ktorú ZORA ohlásila a Dohľad ju nevidí.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unseen {
-    /// Voľba.
-    pub choice: String,
-    /// Čo sa čakalo inak a čo tam je; `None`, keď to miesto Dohľad nečíta.
-    pub place: Option<(String, String)>,
+    /// Zmeny, ktoré vyzerajú ako vrátené ZOROU, iba ich záznam ešte nezmizol: ZORA ho maže až po zmene.
+    pub fn unfinished(&self, now: &Snapshot, changes: &[Change]) -> Vec<Own> {
+        let is_open = |own: &&Own| {
+            own.place.as_ref().is_some_and(|(area, key)| {
+                let mut here = changes
+                    .iter()
+                    .filter(|change| change.area == *area && change.key == *key);
+                let fact = now.area(*area).and_then(|facts| facts.get(key));
+                here.any(|change| matches!(change.mark, Mark::Outside(_))) && own.before.holds(fact)
+            })
+        };
+        self.after.iter().filter(is_open).cloned().collect()
+    }
 }
 
 /// Rozdiely dvoch snímok. Oblasť, ktorá v niektorej chýba, sa vynechá.
@@ -215,7 +217,7 @@ pub fn compare(old: &Snapshot, new: &Snapshot, evidence: &Evidence<'_>) -> Vec<C
                 continue;
             }
             let word = |fact: Option<&Fact>| {
-                fact.map_or_else(|| "nie je".to_owned(), |fact| fact.text.clone())
+                fact.map_or_else(|| MISSING.to_owned(), |fact| fact.text.clone())
             };
             let (text_from, mut text_to) = (word(from), word(to));
             if text_from == text_to {

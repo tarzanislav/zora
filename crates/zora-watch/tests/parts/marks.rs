@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use zora_core::catalog::{Hive, RegistryData, ServiceStart};
 use zora_core::record::{Change as Written, Entry, Record};
 use zora_core::state::{Place, ServiceState, State};
-use zora_watch::compare::{Evidence, Goal, Mark, Own, Unseen, compare, own};
+use zora_watch::compare::{Evidence, Goal, Mark, Own, compare, own};
 use zora_watch::snapshot::{Area, Fact, Facts, Snapshot, locate};
 
 fn place(value: &str) -> Place {
@@ -160,7 +160,7 @@ fn added_and_removed_items_have_their_marks() {
 }
 
 #[test]
-fn what_zora_reported_and_nobody_sees_is_told_once() {
+fn what_zora_reported_and_nobody_sees_is_known() {
     let known = place("Znama");
     let written = record("pocitac.znama", &known, number(None), number(Some(1)));
     let point = record(
@@ -169,32 +169,24 @@ fn what_zora_reported_and_nobody_sees_is_told_once() {
         number(None),
         number(None),
     );
-    let after = [written.clone(), point].concat();
+    let after = [written.clone(), point.clone()].concat();
     let still = snapshot(&[(&known, number(None))]);
-    let evidence = |before: &'static [Own]| Evidence {
-        before,
-        after: Box::leak(after.clone().into_boxed_slice()),
-        installer: false,
-        choices: &|_, _| Vec::new(),
-    };
-    assert_eq!(
-        evidence(&[]).unseen(&still),
-        [
-            Unseen {
-                choice: "pocitac.znama".to_owned(),
-                place: Some(("miesto".to_owned(), "Registry(None)".to_owned())),
-            },
-            Unseen {
-                choice: "pocitac.bod-obnovenia".to_owned(),
-                place: None,
-            },
-        ]
-    );
-    // Čo platí alebo už bolo v zázname pred touto snímkou, sa nehlási.
-    let old: &'static [Own] = Box::leak(after.clone().into_boxed_slice());
-    assert_eq!(evidence(old).unseen(&still), []);
     let done = snapshot(&[(&known, number(Some(1)))]);
-    assert_eq!(evidence(&[]).unseen(&done).len(), 1);
+    let unseen = |before: &[Own], now, doubts: &[Own]| {
+        let evidence = Evidence {
+            before,
+            after: &after,
+            installer: false,
+            choices: &|_, _| Vec::new(),
+        };
+        evidence.unseen(now, doubts)
+    };
+    assert_eq!(unseen(&[], &still, &[]), after);
+    assert_eq!(unseen(&[], &done, &[]), point);
+    // Čo bolo v zázname už pred touto snímkou, sa skúša znova, iba keď o tom boli pochybnosti.
+    assert_eq!(unseen(&after, &still, &[]), []);
+    assert_eq!(unseen(&after, &still, &written), written);
+    assert_eq!(unseen(&after, &done, &written), []);
 }
 
 #[test]

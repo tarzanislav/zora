@@ -14,9 +14,7 @@ use std::ptr;
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, ResetEvent, WaitForSingleObject,
-};
+use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
 use windows_sys::core::w;
 use zora_core::system::SystemError;
 
@@ -32,34 +30,6 @@ pub use registry::{About, subkeys, values};
 pub use tasks::{Task, list as tasks};
 
 use crate::error::{error, last_code};
-
-/// Značka, ktorou Windows ohlási, že sa niečo stalo. Kým ju niekto nezhasne, svieti.
-#[derive(Debug)]
-struct Signal(OwnedHandle);
-
-impl Signal {
-    fn new() -> Result<Self, SystemError> {
-        // SAFETY: nulové ukazovatele znamenajú bežné zabezpečenie a značku bez názvu, inému programu teda
-        // neprístupnú.
-        let handle = unsafe { CreateEventW(ptr::null(), 1, 0, ptr::null()) };
-        if handle.is_null() {
-            return Err(error(last_code()));
-        }
-        // SAFETY: značka je práve vytvorená, patrí iba tejto hodnote a zatvára sa cez CloseHandle.
-        Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle) }))
-    }
-
-    /// Či svieti. Nečaká.
-    fn is_on(&self) -> bool {
-        // SAFETY: značka je otvorená.
-        unsafe { WaitForSingleObject(self.0.as_raw_handle(), 0) == WAIT_OBJECT_0 }
-    }
-
-    fn put_out(&self) {
-        // SAFETY: značka je otvorená.
-        unsafe { ResetEvent(self.0.as_raw_handle()) };
-    }
-}
 
 /// Miesto pre jediný Dohľad v relácii. Uvoľní sa s hodnotou alebo s koncom programu, aj keď spadne.
 #[derive(Debug)]

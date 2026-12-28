@@ -31,6 +31,8 @@ struct Computer {
     held: Vec<u32>,
     programs: Facts,
     own: Vec<Own>,
+    /// Záznamy, ktoré ZORA pridá neskôr.
+    next: Vec<Own>,
     old: Vec<Event>,
     new: Vec<Event>,
     /// Udalosti, ktoré skúška pošle neskôr.
@@ -453,6 +455,58 @@ fn different_errors_with_the_same_number_are_all_written() {
     );
     assert_eq!(text.matches("služba: prva").count(), 10, "{text}");
     has(&text, "služba: stala: ešte 5×, nezapísané");
+}
+
+/// Záznam vzniká pred zmenou a zaniká až po jej vrátení. Snímka, ktorá padne medzi to, nikoho neobviní.
+#[test]
+fn snapshot_in_the_middle_of_a_change_is_put_right() {
+    let test = TestFolder::new("medzitym");
+    let record = |name: &str| Own {
+        choice: format!("program.{name}"),
+        place: Some((Area::Programs, format!(r"hklm\{name}"))),
+        after: Goal::Present,
+        before: Goal::Gone,
+    };
+    let mut start = computer();
+    start.programs.extend([program("vrateny")]);
+    start.own = vec![record("vrateny")];
+    start.next = vec![record("neskory"), record("nikdy")];
+    let helper: fn(&mut Computer) = |pc| pc.running.push((200, ZORA, "Zora.exe"));
+    let text = watch(
+        &test,
+        start,
+        &[
+            helper,
+            |pc| {
+                pc.running.retain(|(id, ..)| *id != 200);
+                pc.programs.remove(r"hklm\vrateny");
+                pc.own.append(&mut pc.next);
+            },
+            helper,
+            |pc| {
+                pc.running.retain(|(id, ..)| *id != 200);
+                pc.own.remove(0);
+                pc.programs.extend([program("neskory")]);
+            },
+            |pc| pc.running.truncate(2),
+        ],
+    );
+    has(&text, "[mimo ZORY] program vrateny: 1.0 → nie je");
+    has(
+        &text,
+        "[ZORA vrátila program.vrateny] program vrateny: pôvod",
+    );
+    has(
+        &text,
+        "    [ZORA vrátila program.vrateny] program vrateny: 1.0 → nie je",
+    );
+    has(&text, "--- mimo ZORY: 0 ---");
+    has(
+        &text,
+        "[ZORA program.neskory] program neskory: nie je → 1.0",
+    );
+    assert!(!text.contains("nevidel] program.neskory"), "{text}");
+    assert_eq!(text.matches("nevidel] program.nikdy").count(), 1, "{text}");
 }
 
 /// Keď sa denník prestane dať čítať, Dohľad to povie raz a sleduje ďalej.

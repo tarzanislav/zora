@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_INVALID_OPERATION, ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0,
+    ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0, WIN32_ERROR,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BusTypeUsb, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, GetDriveTypeW,
@@ -169,28 +169,32 @@ pub(crate) fn problem(code: u32) -> SystemError {
     }
 }
 
-/// Ďalšie udalosti z hľadania alebo odberu, najviac `max`. Prázdny výsledok znamená, že viac ich nie je.
+/// Ďalšie udalosti z hľadania, najviac `max`. Prázdny výsledok znamená, že viac ich nie je.
 pub(crate) fn next(found: &Event, max: usize) -> Result<Vec<Event>, SystemError> {
+    match fetch(found, max, 2000) {
+        Err(ERROR_NO_MORE_ITEMS) => Ok(Vec::new()),
+        result => result.map_err(error),
+    }
+}
+
+/// Ďalšie udalosti z hľadania alebo odberu, najviac `max`. Čaká na ne najviac `patience` milisekúnd.
+pub(crate) fn fetch(found: &Event, max: usize, patience: u32) -> Result<Vec<Event>, WIN32_ERROR> {
     let mut events = vec![0; max];
     let mut count = 0;
     // SAFETY: `found` je otvorený, `events` je miesto na uvedený počet výsledkov a `count` na ich
-    // skutočný počet. Čaká sa najviac dve sekundy.
+    // skutočný počet.
     let more = unsafe {
         EvtNext(
             found.0,
             events.len() as u32,
             events.as_mut_ptr(),
-            2000,
+            patience,
             0,
             &mut count,
         )
     };
     if more == 0 {
-        return match last_code() {
-            // Druhým kódom Windows odpovie, keď je prázdny odber, nie hľadanie.
-            ERROR_NO_MORE_ITEMS | ERROR_INVALID_OPERATION => Ok(Vec::new()),
-            code => Err(error(code)),
-        };
+        return Err(last_code());
     }
     Ok(events.into_iter().take(count as usize).map(Event).collect())
 }
