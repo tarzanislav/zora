@@ -129,9 +129,10 @@ async function askReport(command, more, done) {
   preparing = false;
 }
 
-/** Po otvorení okna: stav vypínača a ponuka správy, keď sa minulé spustenie neskončilo normálne. */
-function startHelp({ diary, unfinished }) {
+/** Po otvorení okna: stav vypínača, či beží Dohľad, a ponuka správy, keď sa minulé spustenie neskončilo normálne. */
+function startHelp({ diary, unfinished, watch }) {
   byId("diary").checked = diary;
+  for (const id of ["watched", "watch-about", "watch-stays"]) byId(id).hidden = !watch;
   if (!unfinished) return;
   const create = element("button", "quiet", "Pripraviť správu");
   create.type = "button";

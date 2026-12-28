@@ -135,3 +135,10 @@
     padding: 0;
   }
 }
+
+/* V užšom okne sa v Dlaždiciach do hlavičky nezmestí; Nastavenia to povedia vždy. */
+@media (max-width: 1000px) {
+  [data-look="tiles"] #watched {
+    display: none;
+  }
+}

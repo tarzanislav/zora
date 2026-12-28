@@ -41,6 +41,8 @@ pub struct Overview {
     pub unfinished: Option<&'static str>,
     /// Či sa píše podrobný denník.
     pub diary: bool,
+    /// Či práve beží Dohľad.
+    pub watch: bool,
     /// Zisťovanie novej verzie. Doplní ho `main`.
     pub updates: Updates,
     pub groups: Vec<GroupView>,
@@ -242,6 +244,7 @@ pub fn overview(
         account_problem,
         unfinished: None,
         diary: true,
+        watch: false,
         updates: Updates::default(),
         groups: groups.chain(others).collect(),
         rivals: rivals(&catalog.settings),

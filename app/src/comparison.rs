@@ -139,8 +139,11 @@ impl Tracker {
 
     /// Teraz sa ide niečo meniť.
     pub fn change(&mut self, host: &Host<'_>) {
-        if !self.written && self.next.is_some() {
-            save(host.data.as_deref(), self.next.as_ref());
+        if !self.written {
+            diary::settle();
+            if self.next.is_some() {
+                save(host.data.as_deref(), self.next.as_ref());
+            }
         }
         self.written = true;
     }

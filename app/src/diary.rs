@@ -14,7 +14,7 @@ use std::io::{self, Write as _};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -22,6 +22,8 @@ use zora_core::choice::Choice;
 pub use zora_core::hidden::cut;
 use zora_core::startup::{Found, Item};
 use zora_watch::files::Slow;
+use zora_watch::memory::Memory;
+use zora_watch::output;
 
 use crate::log::{Hidden, create_with, dated, forget_old, is_dated, listed, read, safe};
 use crate::run::{Host, Progress, Summary};
@@ -45,8 +47,10 @@ const MAX_PAGE_ERRORS: u32 = 20;
 const MAX_LABEL: usize = 80;
 /// Koľko pádov sa zapíše; zvyšok by bol ten istý dokola.
 const MAX_PANICS: u32 = 5;
-/// Ako dlho sa na konci čaká na kópiu vedľa programu.
+/// Ako dlho sa na konci čaká na kópiu vedľa programu a na zápis na disk.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// Ako dlho naň čaká beh, skôr než začne niečo meniť.
+const SETTLE: Duration = Duration::from_secs(1);
 
 /// Posledný riadok denníka, ktorý sa skončil normálne.
 const END: &str = "Koniec denníka.";
@@ -108,6 +112,87 @@ struct Open {
     file: Option<(File, PathBuf)>,
     copy: Option<Slow>,
     full: bool,
+    /// Riadky, ktoré prišli, kým sa predošlé vynucovali na disk.
+    waiting: String,
+    saving: Arc<Saving>,
+    /// Medzi čakajúcimi je dôležitý riadok.
+    again: bool,
+}
+
+/// Vynútený zápis na disk vo vlastnom vlákne. Na zaneprázdnenom disku trvá aj sekundy a okno pritom
+/// nesmie čakať.
+#[derive(Debug, Default)]
+struct Saving {
+    busy: Mutex<bool>,
+    done: Condvar,
+}
+
+impl Saving {
+    fn is_busy(&self) -> bool {
+        *open(&self.busy)
+    }
+
+    fn set(&self, busy: bool) {
+        *open(&self.busy) = busy;
+        self.done.notify_all();
+    }
+
+    /// Počká, kým je na disku všetko, čo sa zapísalo doteraz; najviac `limit`.
+    fn wait(&self, limit: Duration) {
+        let busy = open(&self.busy);
+        let _ = self.done.wait_timeout_while(busy, limit, |busy| *busy);
+    }
+}
+
+impl Open {
+    /// Zapíše čakajúce riadky. Kým sa predošlé vynucujú, Windows by na zápis do toho istého súboru čakal.
+    fn write_waiting(&mut self) {
+        if self.saving.is_busy() {
+            return;
+        }
+        let waiting = std::mem::take(&mut self.waiting);
+        if let Some((file, _)) = &mut self.file
+            && !waiting.is_empty()
+            && file.write_all(waiting.as_bytes()).is_err()
+        {
+            self.file = None;
+        }
+        if std::mem::take(&mut self.again) {
+            self.save();
+        }
+    }
+
+    /// Dopíše všetko a počká, kým je to na disku; najviac dvakrát `limit`.
+    fn settle(&mut self, limit: Duration) {
+        self.saving.wait(limit);
+        self.write_waiting();
+        self.saving.wait(limit);
+    }
+
+    /// Začne vynucovať zápis na disk a nečaká naň.
+    fn save(&mut self) {
+        if self.saving.is_busy() {
+            self.again = true;
+            return;
+        }
+        let file = self.file.as_ref().map(|(file, _)| file.try_clone());
+        let Some(Ok(file)) = file else {
+            return;
+        };
+        self.saving.set(true);
+        let saving = self.saving.clone();
+        std::thread::spawn(move || {
+            // Nepodarený zápis nič nemení, riadky už Windows má.
+            let _ = file.sync_data();
+            drop(file);
+            saving.set(false);
+            with(|diary| {
+                if let Some(open) = &mut diary.file {
+                    open.write_waiting();
+                }
+            });
+        });
+    }
 }
 
 /// Založí kópiu vedľa programu a na oboch miestach zmaže staré denníky.
@@ -176,34 +261,49 @@ impl Diary {
             copy: Some(copy(self.place.clone(), name.clone())),
             name,
             full: false,
+            waiting: String::new(),
+            saving: Arc::default(),
+            again: false,
         });
         let [year, month, day, hour, minute, second] = now;
         let begun = format!("Začiatok: {day}. {month}. {year} {hour}:{minute:02}:{second:02}");
-        for line in self.head.clone().iter().chain([
-            &begun,
-            &"Číslo na začiatku riadka je čas od štartu programu v milisekundách.".to_owned(),
-            &String::new(),
-        ]) {
-            self.append(line);
+        let mut clock =
+            "Číslo na začiatku riadka je čas od štartu programu v milisekundách".to_owned();
+        // Podľa neho sa denník spojí s Dohľadom, aj keď sa hodiny počítača medzitým posunú.
+        if let Some(uptime) = site::uptime() {
+            let own = self.start.elapsed().as_millis() as u64;
+            clock.push_str(&format!(
+                "; program sa spustil {} ms po štarte Windows",
+                uptime.saturating_sub(own)
+            ));
+        }
+        clock.push('.');
+        for line in self
+            .head
+            .clone()
+            .iter()
+            .chain([&begun, &clock, &String::new()])
+        {
+            self.append(line, false);
         }
         if let Some(error) = problem {
             self.trouble("denník sa v profile konta nedá zapísať", &error.to_string());
         }
     }
 
-    fn append(&mut self, line: &str) {
+    fn append(&mut self, line: &str, vital: bool) {
         let Some(open) = &mut self.file else {
             return;
         };
         let line = format!("{}\r\n", line.trim_end());
         open.text.push_str(&line);
-        if let Some((file, _)) = &mut open.file
-            && file.write_all(line.as_bytes()).is_err()
-        {
-            open.file = None;
-        }
+        open.waiting.push_str(&line);
+        open.write_waiting();
         if let Some(copy) = &open.copy {
-            copy.send(line, false);
+            copy.send(line, vital);
+        }
+        if vital {
+            open.save();
         }
     }
 
@@ -221,12 +321,11 @@ impl Diary {
         let room = if vital { LIMIT } else { LIMIT - RESERVE };
         if open.text.len() + line.len() + 2 > room {
             if !std::mem::replace(&mut open.full, true) {
-                self.append(&format!(
-                    "{time:>8}  Denník je plný, ďalej je v ňom iba pád alebo koniec."
-                ));
+                let full = "Denník je plný, ďalej je v ňom iba pád alebo koniec.";
+                self.append(&format!("{time:>8}  {full}"), true);
             }
         } else {
-            self.append(&line);
+            self.append(&line, vital);
         }
     }
 
@@ -286,6 +385,10 @@ impl Diary {
             );
         }
         self.write(line, true);
+        // Program sa po páde môže hneď skončiť.
+        if let Some(open) = &mut self.file {
+            open.settle(SETTLE);
+        }
     }
 
     fn end(&mut self) {
@@ -293,8 +396,11 @@ impl Diary {
             return;
         }
         self.write(END, true);
-        let copy = self.file.take().and_then(|open| open.copy);
-        if let Some(copy) = copy {
+        let Some(mut open) = self.file.take() else {
+            return;
+        };
+        open.settle(PATIENCE);
+        if let Some(copy) = open.copy.take() {
             copy.finish(PATIENCE);
         }
     }
@@ -477,9 +583,13 @@ pub fn activity(activity: &Activity) {
     with(|diary| diary.activity(activity));
 }
 
-/// Hlásenia skrytej časti.
+/// Hlásenia skrytej časti. Majú ostať aj po výpadku prúdu.
 pub fn helper(text: &str) {
-    note(&format!("skrytá časť: {text}"));
+    with(|diary| {
+        if diary.on {
+            diary.write(&format!("skrytá časť: {text}"), true);
+        }
+    });
     // Kódom 101 sa končí program v Ruste, ktorý spadol. Prečo, nechal v registri.
     if text.ends_with(" 101")
         && let [_, Some(reason)] = site::last_texts()
@@ -732,7 +842,7 @@ fn store(data: &Path, on: bool) -> io::Result<()> {
     }
 }
 
-/// Zmaže denníky tohto počítača na oboch miestach. Zapnutý denník potom začne nový.
+/// Zmaže denníky a súbory Dohľadu tohto počítača na oboch miestach. Zapnutý denník potom začne nový.
 pub fn clear(host: &Host<'_>) -> Result<(), String> {
     let mut on = false;
     with(|diary| {
@@ -746,6 +856,16 @@ pub fn clear(host: &Host<'_>) -> Result<(), String> {
         for path in all(parent, &host.computer) {
             failed += usize::from(fs::remove_file(path).is_err());
         }
+        // Súbor, do ktorého Dohľad práve píše, ostane; zmaže ho ďalšie mazanie.
+        let watched = listed(parent, |name| {
+            is_dated(name, output::PREFIX, &host.computer)
+        });
+        for path in watched.into_iter().filter(|path| !site::is_written(path)) {
+            failed += usize::from(fs::remove_file(path).is_err());
+        }
+    }
+    if let Some(data) = &host.data {
+        Memory::forget(data);
     }
     switch(on);
     if failed == 0 {
@@ -754,6 +874,21 @@ pub fn clear(host: &Host<'_>) -> Result<(), String> {
         Err(format!(
             "Niektoré denníky sa zmazať nedali ({failed}). Zavri iné okná ZORY a skús to znova."
         ))
+    }
+}
+
+/// Pred zmenami počítača: čo je v denníku doteraz, má ostať aj po výpadku prúdu. Vlákno behu na to chvíľu
+/// počká, ostatné vlákna medzitým do denníka písať môžu.
+pub fn settle() {
+    let mut saving = None;
+    with(|diary| {
+        if let Some(open) = &mut diary.file {
+            open.save();
+            saving = Some(open.saving.clone());
+        }
+    });
+    if let Some(saving) = saving {
+        saving.wait(SETTLE);
     }
 }
 
@@ -856,7 +991,7 @@ fn patiently() -> Option<MutexGuard<'static, Option<Diary>>> {
 }
 
 /// Miesto v kóde a text pádu.
-fn described(info: &PanicHookInfo<'_>) -> String {
+pub fn described(info: &PanicHookInfo<'_>) -> String {
     let mut text = String::new();
     if let Some(place) = info.location() {
         let _ = write!(text, "{}:{}: ", short(place.file()), place.line());

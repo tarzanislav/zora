@@ -24,6 +24,7 @@ mod suggestion;
 mod unattended;
 mod updates;
 mod view;
+mod watch;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -148,7 +149,9 @@ fn typed(choices: &[Choice], drive: Option<&Form>) -> Vec<String> {
 fn overview(overview: State<'_, Overview>) -> Overview {
     diary::page_lives();
     diary::note("overview: stránka si pýta zoznam volieb");
-    overview.inner().clone()
+    let mut overview = overview.inner().clone();
+    overview.watch = watch::is_running();
+    overview
 }
 
 // Ostatné príkazy bežia mimo vlákna okna, takže okno pri nich nezamrzne.
@@ -446,6 +449,7 @@ fn restart(
             program.with(&catalog, 0, |_, host| {
                 // Iné okno ZORY môže práve pracovať.
                 let _lock = run::lock(host)?;
+                diary::settle();
                 program::restart()
             })?
         })
@@ -542,6 +546,7 @@ fn prepare() -> Result<zora_helper::windows::Window, ExitCode> {
 
     let refused = match start() {
         Ok(Start::Helper(code)) => return Err(code),
+        Ok(Start::Window(window)) if watch::is_wanted() => return Err(watch::run(window)),
         // Správu bez okna posúdi `report`.
         Ok(Start::Window(window)) if unattended::wanted() => return Ok(window),
         Ok(Start::Window(window)) => match window.may_show() {
@@ -578,6 +583,11 @@ fn main() -> ExitCode {
     };
     #[cfg(windows)]
     window.watch_helper(diary::helper);
+    // Správu bez okna treba aj vtedy, keď nejde nič iné, preto pri nej Dohľad nie je.
+    #[cfg(windows)]
+    if !report::wanted() {
+        watch::start(&window);
+    }
     let lists = (embedded(), program::programs(), zora_core::apps::embedded());
     let (Ok(catalog), Ok(list), Ok(apps)) = lists else {
         show_error("Zabudovaný katalóg je chybný. Stiahni si ZORU znova.");
@@ -614,6 +624,7 @@ fn main() -> ExitCode {
         (choice.unfinished, choice.updates) = (unfinished, updates);
     }
     choice.diary = diary::is_on();
+    watch::report();
     let result = tauri::Builder::default()
         .manage(choice)
         .manage(catalog)

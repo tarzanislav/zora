@@ -40,7 +40,7 @@
       </svg>
       <div class="title">
         <h1>ZORA</h1>
-        <p>Nastavenie tohto počítača <span id="version"></span></p>
+        <p>Nastavenie tohto počítača <span id="version"></span> <span id="watched" hidden>· beží Dohľad</span></p>
       </div>
       <div class="tools">
         <select id="look" aria-label="Vzhľad okna">
@@ -136,10 +136,11 @@
         <button type="button" id="diary-clear" class="button">Zmazať denníky</button>
       </div>
       <div id="diary-ask" hidden>
-        <p>Zmazať denníky tohto počítača? Záznamy zmien a správy ostanú.</p>
+        <p>Zmazať denníky tohto počítača? Záznamy zmien a správy ostanú. <span id="watch-stays" hidden>Zmažú sa aj súbory Dohľadu okrem toho, do ktorého práve píše.</span></p>
         <button type="button" id="diary-yes" class="button">Zmazať</button>
         <button type="button" id="diary-no" class="button">Zrušiť</button>
       </div>
+      <p id="watch-about" hidden>Vývojová verzia má zapnutý aj Dohľad: kým ZORA beží, zapisuje do toho istého priečinka, čo sa deje vo Windows, aby sa skúška dala rozobrať. Iba číta, v počítači nič nemení a nikam nič neposiela.</p>
       <h2>Nová verzia</h2>
       <label class="switch">
         <input type="checkbox" id="updates" aria-describedby="updates-about" checked>

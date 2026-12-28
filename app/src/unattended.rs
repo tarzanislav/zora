@@ -27,6 +27,7 @@ use crate::program::Program;
 use crate::run::{Host, Summary, hidden, refuse, set, show, typed};
 use crate::site;
 use crate::view::Kind;
+use crate::watch;
 
 /// Platí všetko, čo profil chce.
 const DONE: u8 = 0;
@@ -75,6 +76,7 @@ pub fn run(program: &Program, catalog: &Catalog) -> ExitCode {
             let profile = args.get(1).and_then(|name| name.to_str());
             let site = site::Site::new(program);
             diary::begin(host, "beh bez otázok", &site, profile.unwrap_or_default());
+            watch::report();
         }
         let done = perform(session, host, &args, elevated);
         diary::note(&format!("návratový kód {}", done.0));

@@ -130,6 +130,17 @@ pub fn restarted_since(_: SystemTime) -> bool {
     false
 }
 
+/// Koľko milisekúnd počítač beží.
+#[cfg(windows)]
+pub fn uptime() -> Option<u64> {
+    Some(zora_win::measure::now().uptime)
+}
+
+#[cfg(not(windows))]
+pub fn uptime() -> Option<u64> {
+    None
+}
+
 /// Či do súboru práve píše iná ZORA. Mimo Windows sa to nerozozná.
 pub fn is_written(path: &Path) -> bool {
     OpenOptions::new().append(true).open(path).is_err()
