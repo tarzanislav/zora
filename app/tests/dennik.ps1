@@ -123,7 +123,7 @@ try {
         $text = Dennik
         [int] [regex]::Match($text, '(?m)^ *(\d+)  program je pripravený').Groups[1].Value
     }
-    Obsahuje $text '^ZORA \d+\.\d+\.\d+, commit \w+ – denník, okno\r?$', '^Windows: 11 .*zostava \d+', '^Práva: bežné, prihlásené konto', '^Program beží z: miestny disk', '^WebView2: \d+\.\d+', '  okno: vytvorené', '  stránka: načítaná', '  overview: ', '  inspect: v poriadku, \d+ ms', '  okno: obrazovka choice', '^ +\d+      Treba zmeniť \(\d+\): '
+    Obsahuje $text '^ZORA \d+\.\d+\.\d+, commit \w+ – denník, okno\r?$', '^Windows: 11 .*zostava \d+', '; program sa spustil \d+ ms po štarte Windows\.', '  Dohľad: spustený', '^Práva: bežné, prihlásené konto', '^Program beží z: miestny disk', '^WebView2: \d+\.\d+', '  okno: vytvorené', '  stránka: načítaná', '  overview: ', '  inspect: v poriadku, \d+ ms', '  okno: obrazovka choice', '^ +\d+      Treba zmeniť \(\d+\): '
     Over ($text -notmatch 'CHYBA|PÁD') "v bežnom behu je chyba: $text"
     $kopia = (Denniky $vedla)[-1]
     Over ((Precitaj $kopia.FullName) -eq $text -and $kopia.Name -match "^dennik-$env:COMPUTERNAME-\d{4}-\d\d-\d\d-\d{6}(-\d+)?\.txt$") "kópia vedľa programu je iná: $($kopia.Name)"
@@ -183,7 +183,7 @@ try {
     # ---- skrytú časť niekto násilne ukončí ----
     Spusti
     Nastav
-    $skryta = Pockaj 'skrytá časť' { Get-Process Zora -ErrorAction SilentlyContinue | Where-Object Id -NE $proces.Id | Select-Object -First 1 } 30
+    $skryta = Pockaj 'skrytá časť' { CastZory '--skryta-cast' } 30
     # Skôr, než okno vie, že beží, by sa skúšal iba neúspešný štart.
     $null = Pockaj 'spustená skrytá časť v denníku' { (Dennik $false).Contains('skrytá časť: spustená') } 30
     Stop-Process -Id $skryta.Id -Force -ErrorAction SilentlyContinue
@@ -293,7 +293,7 @@ try {
     Spusti
     $visi = $proces
     Start-Process (Get-Command pwsh).Source -Credential $konto -WorkingDirectory $praca -LoadUserProfile -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "Start-Process '$vedla\Zora.exe' '--sprava' -Verb RunAs"
-    $spravca = Pockaj 'program s právami správcu' { Get-Process Zora -ErrorAction SilentlyContinue | Where-Object Id -NE $visi.Id | Select-Object -First 1 } 60
+    $spravca = Pockaj 'program s právami správcu' { CastZory '--sprava' } 60
     $odmietnutie = Hlasenie $spravca
     Over ($odmietnutie -match 'nevytvorí' -and @(Get-ChildItem "$vedla\logy\sprava-*").Count -eq 1) "s právami správcu: $odmietnutie"
     # Taký záznam o páde, aký do prehliadača udalostí píše Windows.

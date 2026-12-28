@@ -262,12 +262,13 @@ jobs:
         run: |
           export ZORA_COMMIT="$(git rev-parse HEAD)"
           cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
-      # Ten istý program, ktorý vie na povel spadnúť. Nikam sa neukladá, vydanie ho nemá.
+      # Ten istý program, ktorý vie na povel spadnúť. Nikam sa neukladá, vydanie ho nemá. Značku vydania má
+      # preto, aby sa na ňom dalo overiť aj to, že vydaná zostava Dohľad nespustí.
       - name: Zostavenie, ktoré naschvál spadne
         run: |
           mkdir -p "$RUNNER_TEMP/pad"
           cp target/release/Zora.exe "$RUNNER_TEMP/pad/Zora.exe"
-          export ZORA_COMMIT="$(git rev-parse HEAD)"
+          export ZORA_COMMIT="$(git rev-parse HEAD)" ZORA_ZNACKA=v0.0.0
           cargo build --release --locked -p zora-app --features skusobny-pad 2>&1 | sed -E -f .github/anotacie.sed
           cp target/release/Zora.exe "$RUNNER_TEMP/pad/spadne.exe"
       - name: Denník a správa pre vývojára
@@ -284,6 +285,17 @@ jobs:
           for cast in "$RUNNER_TEMP"/cast-*; do
             echo "::notice title=Príklad správy ${cast##*-}::$(sed 's/%/%25/g' "$cast" | awk '{ printf "%s%%0A", $0 }')"
           done
+
+      - name: Dohľad
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: ./app/tests/dohlad.ps1 -Zora "$env:RUNNER_TEMP/pad/Zora.exe" -Vydana "$env:RUNNER_TEMP/pad/spadne.exe" -Priklad "$env:RUNNER_TEMP/dohlad.txt"
+      # Celý je vo výpise tohto kroku, mená v ňom nie sú.
+      - name: Skutočný súbor Dohľadu na prezretie
+        if: ${{ !cancelled() }}
+        run: if [ -f "$RUNNER_TEMP/dohlad.txt" ]; then tr -d '\r' < "$RUNNER_TEMP/dohlad.txt" | sed 's/^/|/'; fi
 
   # Zvlášť a na čistom stroji: na chvíľu zabuduje do zora-cli vlastný zoznam programov a verí vlastnému
   # certifikátu.

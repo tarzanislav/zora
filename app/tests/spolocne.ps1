@@ -125,12 +125,18 @@ function CakajNaOkno {
     }
 }
 
-# Program a jeho WebView2. Podľa názvu, lebo číslo rodiča mohol kedysi mať aj cudzí proces.
+# Program, jeho WebView2 a Dohľad. Podľa názvu a prepínača, lebo číslo rodiča mohol kedysi mať aj cudzí
+# proces.
 function Rodina([int] $id) {
-    $vsetky = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'"
+    $vsetky = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' OR CommandLine LIKE '%--dohlad $id'"
     $moje = @($id)
     do { $pocet = $moje.Count; $moje = @($id) + @($vsetky | Where-Object { $_.ParentProcessId -in $moje -and $_.ProcessId -ne $id } | ForEach-Object ProcessId) } while ($moje.Count -ne $pocet)
     $moje
+}
+
+# Proces ZORY spustený s týmto prepínačom: skrytá časť, Dohľad alebo správa bez okna.
+function CastZory([string] $prepinac) {
+    Get-CimInstance Win32_Process -Filter "Name='Zora.exe'" | Where-Object { $_.CommandLine -like "*$prepinac*" } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue } | Select-Object -First 1
 }
 
 function Zatvor {
@@ -178,6 +184,25 @@ function PripravKonto {
     net user $env:USERNAME $tajne | Out-Null
     Over ($LASTEXITCODE -eq 0) 'konto sa nepodarilo pripraviť'
     $script:konto = [pscredential]::new("$env:COMPUTERNAME\$env:USERNAME", (ConvertTo-SecureString $tajne -AsPlainText -Force))
+}
+
+# Vykoná príkazy pod prihláseným kontom bez práv správcu a vráti, čo vypísali. `$medzitym` beží súčasne.
+function AkoKonto([string] $prikazy, [scriptblock] $medzitym) {
+    Set-Content "$praca\konto.ps1" "[Console]::OutputEncoding = [Text.Encoding]::UTF8`n& { $prikazy } *> '$praca\konto.txt'"
+    Remove-Item "$praca\konto.txt", "$praca\konto-chyba.txt" -ErrorAction SilentlyContinue
+    $hodiny = [Diagnostics.Stopwatch]::StartNew()
+    $beh = Start-Process (Get-Command pwsh).Source -Credential $konto -WorkingDirectory $praca -PassThru -LoadUserProfile -RedirectStandardError "$praca\konto-chyba.txt" -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "$praca\konto.ps1"
+    # Bez toho by .NET po konci procesu jeho kód už nezistil.
+    $null = $beh.Handle
+    if ($medzitym) { & $medzitym }
+    Over $beh.WaitForExit(240000) 'beh pod kontom neskončil'
+    # Raz sa stalo, že pwsh skončil bez súboru. Príčina známa nie je, preto skúška povie všetko, čo vie.
+    if (-not (Test-Path "$praca\konto.txt")) {
+        $chyba = Get-Content "$praca\konto-chyba.txt" -Raw -ErrorAction SilentlyContinue
+        $udalosti = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMilliseconds(-$hodiny.ElapsedMilliseconds - 1000) } -MaxEvents 3 -ErrorAction SilentlyContinue
+        throw "pwsh pod kontom nič nezapísal: kód $('0x{0:x8}' -f $beh.ExitCode) po $($hodiny.ElapsedMilliseconds) ms; chyba: $("$chyba".Trim()); Windows: $(($udalosti | ForEach-Object { "$($_.ProviderName) $($_.Id): $(($_.Message -split "`r?`n")[0])" }) -join ' | ')"
+    }
+    (Get-Content "$praca\konto.txt" -Raw).Trim()
 }
 
 function Spusti {
