@@ -23,4 +23,4 @@ mod watch;
 #[cfg(windows)]
 pub mod windows;
 
-pub use watch::{Load, Opened, Subject, Usage, Watch, World};
+pub use watch::{Load, Subject, Usage, Watch, World};

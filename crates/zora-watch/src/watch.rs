@@ -1,7 +1,7 @@
 //! Samotné sledovanie: začiatok, jedno kolo za sekundu a koniec s porovnaním.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use zora_core::catalog::Setting;
@@ -30,18 +30,11 @@ const LATE: u64 = 5000;
 const CLOCK: u64 = 2000;
 /// Snímka pred zmenou sa robí znova, iba keď je tá posledná staršia.
 const FRESH: u64 = 10_000;
+/// Udalosti o vypnutí, ktoré prídu do tohto času, sú o tom istom.
+const SHUTDOWN: u64 = 60_000;
 /// Najviac riadkov jedného zoznamu zmien.
 const MAX_CHANGES: usize = 300;
 const MB: u64 = 1024 * 1024;
-
-/// Čo sa o procese zistilo pri otvorení.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Opened {
-    /// Či beží zo súboru ZORY.
-    pub is_zora: bool,
-    /// Či má práva správcu; `None`, keď to Windows nepovedal.
-    pub elevated: Option<bool>,
-}
 
 /// Spotreba procesu.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -73,11 +66,12 @@ pub trait World {
     /// Procesy, ktoré práve bežia.
     fn processes(&mut self) -> Result<Vec<Running>, String>;
 
-    /// Či sa podľa názvu oplatí pozrieť, či je to ZORA.
-    fn may_be_zora(&self, name: &str) -> bool;
+    /// Či sa proces volá ako ZORA. Kto si jej názov požičia, dosiahne iba to, že Dohľad beží dlhšie.
+    fn is_zora(&self, name: &str) -> bool;
 
-    /// Otvorí proces a podrží ho, aby jeho číslo nedostal iný. Čo sa nepodarí zistiť, je prázdne.
-    fn open(&mut self, id: u32, name: &str) -> Opened;
+    /// Otvorí proces, podrží ho, aby jeho číslo nedostal iný, a povie, či má práva správcu. `None`, keď sa
+    /// otvoriť nedá alebo to Windows nepovie.
+    fn open(&mut self, id: u32) -> Option<bool>;
 
     /// Pustí skončený proces a vráti jeho kód.
     fn close(&mut self, id: u32) -> Option<u32>;
@@ -109,10 +103,10 @@ pub trait World {
         channel: &Channel,
         max: usize,
         wanted: &dyn Fn(&Event) -> bool,
-    ) -> Vec<Event>;
+    ) -> Result<Vec<Event>, String>;
 
     /// Nové udalosti z denníka, ktorý sa odoberá.
-    fn events(&mut self, channel: &'static Channel, max: usize) -> Vec<Event>;
+    fn events(&mut self, channel: &'static Channel, max: usize) -> Result<Vec<Event>, String>;
 }
 
 /// Čo sa sleduje a kam si Dohľad ukladá pamäť.
@@ -148,9 +142,15 @@ pub struct Watch<'a> {
     own: Vec<Own>,
     /// Kto urobil poslednú zmenu položky.
     marks: BTreeMap<(Area, String), Mark>,
+    /// Kedy sa čítali staré udalosti; čo je staršie, mohlo prísť aj druhýkrát.
+    opened: u64,
+    /// Denníky, ktoré sa prestali dať čítať a už sa to povedalo.
+    unreadable: BTreeSet<&'static str>,
     /// Kedy bola posledná snímka a či odvtedy bežal inštalátor ZORY.
     looked: u64,
     installer: bool,
+    /// Kedy sa naposledy zapísalo porovnanie pred vypnutím.
+    shutdown: Option<u64>,
     begun: Moment,
     before: Moment,
     free: Option<u64>,
@@ -210,8 +210,11 @@ impl<'a> Watch<'a> {
             last: Snapshot::default(),
             own: Vec::new(),
             marks: BTreeMap::new(),
+            opened: now.time,
+            unreadable: BTreeSet::new(),
             looked: now.uptime,
             installer: false,
+            shutdown: None,
             begun: now,
             before: now,
             free: None,
@@ -269,8 +272,8 @@ impl<'a> Watch<'a> {
     /// Jedno kolo. Vráti, či ešte žije niektorá časť ZORY.
     pub fn tick(&mut self) -> bool {
         let now = self.world.now();
+        self.check_rest(now);
         self.check_clock(now);
-        self.before = now;
         self.look_at_processes(now.uptime);
         self.take_events(NEW_EVENTS);
         if now.uptime >= self.meter.due {
@@ -279,6 +282,8 @@ impl<'a> Watch<'a> {
         }
         self.tell_skipped(false);
         self.out.settle(now.uptime);
+        // Snímka trvá dlhšie, to ešte nie je spánok počítača.
+        self.check_clock(self.world.now());
         self.processes.is_zora_alive()
     }
 
@@ -289,7 +294,7 @@ impl<'a> Watch<'a> {
         self.take_events(NEW_EVENTS);
         self.look("koniec", "posledná snímka");
         self.tell_skipped(true);
-        self.compare_all();
+        self.compare_all("Čo sa zmenilo od začiatku po koniec");
         self.sum_up();
         self.remember(true);
     }
@@ -404,7 +409,10 @@ impl<'a> Watch<'a> {
             if let Some(newest) = newest.get() {
                 self.records.insert(channel.name.to_owned(), newest);
             }
-            old.extend(events.into_iter().map(|event| (channel, event)));
+            match events {
+                Ok(events) => old.extend(events.into_iter().map(|event| (channel, event))),
+                Err(error) => failed.push(format!("{}, staršie udalosti – {error}", channel.label)),
+            }
         }
         self.note(
             "windows",
@@ -418,6 +426,7 @@ impl<'a> Watch<'a> {
                 &format!("nečíta sa: {}", failed.join("; ")),
             );
         }
+        self.opened = self.world.now().time;
         if old.is_empty() {
             return;
         }
@@ -434,39 +443,74 @@ impl<'a> Watch<'a> {
     }
 
     fn take_events(&mut self, max: usize) {
+        let mut shutdown = false;
         let channels = self.channels.clone();
         for channel in channels {
-            for event in self.world.events(channel, max) {
+            let events = match self.world.events(channel, max) {
+                Ok(events) => events,
+                Err(error) => {
+                    if self.unreadable.insert(channel.name) {
+                        self.trouble(&format!("denník {} sa nedá čítať", channel.label), &error);
+                    }
+                    continue;
+                }
+            };
+            for event in events {
                 let last = self.records.entry(channel.name.to_owned()).or_default();
-                if event.record <= *last {
+                // Neskôr môže byť číslo menšie, iba keď niekto denník vymazal.
+                if event.record <= *last && event.time <= self.opened {
                     continue;
                 }
                 *last = event.record;
+                shutdown |= event.is_shutdown();
                 self.tell_event("windows", channel, &event);
             }
         }
+        if shutdown {
+            self.expect_shutdown();
+        }
+    }
+
+    /// Windows sa ide vypnúť a Dohľad pri tom ukončí. Porovnanie sa preto zapíše hneď, z poslednej snímky:
+    /// na novú už nemusí byť čas. Keby sa vypnutie zrušilo, sleduje sa ďalej.
+    fn expect_shutdown(&mut self) {
+        let now = self.world.now().uptime;
+        // O jednom vypnutí hovorí viac udalostí.
+        if self
+            .shutdown
+            .is_some_and(|told| now.saturating_sub(told) < SHUTDOWN)
+        {
+            return;
+        }
+        self.shutdown = Some(now);
+        self.compare_all("Čo sa zmenilo od začiatku po poslednú snímku");
+        self.remember(false);
+        let text = "Windows sa ide vypnúť alebo reštartovať. Porovnanie vyššie je z poslednej snímky; ak tu \
+                    už nič nenasleduje, Dohľad ukončil Windows.";
+        self.line("dohľad", "POZOR", text, Weight::Vital);
     }
 
     fn tell_event(&mut self, source: &'static str, channel: &Channel, event: &Event) {
         self.totals.events += 1;
         self.totals.errors += u32::from(matches!(event.level, 1 | 2));
         let now = self.world.now();
-        // Po výpadku je dôležité vidieť všetko, čo sa zastavilo, chyby sa preto nespájajú s ostatnými.
-        if !self.flood.allows(source, &event.sameness(), now.uptime) {
+        let text = format!("{}: {}", channel.label, event.describe(&self.text));
+        let (allowed, weight) = if event.is_vital() {
+            let allowed = self.flood.allows_vital(source, &text, now.uptime);
+            (allowed, Weight::Vital)
+        } else {
+            let allowed = self.flood.allows(source, &event.sameness(), now.uptime);
+            (allowed, Weight::Plain)
+        };
+        if !allowed {
             return;
         }
-        let weight = if event.is_vital() {
-            Weight::Vital
-        } else {
-            Weight::Plain
-        };
         // Prvé dva stĺpce sú čas udalosti, nie čas, keď ju Dohľad prečítal.
         let back = now.time.saturating_sub(event.time);
         let at = Moment {
             time: event.time,
             uptime: now.uptime.saturating_sub(back),
         };
-        let text = format!("{}: {}", channel.label, event.describe(&self.text));
         self.out.line(at, source, event.severity(), &text, weight);
     }
 
@@ -595,7 +639,7 @@ impl<'a> Watch<'a> {
             .iter()
             .partition(|change| change.area == Area::Running);
         for change in others.iter().take(MAX_CHANGES) {
-            self.line(source, "zmena", &change.text(), Weight::Vital);
+            self.line(source, "zmena", &change.text(), Weight::Kept);
         }
         if others.len() > MAX_CHANGES {
             let rest = others.len() - MAX_CHANGES;
@@ -619,8 +663,8 @@ impl<'a> Watch<'a> {
         }
     }
 
-    /// Porovnanie začiatku a konca, zoradené podľa pôvodu.
-    fn compare_all(&mut self) {
+    /// Porovnanie začiatku s poslednou snímkou, zoradené podľa pôvodu.
+    fn compare_all(&mut self, title: &str) {
         let nobody = Evidence {
             before: &[],
             after: &self.own,
@@ -638,8 +682,7 @@ impl<'a> Watch<'a> {
             .filter(|change| change.area != Area::Running)
             .collect();
         self.out.head("");
-        self.out
-            .head("===== Čo sa zmenilo od začiatku po koniec =====");
+        self.out.head(&format!("===== {title} ====="));
         self.out.head(
             "Pôvodca je odvodený z miesta, z času a zo záznamu ZORY; kto zmenu naozaj urobil, sa bez práv \
              správcu zistiť nedá.",
@@ -717,7 +760,7 @@ impl<'a> Watch<'a> {
 
     // ---- hodiny, spotreba a okno ----
 
-    fn check_clock(&mut self, now: Moment) {
+    fn check_rest(&mut self, now: Moment) {
         let passed = now.uptime.saturating_sub(self.before.uptime);
         if passed > LATE {
             let text = format!(
@@ -726,6 +769,10 @@ impl<'a> Watch<'a> {
             );
             self.line("dohľad", "POZOR", &text, Weight::Vital);
         }
+    }
+
+    fn check_clock(&mut self, now: Moment) {
+        let passed = now.uptime.saturating_sub(self.before.uptime);
         let expected = self.before.time + passed;
         let moved = now.time.abs_diff(expected);
         if moved > CLOCK {
@@ -737,6 +784,7 @@ impl<'a> Watch<'a> {
             let text = format!("hodiny počítača sa posunuli {way} o {}", lasted(moved));
             self.line("dohľad", "hodiny", &text, Weight::Vital);
         }
+        self.before = now;
     }
 
     fn measure(&mut self, now: u64) {
@@ -837,13 +885,13 @@ impl<'a> Watch<'a> {
 
 /// Čo treba vedieť na čítanie súboru.
 const HEAD: [&str; 6] = [
-    "Stĺpce: čas od štartu Windows v milisekundách, svetový čas (UTC), zdroj, druh, text. Ten istý čas od \
-     štartu je v hlavičke denníka ZORY.",
+    "Stĺpce: čas od štartu Windows v milisekundách (nula je pred ním), svetový čas (UTC), zdroj, druh, text. \
+     Ten istý čas od štartu je v hlavičke denníka ZORY.",
     "Dohľad iba číta a beží bez práv správcu. Nevidí: kto presne zapísal do registra alebo na disk, denník \
      Security, úlohy iných kont, zmeny súborov, proces kratší než sekunda.",
     "Značky pôvodu: [ZORA voľba] má ju v zázname a je to tak; [ZORA ohlásila, Dohľad nevidel]; \
      [inštalátor spustený ZOROU]; [mimo ZORY]. Pôvodca je odvodený z miesta a času, nie zistený.",
     "Nie je tu príkazový riadok, heslo, adresa, cesta v sieti, meno konta, názov počítača ani názov okna.",
-    "Rovnaké riadky v jednej minúte sa po piatom spočítajú do jedného.",
+    "Rovnaké riadky v jednej minúte sa po piatom iba spočítajú; pri chybách rozhoduje celý text riadka.",
     "",
 ];

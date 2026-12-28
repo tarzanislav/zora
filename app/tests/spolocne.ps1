@@ -202,7 +202,8 @@ function AkoKonto([string] $prikazy, [scriptblock] $medzitym) {
         $udalosti = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMilliseconds(-$hodiny.ElapsedMilliseconds - 1000) } -MaxEvents 3 -ErrorAction SilentlyContinue
         throw "pwsh pod kontom nič nezapísal: kód $('0x{0:x8}' -f $beh.ExitCode) po $($hodiny.ElapsedMilliseconds) ms; chyba: $("$chyba".Trim()); Windows: $(($udalosti | ForEach-Object { "$($_.ProviderName) $($_.Id): $(($_.Message -split "`r?`n")[0])" }) -join ' | ')"
     }
-    (Get-Content "$praca\konto.txt" -Raw).Trim()
+    # Z prázdneho súboru je $null: príkaz bez výstupu nie je chyba.
+    "$(Get-Content "$praca\konto.txt" -Raw)".Trim()
 }
 
 function Spusti {

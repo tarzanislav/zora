@@ -29,7 +29,9 @@ pub const END: &str = "Koniec Dohľadu.";
 pub enum Weight {
     /// Na disk sa dostane do dvoch sekúnd.
     Plain,
-    /// Na disku má byť hneď, aj keby potom vypadol prúd. Má miesto aj v plnom súbore.
+    /// To isté, ale má miesto aj v plnom súbore.
+    Kept,
+    /// Má miesto aj v plnom súbore a na disku má byť hneď, aj keby potom vypadol prúd.
     Vital,
 }
 
@@ -78,7 +80,7 @@ impl Output {
             utc(at.time)
         );
         let vital = weight == Weight::Vital;
-        let room = if vital {
+        let room = if weight != Weight::Plain {
             self.limit
         } else {
             self.limit.saturating_sub(RESERVE.min(self.limit / 4))

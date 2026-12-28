@@ -54,7 +54,8 @@ pub fn subscribe(log: &str, question: &str) -> Result<Subscription, SystemError>
 
 impl Subscription {
     /// Udalosti, ktoré medzitým pribudli, ako XML, najviac `max`; zvyšok vráti ďalšie volanie. Nečaká.
-    /// Udalosť, ktorá je väčšia, než ZORA číta, sa vynechá.
+    /// Udalosť, ktorá je väčšia, než ZORA číta, sa vynechá. Čo sa prečítalo pred chybou, sa nestratí, chybu
+    /// povie ďalšie volanie.
     pub fn take(&mut self, max: usize) -> Result<Vec<String>, SystemError> {
         if !self.more && !self.signal.is_on() {
             return Ok(Vec::new());
@@ -64,12 +65,15 @@ impl Subscription {
         self.more = true;
         let mut all = Vec::new();
         for _ in 0..max.div_ceil(BATCH) {
-            let events = next(&self.found, BATCH)?;
-            if events.is_empty() {
-                self.more = false;
-                break;
+            match next(&self.found, BATCH) {
+                Ok(events) if events.is_empty() => {
+                    self.more = false;
+                    break;
+                }
+                Ok(events) => all.extend(events.iter().filter_map(|event| render(event).ok())),
+                Err(_) if !all.is_empty() => break,
+                Err(problem) => return Err(problem),
             }
-            all.extend(events.iter().filter_map(|event| render(event).ok()));
         }
         Ok(all)
     }

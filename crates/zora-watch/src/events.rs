@@ -176,6 +176,14 @@ impl Event {
         matches!(self.level, 1 | 2) || matches!(self.number, 1074 | 1116 | 3077 | 7040 | 7045)
     }
 
+    /// Či Windows práve začal vypínanie alebo reštart.
+    pub fn is_shutdown(&self) -> bool {
+        matches!(
+            (self.source.as_str(), self.number),
+            ("User32", 1074) | ("Microsoft-Windows-Kernel-Power", 109)
+        )
+    }
+
     /// Text riadka: zdroj, číslo, význam a vybrané polia, bez mien a príkazov.
     pub fn describe(&self, text: &Cleaner) -> String {
         let source = self.source.strip_prefix("Microsoft-Windows-");

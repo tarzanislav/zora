@@ -97,6 +97,20 @@ fn same_lines_are_counted_and_every_source_has_a_limit() {
     assert_eq!((skipped[0].what.as_str(), skipped[0].times), ("A 1", 95));
     assert!(flood.allows("windows", "A 1", 60_001));
 
+    // Dôležité riadky majú vlastný strop: bežné ich nevytlačia a rôzne texty nie sú opakovanie.
+    let mut flood = Flood::default();
+    let _ = (0..1000)
+        .filter(|n| flood.allows("windows", &n.to_string(), 0))
+        .count();
+    let mut errors = |count: u32| {
+        let lines = (0..count).map(|n| format!("7000: služba {n}"));
+        lines
+            .filter(|line| flood.allows_vital("windows", line, 0))
+            .count()
+    };
+    assert_eq!(errors(300), 300);
+    assert_eq!(errors(5000), 700);
+
     let mut flood = Flood::default();
     let written = (0..1000)
         .filter(|n| flood.allows("windows", &n.to_string(), 0))

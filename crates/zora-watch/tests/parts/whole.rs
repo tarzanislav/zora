@@ -7,11 +7,12 @@ use zora_core::comparison::Moment;
 use zora_core::hidden::Hidden;
 use zora_watch::compare::{Goal, Own};
 use zora_watch::events::{Channel, Event};
+use zora_watch::memory::Memory;
 use zora_watch::output::Output;
 use zora_watch::processes::Running;
 use zora_watch::snapshot::{Area, Fact, Facts};
 use zora_watch::text::Cleaner;
-use zora_watch::{Load, Opened, Subject, Usage, Watch, World};
+use zora_watch::{Load, Subject, Usage, Watch, World};
 
 use crate::TestFolder;
 
@@ -32,8 +33,12 @@ struct Computer {
     own: Vec<Own>,
     old: Vec<Event>,
     new: Vec<Event>,
+    /// Udalosti, ktoré skúška pošle neskôr.
+    waiting: Vec<Event>,
     silent: bool,
     broken: bool,
+    /// Odber udalostí prestal fungovať.
+    deaf: bool,
 }
 
 impl World for Computer {
@@ -56,16 +61,13 @@ impl World for Computer {
         Ok(running.collect())
     }
 
-    fn may_be_zora(&self, name: &str) -> bool {
+    fn is_zora(&self, name: &str) -> bool {
         name == "Zora.exe"
     }
 
-    fn open(&mut self, id: u32, name: &str) -> Opened {
+    fn open(&mut self, id: u32) -> Option<bool> {
         self.held.push(id);
-        Opened {
-            is_zora: name == "Zora.exe",
-            elevated: (!self.locked.contains(&id)).then_some(false),
-        }
+        (!self.locked.contains(&id)).then_some(false)
     }
 
     fn close(&mut self, id: u32) -> Option<u32> {
@@ -116,24 +118,35 @@ impl World for Computer {
         }
     }
 
-    fn history(&mut self, _: &Channel, max: usize, wanted: &dyn Fn(&Event) -> bool) -> Vec<Event> {
+    fn history(
+        &mut self,
+        _: &Channel,
+        max: usize,
+        wanted: &dyn Fn(&Event) -> bool,
+    ) -> Result<Vec<Event>, String> {
         let old = self.old.iter().rev();
-        old.take_while(|event| wanted(event))
-            .take(max)
-            .cloned()
-            .collect()
+        let old = old.take_while(|event| wanted(event)).take(max);
+        Ok(old.cloned().collect())
     }
 
-    fn events(&mut self, _: &'static Channel, _: usize) -> Vec<Event> {
-        std::mem::take(&mut self.new)
+    fn events(&mut self, _: &'static Channel, _: usize) -> Result<Vec<Event>, String> {
+        if self.deaf {
+            return Err("odber zanikol".to_owned());
+        }
+        Ok(std::mem::take(&mut self.new))
     }
 }
 
 fn event(record: u64, number: u32, level: u8, time: u64) -> Event {
+    named_event("Service Control Manager", record, number, level, time, "")
+}
+
+fn named_event(source: &str, record: u64, number: u32, level: u8, time: u64, data: &str) -> Event {
     let second = time / 1000;
     let text = format!(
-        "<System><Provider Name='Service Control Manager'/><EventID>{number}</EventID><Level>{level}</Level>\
-         <TimeCreated SystemTime='2026-12-28T15:{:02}:{:02}Z'/><EventRecordID>{record}</EventRecordID></System>",
+        "<System><Provider Name='{source}'/><EventID>{number}</EventID><Level>{level}</Level>\
+         <TimeCreated SystemTime='2026-12-28T15:{:02}:{:02}Z'/><EventRecordID>{record}</EventRecordID></System>\
+         <EventData><Data Name='param1'>{data}</Data></EventData>",
         second / 60,
         second % 60
     );
@@ -190,13 +203,13 @@ impl World for Shared<'_> {
         self.0.borrow().now()
     }
 
-    fn may_be_zora(&self, name: &str) -> bool {
-        self.0.borrow().may_be_zora(name)
+    fn is_zora(&self, name: &str) -> bool {
+        self.0.borrow().is_zora(name)
     }
 
     pass! {
         processes() -> Result<Vec<Running>, String>;
-        open(id: u32, name: &str) -> Opened;
+        open(id: u32) -> Option<bool>;
         close(id: u32) -> Option<u32>;
         usage(id: u32) -> Option<Usage>;
         responds(id: u32) -> Option<bool>;
@@ -205,8 +218,12 @@ impl World for Shared<'_> {
         read(area: Area) -> Result<Facts, String>;
         own() -> Vec<Own>;
         subscribe(channel: &'static Channel) -> Result<(), String>;
-        history(channel: &Channel, max: usize, wanted: &dyn Fn(&Event) -> bool) -> Vec<Event>;
-        events(channel: &'static Channel, max: usize) -> Vec<Event>;
+        history(
+            channel: &Channel,
+            max: usize,
+            wanted: &dyn Fn(&Event) -> bool
+        ) -> Result<Vec<Event>, String>;
+        events(channel: &'static Channel, max: usize) -> Result<Vec<Event>, String>;
     }
 }
 
@@ -249,9 +266,16 @@ fn whole_run_tells_who_did_what() {
                 pc.codes = BTreeMap::from([(60, 0xc000_0005), (200, 0), (210, 3010), (ZORA, 1)]);
                 pc.running.push((200, ZORA, "Zora.exe"));
             },
-            |pc| pc.running.push((210, 200, "setup.exe")),
             |pc| {
-                pc.running.retain(|(id, ..)| ![200, 210].contains(id));
+                pc.running.extend([
+                    (210, 200, "setup.exe"),
+                    (211, 200, "msiexec.exe"),
+                    (212, 4, "msiexec.exe"),
+                ])
+            },
+            |pc| {
+                pc.running
+                    .retain(|(id, ..)| ![200, 210, 211, 212].contains(id));
                 pc.programs.extend(["ziadany", "pribaleny"].map(program));
                 pc.own.push(Own {
                     choice: "program.ziadany".to_owned(),
@@ -260,7 +284,10 @@ fn whole_run_tells_who_did_what() {
                     before: Goal::Gone,
                 });
             },
-            |pc| pc.programs.extend([program("cudzi")]),
+            |pc| {
+                pc.programs.extend([program("cudzi")]);
+                pc.running.push((213, 4, "msiexec.exe"));
+            },
             |pc| pc.silent = true,
             |pc| pc.silent = false,
             |pc| pc.silent = false,
@@ -281,6 +308,9 @@ fn whole_run_tells_who_did_what() {
         "Zora.exe (číslo 200), spustil Zora.exe – skrytá časť ZORY",
         "setup.exe (číslo 210), spustil Zora.exe – spustila ho skrytá časť ZORY",
         "setup.exe (číslo 210), po 1,0 s, kód 3010",
+        "msiexec.exe (číslo 211), spustil Zora.exe – spustila ho skrytá časť ZORY\r\n",
+        "msiexec.exe (číslo 212), spustil System – Windows Installer\r\n",
+        "msiexec.exe (číslo 213), spustil System – Windows Installer, skrytá časť ZORY pritom nebeží",
         "po skončení skrytej časti",
         "[ZORA program.ziadany] program ziadany: nie je → 1.0",
         "[inštalátor spustený ZOROU] program pribaleny: nie je → 1.0",
@@ -392,4 +422,105 @@ fn flood_of_processes_is_counted() {
     let text = watch(&test, computer(), &rounds);
     assert_eq!(text.matches("rychly.exe (číslo 500), spustil").count(), 5);
     has(&text, "rychly.exe nový: ešte 15×, nezapísané");
+}
+
+/// Desať rôznych služieb, ktoré zlyhali naraz, sa nespojí do piatich; tá istá dookola áno.
+#[test]
+fn different_errors_with_the_same_number_are_all_written() {
+    let test = TestFolder::new("chyby");
+    let failed = |record, name: &str| {
+        named_event(
+            "Service Control Manager",
+            record,
+            7000,
+            2,
+            37 * 60_000,
+            name,
+        )
+    };
+    let mut start = computer();
+    let different = (0..10).map(|n| failed(n + 1, &format!("prva{n}")));
+    start.waiting = different
+        .chain((0..10).map(|n| failed(n + 11, "stala")))
+        .collect();
+    let text = watch(
+        &test,
+        start,
+        &[
+            |pc| pc.new = std::mem::take(&mut pc.waiting),
+            |pc| pc.running.truncate(2),
+        ],
+    );
+    assert_eq!(text.matches("služba: prva").count(), 10, "{text}");
+    has(&text, "služba: stala: ešte 5×, nezapísané");
+}
+
+/// Keď sa denník prestane dať čítať, Dohľad to povie raz a sleduje ďalej.
+#[test]
+fn lost_log_is_told_once() {
+    let test = TestFolder::new("hluchy");
+    let text = watch(
+        &test,
+        computer(),
+        &[|pc| pc.deaf = true, |_| {}, |pc| pc.running.truncate(2)],
+    );
+    let lost = "CHYBA     denník System sa nedá čítať: odber zanikol";
+    assert_eq!(text.matches(lost).count(), 1, "{text}");
+    has(&text, "Koniec Dohľadu.");
+}
+
+/// Pri reštarte Windows Dohľad ukončí. Porovnanie aj pamäť už vtedy musia byť zapísané.
+#[test]
+fn comparison_is_written_as_soon_as_windows_starts_to_shut_down() {
+    let change: fn(&mut Computer) = |pc| {
+        pc.programs.extend([program("cudzi")]);
+        pc.running.push((200, ZORA, "Zora.exe"));
+    };
+    let done: fn(&mut Computer) = |pc| pc.running.retain(|(id, ..)| *id != 200);
+    let shutdown: fn(&mut Computer) = |pc| {
+        let time = 37 * 60_000;
+        pc.new = vec![
+            named_event("User32", 7, 1074, 4, time, r"C:\x\Zora.exe (PC-7)"),
+            named_event("Microsoft-Windows-Kernel-Power", 8, 109, 4, time, ""),
+        ];
+    };
+    let title = "===== Čo sa zmenilo od začiatku po poslednú snímku =====";
+
+    // Windows Dohľad ukončil hneď po oznámení.
+    let test = TestFolder::new("restart");
+    let path = test.0.join("a");
+    let out = Output::new(Some(File::create(&path).unwrap()), None);
+    let shared = std::cell::RefCell::new(computer());
+    let mut world = Shared(&shared);
+    let subject = Subject {
+        own: OWN,
+        root: ZORA,
+        data: test.0.clone(),
+        catalog: &[],
+        head: Vec::new(),
+    };
+    let mut killed = Watch::new(&mut world, out, Cleaner::default(), subject);
+    killed.begin();
+    for round in [change, done, shutdown] {
+        shared.borrow_mut().now += 1000;
+        round(&mut shared.borrow_mut());
+        assert!(killed.tick());
+    }
+    drop(killed);
+    let text = fs::read_to_string(&path).unwrap();
+    has(&text, "    [mimo ZORY] program cudzi: nie je → 1.0");
+    has(&text, "Windows sa ide vypnúť alebo reštartovať.");
+    assert_eq!(text.matches(title).count(), 1, "{text}");
+    assert!(!text.contains("Koniec Dohľadu"));
+    let memory = Memory::read(&test.0).unwrap().unwrap();
+    assert!(!memory.finished && memory.records["System"] == 8);
+    let programs = memory.snapshot.area(Area::Programs).unwrap();
+    assert!(programs.contains_key(r"hklm\cudzi"));
+
+    // Vypnutie sa zrušilo: sleduje sa ďalej a na konci je porovnanie ako vždy.
+    let test = TestFolder::new("zrusene");
+    let end: fn(&mut Computer) = |pc| pc.running.truncate(2);
+    let text = watch(&test, computer(), &[change, done, shutdown, end]);
+    has(&text, title);
+    has(&text, "===== Čo sa zmenilo od začiatku po koniec =====");
 }

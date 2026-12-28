@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0,
+    ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_INVALID_OPERATION, ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BusTypeUsb, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, GetDriveTypeW,
@@ -187,7 +187,8 @@ pub(crate) fn next(found: &Event, max: usize) -> Result<Vec<Event>, SystemError>
     };
     if more == 0 {
         return match last_code() {
-            ERROR_NO_MORE_ITEMS => Ok(Vec::new()),
+            // Druhým kódom Windows odpovie, keď je prázdny odber, nie hľadanie.
+            ERROR_NO_MORE_ITEMS | ERROR_INVALID_OPERATION => Ok(Vec::new()),
             code => Err(error(code)),
         };
     }

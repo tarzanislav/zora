@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::output::lasted;
 use crate::text::Cleaner;
-use crate::watch::{Opened, World};
+use crate::watch::World;
 
 /// Otázka Windows na povolenie a inštalátor Windows.
 const CONSENT: &str = "consent.exe";
@@ -44,6 +44,8 @@ pub enum Kind {
 
 #[derive(Debug, Clone)]
 struct Known {
+    /// Názov od Windows a jeho podoba, ktorá sa smie zapísať.
+    file: String,
     name: String,
     parent: u32,
     parent_name: String,
@@ -117,11 +119,9 @@ impl Processes {
         own.map(|(id, _)| *id).collect()
     }
 
-    /// Či ešte žije niektorá časť ZORY.
+    /// Či ešte žije okno, beh bez otázok alebo skrytá časť. Čo po sebe nechal bežať inštalátor, sa neráta.
     pub fn is_zora_alive(&self) -> bool {
-        self.known
-            .values()
-            .any(|known| matches!(known.kind, Kind::Zora | Kind::Helper | Kind::Installer))
+        !self.of(&[Kind::Zora, Kind::Helper]).is_empty()
     }
 
     fn add(
@@ -136,19 +136,15 @@ impl Processes {
         let parent_name = parent.map_or("neznámy proces", |parent| parent.name.as_str());
         let parent_name = parent_name.to_owned();
         let above = parent.map(|parent| parent.kind);
-        // Otvára sa iba to, čo patrí ZORE, a nové procesy, aby sa dozvedel kód ich konca.
-        let known_kind = kind.or_else(|| by_name(&running.name));
-        let wanted =
-            since.is_some() || above.is_some_and(is_ours) || world.may_be_zora(&running.name);
-        let opened = if wanted || kind.is_some() {
-            world.open(running.id, &running.name)
-        } else {
-            Opened::default()
-        };
-        let kind = known_kind.unwrap_or_else(|| judge(above, &opened));
+        let named = world.is_zora(&running.name);
+        // Otvára sa iba to, čo patrí ZORE, a nové procesy, aby sa zistil kód ich konca.
+        let wanted = since.is_some() || named || above.is_some_and(is_ours);
+        let elevated = if wanted { world.open(running.id) } else { None };
+        let kind = kind.unwrap_or_else(|| judge(above, named, elevated, &running.name));
         self.known.insert(
             running.id,
             Known {
+                file: running.name.clone(),
                 name: text.name(&running.name),
                 parent: running.parent,
                 parent_name,
@@ -168,12 +164,12 @@ impl Processes {
     ) -> Result<Vec<News>, String> {
         let list = world.processes()?;
         let mut news = Vec::new();
+        let now_running: BTreeMap<u32, &Running> =
+            list.iter().map(|running| (running.id, running)).collect();
+        // Číslo mohol medzitým dostať iný proces.
         let here = |id: &u32, known: &Known| {
-            list.iter().any(|running| {
-                running.id == *id
-                    && running.parent == known.parent
-                    && text.name(&running.name) == known.name
-            })
+            let running = now_running.get(id);
+            running.is_some_and(|now| now.parent == known.parent && now.name == known.file)
         };
         let gone: Vec<u32> = self
             .known
@@ -236,16 +232,6 @@ fn ended(id: u32, known: Known, code: Option<u32>, now: u64) -> News {
     }
 }
 
-fn by_name(name: &str) -> Option<Kind> {
-    if name.eq_ignore_ascii_case(CONSENT) {
-        Some(Kind::Consent)
-    } else if name.eq_ignore_ascii_case(INSTALLER) {
-        Some(Kind::Msi)
-    } else {
-        None
-    }
-}
-
 fn is_ours(kind: Kind) -> bool {
     matches!(
         kind,
@@ -253,17 +239,20 @@ fn is_ours(kind: Kind) -> bool {
     )
 }
 
-/// Čo je proces, podľa toho, kto ho spustil a z ktorého súboru beží. Práva správcu Windows bežnému kontu
+/// Čo je proces, podľa toho, kto ho spustil a ako sa volá. Práva správcu Windows bežnému kontu
 /// potvrdiť nemusí, vtedy ide práve o proces, ktorý ich má.
-fn judge(above: Option<Kind>, opened: &Opened) -> Kind {
+fn judge(above: Option<Kind>, named: bool, elevated: Option<bool>, name: &str) -> Kind {
     match above {
+        // Aj Windows Installer, ak ho spustila skrytá časť.
         Some(Kind::Helper | Kind::Installer) => Kind::Installer,
-        Some(Kind::Zora | Kind::Part) if opened.is_zora => match opened.elevated {
+        _ if name.eq_ignore_ascii_case(CONSENT) => Kind::Consent,
+        _ if name.eq_ignore_ascii_case(INSTALLER) => Kind::Msi,
+        Some(Kind::Zora | Kind::Part) if named => match elevated {
             Some(false) => Kind::Watch,
             _ => Kind::Helper,
         },
         Some(Kind::Zora | Kind::Part) => Kind::Part,
-        _ if opened.is_zora => Kind::Zora,
+        _ if named => Kind::Zora,
         _ => Kind::Other,
     }
 }

@@ -21,7 +21,7 @@ use crate::snapshot::{
     Area, Fact, Facts, MAX_FACTS, apps, choices, registry_key, service, settings, startup,
 };
 use crate::text::Cleaner;
-use crate::watch::{Load, Opened, Usage, World};
+use crate::watch::{Load, Usage, World};
 
 /// Ako dlho smie okno mlčať, kým to stojí za riadok.
 const SILENCE: Duration = Duration::from_secs(2);
@@ -80,7 +80,6 @@ impl<'a> ThisWorld<'a> {
         data: PathBuf,
         own: u32,
     ) -> Self {
-        // Rovnakou otázkou ako pri ostatných procesoch, aby sa cesty dali porovnať.
         let program = Open::new(own).ok().and_then(|own| own.file());
         let name = program.as_deref().and_then(|program| program.file_name());
         let name = name.map(|name| name.to_string_lossy().into_owned());
@@ -96,11 +95,6 @@ impl<'a> ThisWorld<'a> {
             channels: HashMap::new(),
             running: None,
         }
-    }
-
-    fn is_program(&self, open: &Open) -> Option<bool> {
-        let own = self.program.as_ref()?.to_string_lossy().to_lowercase();
-        Some(open.file()?.to_string_lossy().to_lowercase() == own)
     }
 
     fn policies(&self) -> Result<Facts, String> {
@@ -264,25 +258,15 @@ impl World for ThisWorld<'_> {
         Ok(running.collect())
     }
 
-    fn may_be_zora(&self, name: &str) -> bool {
+    fn is_zora(&self, name: &str) -> bool {
         name.eq_ignore_ascii_case(&self.name)
     }
 
-    fn open(&mut self, id: u32, name: &str) -> Opened {
-        // Skrytú časť by Windows bežnému kontu nemusel otvoriť, vtedy rozhodne názov.
-        let same_name = self.may_be_zora(name);
-        let Ok(open) = Open::new(id) else {
-            return Opened {
-                is_zora: same_name,
-                elevated: None,
-            };
-        };
-        let opened = Opened {
-            is_zora: self.is_program(&open).unwrap_or(same_name),
-            elevated: open.is_elevated(),
-        };
+    fn open(&mut self, id: u32) -> Option<bool> {
+        let open = Open::new(id).ok()?;
+        let elevated = open.is_elevated();
         self.open.insert(id, open);
-        opened
+        elevated
     }
 
     fn close(&mut self, id: u32) -> Option<u32> {
@@ -362,20 +346,19 @@ impl World for ThisWorld<'_> {
         channel: &Channel,
         max: usize,
         wanted: &dyn Fn(&Event) -> bool,
-    ) -> Vec<Event> {
+    ) -> Result<Vec<Event>, String> {
         // Udalosť, ktorej tvar Dohľad nepozná, hľadanie nezastaví.
         let wanted = |xml: &str| Event::parse(xml).is_none_or(|event| wanted(&event));
-        let found = watch::history(channel.name, &channel.question(), max, wanted);
-        let found = found.unwrap_or_default();
-        found.iter().filter_map(|xml| Event::parse(xml)).collect()
+        let found = watch::history(channel.name, &channel.question(), max, wanted).map_err(text)?;
+        Ok(found.iter().filter_map(|xml| Event::parse(xml)).collect())
     }
 
-    fn events(&mut self, channel: &'static Channel, max: usize) -> Vec<Event> {
+    fn events(&mut self, channel: &'static Channel, max: usize) -> Result<Vec<Event>, String> {
         let Some(subscription) = self.channels.get_mut(channel.name) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let found = subscription.take(max).unwrap_or_default();
-        found.iter().filter_map(|xml| Event::parse(xml)).collect()
+        let found = subscription.take(max).map_err(text)?;
+        Ok(found.iter().filter_map(|xml| Event::parse(xml)).collect())
     }
 }
 

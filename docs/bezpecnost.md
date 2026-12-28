@@ -365,7 +365,7 @@ Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kó
 
 **Pády, ktoré denník nezachytí:** keď program ukončí Windows alebo iný program, ostane denník bez konca. Dôvod potom môže byť v prehliadači udalostí, správa z neho preberie posledných päť pádov `Zora.exe`, iba názov, verziu, kód a cestu bez mena.
 
-**Čo prežije výpadok prúdu:** každý riadok dostane Windows hneď, takže pád programu mu neuškodí. Na disk sa zápis vynúti pri páde a konci, pri hláseniach o skrytej časti, tesne pred prvou zmenou behu a pred reštartom. Robí to vlastné vlákno; kým disk nestíha, okno píše do pamäte a nečaká. Beh naň čaká najviac sekundu.
+**Čo prežije pád a čo výpadok prúdu:** riadok dostane Windows hneď, takže pád programu mu neuškodí. Výpadok prúdu prežije iba to, čo sa vynútilo na disk: pri páde a konci, pri hláseniach o skrytej časti, tesne pred prvou zmenou behu a pred reštartom. Vynucuje to vlastné vlákno, aby okno na pomalý disk nečakalo. Riadky, ktoré prídu práve vtedy, chvíľu čakajú v pamäti; keby program niekto násilne ukončil v tej chvíli, stratia sa. Beh čaká na vynútený zápis najviac sekundu.
 
 ## Dohľad
 
@@ -383,7 +383,7 @@ Okno aj beh bez otázok ho spustia ako prvé, ešte pred načítaním okna (`Zor
 | Dostane ho k právam správcu | S nimi, pod kontom SYSTEM a pod iným kontom, než je pri obrazovke, sa Dohľad nespustí a skončí aj vtedy, keď ho tak spustí niekto iný. So skrytou časťou nehovorí, jej kanál nepozná a nič od nej nedostane. |
 | Podstrčí knižnicu vedľa programu | Pri štarte platia tie isté ochrany ako pri okne: knižnice iba zo `System32`, odmietnutý priečinok `.local`. Okno ani WebView2 sa v ňom nenačíta, od okna nič nezdedí. |
 | Pomenuje proces, službu, program alebo úlohu tak, aby v súbore napodobnil riadok alebo doň dostal niečo cudzie | Texty sa čistia rovnako ako v denníku a navyše sa v nich nahradia adresy, označenia kont, hodnoty za slovami ako „heslo“ a všetko, čo v príkaze nasleduje za programom. Dlhé sa skrátia. |
-| Zaplaví ho udalosťami alebo procesmi | Rovnaký riadok sa za minútu zapíše päťkrát, potom sa iba počíta; z jedného zdroja je ich za minútu najviac 200. Súbor má najviac 5 MB, časť z nich je vyhradená na dôležité riadky a koniec. Uchová sa 10 súborov. |
+| Zaplaví ho udalosťami alebo procesmi | Rovnaký riadok sa za minútu zapíše päťkrát, potom sa iba počíta; bežných je z jedného zdroja za minútu najviac 200. Chyby majú vlastný strop 1 000 a za opakovanie sa pri nich pokladá iba ten istý celý text, aby ich bežné udalosti nevytlačili. Súbor má najviac 5 MB, časť z nich je vyhradená na dôležité riadky a koniec. Uchová sa 10 súborov. |
 | Zmení si uloženú snímku v `dohlad-stav` | Je to súbor konta, preto sa mu neverí: pevný tvar, strop 4 MB, texty sa čistia znova. Dostane sa z neho iba do porovnania „medzi behmi“. |
 | Obsadí jeho miesto v relácii | Dohľad sa potom nespustí a denník to povie. ZORE to neprekáža. |
 
@@ -391,6 +391,7 @@ Okno aj beh bez otázok ho spustia ako prvé, ešte pred načítaním okna (`Zor
 - Kto zmenu naozaj urobil, sa bez práv správcu zistiť nedá. Značka je odvodená z miesta, z času a zo záznamu na vrátenie. Zmena, ktorú urobí niekto iný práve počas inštalátora, vyzerá ako jeho.
 - Mená, ktoré ZORA nepozná, napríklad v názve programu, úlohy alebo politiky, ostanú. Pozná mená všetkých kont, ktoré majú v počítači priečinok.
 - Denník `Security`, úlohy iných kont, zápisy na disk a do registra počas behu a procesy kratšie než sekunda Dohľad nevidí.
+- Pri vypnutí alebo reštarte Dohľad ukončí Windows. Porovnanie s poslednou snímkou preto zapíše hneď, ako sa vypnutie ohlási; čo sa zmení potom, povie až ďalšie spustenie.
 - Dohľad beží z toho istého súboru, takže kým neskončí, `Zora.exe` sa nedá vymeniť a USB kľúč s ním bezpečne odobrať.
 - `Start-Process -Wait` čaká aj naň, beh bez otázok sa preto vo vývojovej verzii vráti o niekoľko sekúnd neskôr.
 

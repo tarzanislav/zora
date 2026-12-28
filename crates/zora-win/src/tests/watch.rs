@@ -1,4 +1,5 @@
-//! Čo číta Dohľad, na skutočnom Windows. Nič sa pritom nemení.
+//! Čo číta Dohľad, na skutočnom Windows. Nemení sa pritom nič, iba do denníka Application pribudne pár
+//! skúšobných udalostí.
 
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -61,6 +62,29 @@ fn logs_of_windows_are_read_from_the_newest_and_a_missing_one_is_told() {
     assert_eq!(watch::subscribe(missing, "*").unwrap_err(), expected);
     let mut subscription = watch::subscribe("System", "*[System[(Level=1)]]").unwrap();
     assert_eq!(subscription.take(10), Ok(Vec::new()));
+}
+
+/// Udalosti prídu počas behu, a hoci ich je menej, než sa naraz berie, žiadna sa nestratí.
+#[test]
+fn new_events_arrive_while_the_program_runs() {
+    let question = "*[System[Provider[@Name='Application'] and (EventID=917)]]";
+    let mut subscription = watch::subscribe("Application", question).unwrap();
+    assert_eq!(subscription.take(100), Ok(Vec::new()));
+    for round in 0..2 {
+        let write = "1..3 | ForEach-Object { [Diagnostics.EventLog]::WriteEntry('Application', \
+                     'skuska', 'Information', 917) }";
+        super::powershell(&["-Command", write]);
+        let mut all = Vec::new();
+        for _ in 0..50 {
+            all.extend(subscription.take(100).unwrap());
+            if all.len() >= 3 {
+                break;
+            }
+            sleep(Duration::from_millis(100));
+        }
+        assert_eq!(all.len(), 3, "{round}. kolo: {all:?}");
+        assert_eq!(subscription.take(100), Ok(Vec::new()));
+    }
 }
 
 #[test]

@@ -186,7 +186,9 @@ mod here {
             "Dohľad",
             "čo sa v počítači deje, kým beží ZORA",
         )];
+        // Ostatné údaje o počítači sa tu nezisťujú, sú v zázname ZORY.
         let windows = zora_win::computer::windows().rows().into_iter();
+        let windows = windows.filter(|(name, _)| *name == "Windows");
         head.extend(windows.map(|(name, value)| format!("{name}: {value}")));
         let origin = host.beside.as_deref().map(zora_win::diagnostics::origin);
         head.push(format!(

@@ -2,7 +2,9 @@
 //! Je pre toho, kto hľadá chybu a pri počítači nebol. Zmeny nastavení má záznam behu
 //! ([`crate::log`]), denník naň iba odkáže.
 //!
-//! Každý riadok je na disku hneď, takže ostane aj po páde. Nie je v ňom heslo, text z poľa, meno
+//! Každý riadok dostane Windows hneď, takže ostane aj po páde programu. Výnimkou sú riadky, ktoré prídu,
+//! kým sa predošlé vynucujú na disk: chvíľu čakajú v pamäti a keby program práve vtedy niekto násilne
+//! ukončil, stratia sa. Výpadok prúdu prežije iba to, čo sa vynútilo. Nie je v ňom heslo, text z poľa, meno
 //! konta ani počítača a cesta v sieti: premenlivý text prejde cez [`Hidden`]. Čo pošle stránka, tomu sa
 //! neverí, má pevný limit dĺžky aj počtu.
 //!
