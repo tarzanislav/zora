@@ -86,7 +86,10 @@ function Vrat {
 
 # Časy z denníka: kedy bol program pripravený, okno vytvorené a stav volieb zistený.
 function Casy {
-    $text = Precitaj (Get-ChildItem "$profil\logy\dennik-*" | Sort-Object LastWriteTimeUtc, Name | Select-Object -Last 1).FullName
+    $text = Pockaj 'stav volieb v denníku' {
+        $t = Precitaj (Get-ChildItem "$profil\logy\dennik-*" | Sort-Object LastWriteTimeUtc, Name | Select-Object -Last 1).FullName
+        if ($t -match '  inspect: v poriadku') { $t }
+    } 30
     foreach ($vzor in 'program je pripravený', 'okno: vytvorené', 'inspect: v poriadku') { [int] [regex]::Match($text, "(?m)^ *(\d+)  $vzor").Groups[1].Value }
 }
 
@@ -173,7 +176,7 @@ Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operati
     $prve = $proces, $okno
     Spusti
     Start-Sleep 3
-    $druhy = @(Bezi)
+    $dvaja = @(Bezi)
     $null = (Get-Process -Id $proces.Id).CloseMainWindow()
     Over $proces.WaitForExit(20000) 'druhé okno sa nezatvorilo'
     $proces, $okno = $prve
@@ -209,7 +212,7 @@ Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-CodeIntegrity/Operati
     Move-Item "$vedla\Zora.exe" "$vedla\Stara.exe"
     Move-Item "$vedla\Stara.exe" "$vedla\Zora.exe"
     $dobre.Add("celý beh: $velkost KB, $(($text -split "`n").Count) riadkov; $nacitanie; koniec Dohľadu $($koniec[0]) s po okne; $spotreba")
-    $dobre.Add("v pokoji: $([Math]::Round($pokoj / 200, 2)) % jedného jadra (20 s), vlastná pamäť $pamat MB; Dohľadov pri dvoch oknách: $($druhy.Count), potom jeden; $($moduly.Count) knižníc, všetky od Windows")
+    $dobre.Add("v pokoji: $([Math]::Round($pokoj / 200, 2)) % jedného jadra (20 s), vlastná pamäť $pamat MB; Dohľadov pri dvoch oknách: $($dvaja.Count), potom jeden; $($moduly.Count) knižníc, všetky od Windows")
 
     # ---- medzi behmi a násilné ukončenie ----
     Set-ItemProperty $politika Medzitym 1 -Type DWord
