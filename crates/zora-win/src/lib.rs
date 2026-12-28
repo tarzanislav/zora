@@ -2,8 +2,8 @@
 //! efekty, Lepkavé klávesy, Prieskumník, zvuky, názov počítača, pracovnej skupiny a disku, sieťové
 //! disky a údaje k nim, programy po štarte, aplikácie na pozadí, bod
 //! obnovenia, súčasť SMB 1, počiatočné nastavenia prehliadačov, prehľad počítača, reštart, stiahnutie,
-//! inštalácia a zoznam programov, balíky aplikácií konta, práva, spojenie s druhou časťou programu
-//! a overenie podpisu vydania aj podpísaného balíka.
+//! inštalácia a zoznam programov, balíky aplikácií konta, práva, spojenie s druhou časťou programu,
+//! overenie podpisu vydania aj podpísaného balíka a čítanie pre Dohľad.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA samu seba a s právami správcu
 //! overený inštalátor alebo odinštalátor ([`launch`]). Prieskumníka vie požiadať, aby ukázal súbor, ten
@@ -63,6 +63,7 @@ mod trust;
 pub mod vault;
 pub mod version;
 mod volume;
+pub mod watch;
 mod wmi;
 
 pub use drive::Connector;

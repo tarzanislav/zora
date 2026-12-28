@@ -91,6 +91,11 @@ impl Key {
         }
     }
 
+    /// Značka kľúča pre funkcie Windows; platí, kým žije `self`.
+    pub(crate) fn raw(&self) -> HKEY {
+        self.0
+    }
+
     pub(crate) fn exists(hive: Hive, key: &str) -> Result<bool, SystemError> {
         Self::open(hive, key, KEY_QUERY_VALUE).map(|key| key.is_some())
     }

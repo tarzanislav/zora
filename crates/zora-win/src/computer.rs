@@ -252,7 +252,7 @@ pub(crate) fn property(device: u32, kind: u32) -> Option<String> {
 }
 
 /// Čaká aktualizácia, súčasť Windows alebo nový názov počítača.
-fn waits_for_restart() -> Option<bool> {
+pub fn waits_for_restart() -> Option<bool> {
     let exists = |key| match Key::exists(Hive::LocalMachine, key) {
         // Zamknutý kľúč existuje.
         Err(SystemError::Denied) => Some(true),

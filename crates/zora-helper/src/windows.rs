@@ -471,6 +471,23 @@ impl Window {
         }
     }
 
+    /// Či smie bežať Dohľad: iba bez práv správcu a pod kontom, ktoré je pri tejto obrazovke prihlásené.
+    /// Inak by zapisoval do priečinkov, ktoré patria niekomu inému.
+    pub fn may_watch(&self) -> Result<(), String> {
+        if self.is_elevated() {
+            Err("ZORA beží s právami správcu".to_owned())
+        } else if self.rights != Rights::Ordinary || !process::is_on_own_desktop() {
+            Err("ZORA nebeží pod kontom, ktoré je prihlásené pri obrazovke".to_owned())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Súbor programu, skutočná cesta bez odkazov.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// Beh pre túto verziu katalógu. `owner` je značka okna, ktorému patrí otázka UAC, alebo nula.
     pub fn session<'a>(&'a self, catalog: &'a [Setting], owner: isize) -> Session<'a> {
         Session {

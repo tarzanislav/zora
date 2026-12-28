@@ -177,7 +177,7 @@ where
 impl State {
     /// Ponechá iba tie časti, ktoré má aj `shape`: rovnaké plány napájania a v nich iba sledované
     /// hodnoty. Vďaka tomu sa porovnáva a zapisuje len to, čo nastavenie naozaj mení.
-    pub(crate) fn limited_to(mut self, shape: &Self) -> Self {
+    pub fn limited_to(mut self, shape: &Self) -> Self {
         match (&mut self, shape) {
             (Self::Service(service), Self::Service(shape)) if shape.running.is_none() => {
                 service.running = None;

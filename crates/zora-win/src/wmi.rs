@@ -47,7 +47,7 @@ fn failure(error: &Error) -> SystemError {
     }
 }
 
-fn done<T>(result: windows::core::Result<T>) -> Result<T, SystemError> {
+pub(crate) fn done<T>(result: windows::core::Result<T>) -> Result<T, SystemError> {
     result.map_err(|error| failure(&error))
 }
 
@@ -70,7 +70,9 @@ impl Drop for Com {
 }
 
 /// Vykoná `work` vo vlastnom vlákne, v ktorom je pripravený COM.
-fn apart<T: Send>(work: impl FnOnce() -> Result<T, SystemError> + Send) -> Result<T, SystemError> {
+pub(crate) fn apart<T: Send>(
+    work: impl FnOnce() -> Result<T, SystemError> + Send,
+) -> Result<T, SystemError> {
     let done = thread::scope(|scope| {
         let work = || {
             let _com = Com::start()?;

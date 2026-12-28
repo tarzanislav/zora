@@ -149,6 +149,52 @@ fn search(
     Ok(None)
 }
 
+/// Program v zozname nainštalovaných.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// Zoznam a kľúč v ňom.
+    pub key: String,
+    /// Miesto v zozname pre celý počítač; `None` pri programe iba pre konto.
+    pub entry: Option<Entry>,
+    /// Názov.
+    pub name: String,
+    /// Verzia.
+    pub version: Option<String>,
+}
+
+/// Všetky programy, ktoré majú názov, pre celý počítač aj pre konto, pod ktorým program beží.
+pub fn all() -> Result<Vec<Listed>, SystemError> {
+    let mut found = Vec::new();
+    for (hive, word, path) in [
+        (Hive::LocalMachine, "HKLM", COMPUTER),
+        (Hive::LocalMachine, "HKLM32", COMPUTER_32),
+        (Hive::CurrentUser, "HKCU", ACCOUNT),
+    ] {
+        let Some(all) = Key::open(hive, path, KEY_ENUMERATE_SUB_KEYS)? else {
+            continue;
+        };
+        for name in all.names()? {
+            // Kľúč medzitým mohol zmiznúť.
+            let Ok(Some(key)) = Key::open(hive, &format!(r"{path}\{name}"), KEY_QUERY_VALUE) else {
+                continue;
+            };
+            let Some(title) = text(&key, "DisplayName") else {
+                continue;
+            };
+            found.push(Listed {
+                key: format!(r"{word}\{name}"),
+                entry: (hive == Hive::LocalMachine).then(|| Entry {
+                    key: name,
+                    wow64: path == COMPUTER_32,
+                }),
+                name: title,
+                version: text(&key, "DisplayVersion"),
+            });
+        }
+    }
+    Ok(found)
+}
+
 fn read(key: &Key, entry: Option<Entry>) -> Found {
     let msi = key.get("WindowsInstaller", 4).ok().flatten();
     let msi = msi.and_then(|(kind, bytes)| decode(kind, &bytes));

@@ -12,8 +12,8 @@ publish.workspace = true
 [target.'cfg(windows)'.dependencies]
 zora-core.workspace = true
 # Iba to, na čo iné rozhranie nie je: odobratie a vrátenie balíkov aplikácií (src/packages.rs), WMI pre
-# ochranu systému a súčasti Windows (src/wmi.rs) a Structured Storage na čítanie prúdu podpisu balíka
-# MSI (src/package.rs).
+# ochranu systému a súčasti Windows (src/wmi.rs), Structured Storage na čítanie prúdu podpisu balíka
+# MSI (src/package.rs) a Plánovač úloh na zoznam naplánovaných úloh (src/watch/tasks.rs).
 windows = { workspace = true, features = [
     "Management_Deployment",
     "Win32_Security",
@@ -21,6 +21,7 @@ windows = { workspace = true, features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
     "Win32_System_Rpc",
+    "Win32_System_TaskScheduler",
     "Win32_System_Variant",
     "Win32_System_Wmi",
 ] }
@@ -55,6 +56,7 @@ windows-sys = { workspace = true, features = [
     "Win32_System_LibraryLoader",
     "Win32_System_Pipes",
     "Win32_System_Power",
+    "Win32_System_ProcessStatus",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_Restore",

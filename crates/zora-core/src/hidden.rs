@@ -133,6 +133,15 @@ pub fn cut(text: &str, max: usize) -> String {
     short
 }
 
+/// Krátky odtlačok hodnoty, ktorú nechceme zapísať. Pozná sa podľa neho iba to, že sa zmenila; na nič iné
+/// nie je a pred nikým nič nechráni.
+pub fn trace(bytes: &[u8]) -> u32 {
+    // FNV-1a
+    bytes.iter().fold(0x811c_9dc5, |trace, byte| {
+        (trace ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

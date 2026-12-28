@@ -1,6 +1,7 @@
 //! Služby: spôsob spúšťania, zastavenie a spustenie.
 
 use std::ptr;
+use std::slice;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -11,24 +12,32 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
-    EnumServicesStatusExW, OpenSCManagerW, OpenServiceW, QUERY_SERVICE_CONFIGW,
-    QueryServiceConfig2W, QueryServiceConfigW, QueryServiceStatus, SC_ENUM_PROCESS_INFO, SC_HANDLE,
-    SC_MANAGER_CONNECT, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE, SERVICE_AUTO_START,
-    SERVICE_CHANGE_CONFIG, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP,
-    SERVICE_DELAYED_AUTO_START_INFO, SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_NO_CHANGE,
-    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_START_PENDING,
-    SERVICE_STATUS, SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING,
-    SERVICE_STOPPED, SERVICE_WIN32, StartServiceW,
+    ENUM_SERVICE_STATE, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW,
+    OpenServiceW, QUERY_SERVICE_CONFIGW, QueryServiceConfig2W, QueryServiceConfigW,
+    QueryServiceStatus, SC_ENUM_PROCESS_INFO, SC_HANDLE, SC_MANAGER_CONNECT,
+    SC_MANAGER_ENUMERATE_SERVICE, SERVICE_ACTIVE, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG,
+    SERVICE_CONFIG_DELAYED_AUTO_START_INFO, SERVICE_CONTROL_STOP, SERVICE_DELAYED_AUTO_START_INFO,
+    SERVICE_DEMAND_START, SERVICE_DISABLED, SERVICE_NO_CHANGE, SERVICE_QUERY_CONFIG,
+    SERVICE_QUERY_STATUS, SERVICE_START, SERVICE_START_PENDING, SERVICE_STATE_ALL, SERVICE_STATUS,
+    SERVICE_STATUS_CURRENT_STATE, SERVICE_STOP, SERVICE_STOP_PENDING, SERVICE_STOPPED,
+    SERVICE_WIN32, StartServiceW,
 };
-use zora_core::catalog::ServiceStart;
+use zora_core::catalog::{Hive, RegistryData, ServiceStart};
 use zora_core::state::{ServiceState, State};
 use zora_core::system::{Reading, SystemError};
 
 use crate::error::{check_bool, error, last_code, wide};
+use crate::registry;
+use crate::security::copy_text;
 
 /// Najdlhšie čakanie na zastavenie alebo spustenie.
 const PATIENCE: Duration = Duration::from_secs(30);
 const PAUSE: Duration = Duration::from_millis(100);
+
+/// Kde má Windows nastavenia služieb.
+const SERVICES: &str = r"SYSTEM\CurrentControlSet\Services";
+/// `SERVICE_USERSERVICE_INSTANCE`: kópia služby pre jedno prihlásenie.
+const ACCOUNT_SERVICE: u32 = 0x80;
 
 pub(crate) fn read(name: &str) -> Result<Reading, SystemError> {
     let access = SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS;
@@ -65,10 +74,20 @@ pub(crate) fn write(name: &str, state: &ServiceState) -> Result<(), SystemError>
 
 /// Koľko služieb práve beží, bez ovládačov.
 pub(crate) fn running() -> Result<u32, SystemError> {
+    let mut total = 0;
+    each(SERVICE_ACTIVE, |part| total += part.len() as u32)?;
+    Ok(total)
+}
+
+/// Prejde služby v tomto stave, bez ovládačov. Texty v nich platia iba počas volania `visit`.
+fn each(
+    state: ENUM_SERVICE_STATE,
+    mut visit: impl FnMut(&[ENUM_SERVICE_STATUS_PROCESSW]),
+) -> Result<(), SystemError> {
     let manager = Handle::manager(SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE)?;
     // Zoznam príde naraz alebo po častiach; typ u64 zaručí zarovnanie jeho štruktúr.
     let mut buffer = vec![0_u64; 8 * 1024];
-    let (mut total, mut resume) = (0, 0);
+    let mut resume = 0;
     loop {
         let (mut needed, mut returned) = (0, 0);
         // SAFETY: správca je otvorený, `buffer` je zarovnaný a dĺžka v bajtoch je skutočná, ostatné sú
@@ -78,7 +97,7 @@ pub(crate) fn running() -> Result<u32, SystemError> {
                 manager.0,
                 SC_ENUM_PROCESS_INFO,
                 SERVICE_WIN32,
-                SERVICE_ACTIVE,
+                state,
                 buffer.as_mut_ptr().cast(),
                 size_of_val(&buffer[..]) as u32,
                 &mut needed,
@@ -92,12 +111,69 @@ pub(crate) fn running() -> Result<u32, SystemError> {
         } else {
             ERROR_SUCCESS
         };
-        total += returned;
+        // SAFETY: na začiatku zarovnaného miesta vyplnil Windows práve toľkoto štruktúr.
+        visit(unsafe { slice::from_raw_parts(buffer.as_ptr().cast(), returned as usize) });
         match code {
-            ERROR_SUCCESS => return Ok(total),
+            ERROR_SUCCESS => return Ok(()),
             ERROR_MORE_DATA if returned > 0 => {}
             code => return Err(error(code)),
         }
+    }
+}
+
+/// Jedna služba v prehľade.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overview {
+    /// Názov. Službe konta Windows pridá pri každom prihlásení inú príponu, tá v ňom nie je.
+    pub name: String,
+    /// Či beží.
+    pub running: bool,
+    /// Spôsob spúšťania; `None`, keď sa zistiť nedá.
+    pub start: Option<ServiceStart>,
+}
+
+/// Všetky služby. Spôsob spúšťania je z registra: opýtať sa na každú správcu služieb by trvalo dlhšie.
+pub fn all() -> Result<Vec<Overview>, SystemError> {
+    let mut found = Vec::new();
+    each(SERVICE_STATE_ALL, |part| {
+        for service in part {
+            // SAFETY: názov vyplnil Windows, je ukončený nulou a leží v tom istom mieste ako štruktúra.
+            let name = unsafe { copy_text(service.lpServiceName) };
+            let status = &service.ServiceStatusProcess;
+            let name = name.to_string_lossy().into_owned();
+            let own = match name.rsplit_once('_') {
+                Some((own, _)) if status.dwServiceType & ACCOUNT_SERVICE != 0 => own.to_owned(),
+                _ => name.clone(),
+            };
+            let running = !matches!(
+                status.dwCurrentState,
+                SERVICE_STOPPED | SERVICE_STOP_PENDING
+            );
+            found.push((name, own, running));
+        }
+    })?;
+    let overview = |(name, own, running): (String, String, bool)| Overview {
+        name: own,
+        running,
+        start: start_in_registry(&name),
+    };
+    Ok(found.into_iter().map(overview).collect())
+}
+
+fn start_in_registry(name: &str) -> Option<ServiceStart> {
+    let key = format!(r"{SERVICES}\{name}");
+    let number = |value| match registry::read(Hive::LocalMachine, &key, value) {
+        Ok(Some(RegistryData::Dword(number))) => Some(number),
+        _ => None,
+    };
+    match number("Start")? {
+        SERVICE_AUTO_START if number("DelayedAutostart") == Some(1) => {
+            Some(ServiceStart::AutomaticDelayed)
+        }
+        SERVICE_AUTO_START => Some(ServiceStart::Automatic),
+        SERVICE_DEMAND_START => Some(ServiceStart::Manual),
+        SERVICE_DISABLED => Some(ServiceStart::Disabled),
+        _ => None,
     }
 }
 

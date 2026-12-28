@@ -202,14 +202,10 @@ impl Words<'_> {
         };
         let private = match place {
             Place::Workgroup | Place::ComputerName | Place::VolumeLabel => Some(Private::Name),
-            Place::NetworkLogin(_) | Place::NetworkDrive(_) => {
-                Some(Private::Words(network(from), network(to)))
+            _ => {
+                let words = private_word(place, from).zip(private_word(place, to));
+                words.map(|(from, to)| Private::Words(from, to))
             }
-            _ if browser.is_some_and(|(what, _)| what == Named::Homepage) => Some(Private::Words(
-                browsers::private(from),
-                browsers::private(to),
-            )),
-            _ => None,
         };
         let lines = lines.into_iter().flatten();
         lines.map(|line| Difference { private, ..line }).collect()
@@ -268,6 +264,20 @@ impl Words<'_> {
         }
     }
 
+    /// Ako [`Self::values`], ale zo súkromnej hodnoty povie iba to, či nejaká je. Patrí do súborov,
+    /// ktoré môže človek poslať ďalej.
+    pub fn public_values(&self, place: &Place, state: &State) -> Vec<(String, String)> {
+        let word = match (place, state) {
+            (Place::VolumeLabel, State::Label(label)) if label.is_empty() => Some("bez názvu"),
+            (Place::Workgroup | Place::ComputerName | Place::VolumeLabel, _) => Some("vlastný"),
+            _ => private_word(place, state),
+        };
+        match word {
+            Some(word) => vec![(name(place, self.operation(place)), word.to_owned())],
+            None => self.values(place, state),
+        }
+    }
+
     fn operation(&self, place: &Place) -> Option<&Operation> {
         let mut operations = self.catalog.iter().flat_map(|setting| &setting.operations);
         operations.find(|operation| operation.place().is_some_and(|p| p.is_same(place)))
@@ -276,6 +286,17 @@ impl Words<'_> {
     fn time_zone(&self, id: &str) -> String {
         let name = self.system.time_zone_name(id);
         name.map_or_else(|| id.to_owned(), |name| short(&name))
+    }
+}
+
+/// Čo sa o mieste v sieti alebo o domovskej stránke smie povedať namiesto hodnoty.
+fn private_word(place: &Place, state: &State) -> Option<&'static str> {
+    match place {
+        Place::NetworkLogin(_) | Place::NetworkDrive(_) => Some(network(state)),
+        _ => {
+            let (what, _) = browsers::at(place)?;
+            (what == Named::Homepage).then(|| browsers::private(state))
+        }
     }
 }
 

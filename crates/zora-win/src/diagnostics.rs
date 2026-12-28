@@ -7,7 +7,9 @@ use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    ERROR_EVT_CHANNEL_NOT_FOUND, ERROR_NO_MORE_ITEMS, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     BusTypeUsb, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, GetDriveTypeW,
 };
@@ -118,8 +120,9 @@ pub fn open_itself(path: &Path) -> std::io::Result<File> {
         .open(path)
 }
 
-/// Otvorený výsledok hľadania alebo udalosť; zatvorí sa sám.
-struct Event(EVT_HANDLE);
+/// Otvorený výsledok hľadania, odber alebo udalosť; zatvorí sa sám.
+#[derive(Debug)]
+pub(crate) struct Event(pub(crate) EVT_HANDLE);
 
 impl Drop for Event {
     fn drop(&mut self) {
@@ -141,14 +144,34 @@ pub fn crashes() -> Result<Vec<String>, SystemError> {
 /// # Safety
 /// Oba ukazovatele musia ukazovať na platný text ukončený nulou.
 unsafe fn events(log: PCWSTR, question: PCWSTR) -> Result<Vec<Event>, SystemError> {
+    // SAFETY: platnosť textov zaručuje volajúci.
+    next(&unsafe { query(log, question) }?, MAX_CRASHES)
+}
+
+/// Otvorí hľadanie v denníku Windows, od najnovšej udalosti.
+///
+/// # Safety
+/// Oba ukazovatele musia ukazovať na platný text ukončený nulou.
+pub(crate) unsafe fn query(log: PCWSTR, question: PCWSTR) -> Result<Event, SystemError> {
     let flags = EvtQueryChannelPath | EvtQueryReverseDirection;
     // SAFETY: platnosť textov zaručuje volajúci; nulové spojenie znamená tento počítač.
-    let found = unsafe { EvtQuery(0, log, question, flags) };
-    if found == 0 {
-        return Err(error(last_code()));
+    match unsafe { EvtQuery(0, log, question, flags) } {
+        0 => Err(problem(last_code())),
+        found => Ok(Event(found)),
     }
-    let found = Event(found);
-    let mut events = [0; MAX_CRASHES];
+}
+
+/// Chyba pri otváraní denníka udalostí. Nie každý Windows má všetky.
+pub(crate) fn problem(code: u32) -> SystemError {
+    match code {
+        ERROR_EVT_CHANNEL_NOT_FOUND => SystemError::Other("v tomto Windows nie je".to_owned()),
+        code => error(code),
+    }
+}
+
+/// Ďalšie udalosti z hľadania alebo odberu, najviac `max`. Prázdny výsledok znamená, že viac ich nie je.
+pub(crate) fn next(found: &Event, max: usize) -> Result<Vec<Event>, SystemError> {
+    let mut events = vec![0; max];
     let mut count = 0;
     // SAFETY: `found` je otvorený, `events` je miesto na uvedený počet výsledkov a `count` na ich
     // skutočný počet. Čaká sa najviac dve sekundy.
@@ -204,7 +227,8 @@ pub fn fast_startup() -> String {
     format!("{hibernation}, HiberbootEnabled: {value}")
 }
 
-fn render(event: &Event) -> Result<String, SystemError> {
+/// Celá udalosť ako XML od Windows.
+pub(crate) fn render(event: &Event) -> Result<String, SystemError> {
     let mut text = vec![0_u16; MAX_CRASH / 2];
     let (mut size, mut count) = (0, 0);
     // SAFETY: udalosť je otvorená, `text` je miesto na výsledok a jeho dĺžka v bajtoch je skutočná;

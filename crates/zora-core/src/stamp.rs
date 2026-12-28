@@ -72,6 +72,11 @@ pub fn commit() -> &'static str {
     COMMIT
 }
 
+/// Či je program zostavený zo značky vydania. Vývojová zostava ju nemá.
+pub fn is_release() -> bool {
+    !TAG.is_empty()
+}
+
 /// Kľúče zabudované v tomto programe.
 pub fn embedded_keys() -> Result<Keys, &'static str> {
     Keys::parse(KEYS)

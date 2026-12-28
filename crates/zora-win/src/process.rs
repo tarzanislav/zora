@@ -24,7 +24,10 @@ use windows_sys::Win32::System::RemoteDesktop::{
     WTSUserName,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
-use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessId, OpenProcessToken};
+use windows_sys::Win32::System::Threading::{
+    BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW, CreateProcessW, GetCurrentProcess, GetProcessId,
+    OpenProcessToken, PROCESS_INFORMATION, STARTUPINFOW,
+};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 use windows_sys::Win32::UI::Shell::{
     SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
@@ -216,7 +219,7 @@ pub fn is_administrator() -> Result<bool, SystemError> {
 }
 
 /// Číslo procesu, ktorý tento spustil. Pri spustení cez UAC je ním ten, kto oň požiadal.
-pub(crate) fn parent() -> Result<u32, SystemError> {
+pub fn parent() -> Result<u32, SystemError> {
     let own = std::process::id();
     let mut all = processes()?.into_iter();
     let own = all.find(|entry| entry.th32ProcessID == own);
@@ -299,6 +302,42 @@ pub fn launch_elevated(
         0 => Err(error(last_code())),
         id => Ok(Some(Process { handle, id })),
     }
+}
+
+/// Spustí program s rovnakými právami, bez okna, s nižšou prednosťou a bez toho, aby čokoľvek zdedil.
+pub fn launch_quietly(program: &Path, parameters: &str) -> Result<Process, SystemError> {
+    let mut line = wide(&format!("\"{}\" {parameters}", program.display()))?;
+    let program = wide_path(program.as_os_str())?;
+    let folder = wide_path(system_folder()?.as_os_str())?;
+    let start = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut started = PROCESS_INFORMATION::default();
+    // SAFETY: všetky texty sú ukončené nulou, `line` je zapisovateľný a všetko volanie prežije. Nulové
+    // zabezpečenie je predvolené, nič sa nededí a nulové prostredie znamená to isté ako tu.
+    check_bool(unsafe {
+        CreateProcessW(
+            program.as_ptr(),
+            line.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
+            ptr::null(),
+            folder.as_ptr(),
+            &start,
+            &mut started,
+        )
+    })?;
+    // SAFETY: vlákno je práve spustené, patrí iba tejto hodnote a zatvára sa cez CloseHandle.
+    drop(unsafe { OwnedHandle::from_raw_handle(started.hThread) });
+    // SAFETY: to isté platí o procese.
+    let handle = unsafe { OwnedHandle::from_raw_handle(started.hProcess) };
+    Ok(Process {
+        handle,
+        id: started.dwProcessId,
+    })
 }
 
 /// Ukáže systémové okienko a počká, kým ho človek zatvorí.

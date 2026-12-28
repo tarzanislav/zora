@@ -133,6 +133,11 @@ fn plan_ids() -> Result<Vec<GUID>, SystemError> {
     Ok(plans)
 }
 
+/// Označenie zapnutého plánu.
+pub(crate) fn active() -> Result<String, SystemError> {
+    active_plan().map(|plan| format(&plan))
+}
+
 fn active_plan() -> Result<GUID, SystemError> {
     let mut plan: *mut GUID = ptr::null_mut();
     // SAFETY: nulový koreň vyžaduje Microsoft a `plan` je miesto na výsledok.
