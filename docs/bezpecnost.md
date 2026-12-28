@@ -9,6 +9,8 @@
 - **Okno** beží s právami prihláseného konta. Zisťuje stav, pýta sa človeka, mení iba nastavenia konta vrátane sieťového disku a jeho aplikácií, sťahuje programy, zisťuje novú verziu ZORY a píše záznam pre človeka.
 - **Skrytá časť** je ten istý súbor spustený cez UAC so skrytým parametrom. Nemá okno, vykoná jednu žiadosť, zmení iba nastavenia počítača a programy a skončí. Pred programami ukáže malé okienko s otázkou. Na sieť nechodí. Spúšťa sa iba vtedy, keď naozaj je čo meniť.
 
+**Vývojová zostava má ešte Dohľad:** ten istý súbor spustený tretíkrát, bez okna a bez práv správcu, ktorý iba číta a zapisuje, čo sa v počítači deje. Vydaná verzia ho nemá, pozri [Dohľad](#dohľad).
+
 Záznamy na vrátenie sú tiež dva: konto má svoj v `%LOCALAPPDATA%\Zora`, počítač v registri v `HKLM\SOFTWARE\Zora`, kam zapisujú iba správcovia a čítať môže každý. Záznam konta si pamätá číslo posledného záznamu počítača a či patrí k tomu istému behu. Poradie behov sa pri vrátení pozná podľa toho, hodiny o ňom nerozhodujú. Záznam počítača bez záznamu konta sa vráti ako samostatný beh.
 
 Spája ich pomenovaný kanál. Okno pošle označenia volieb a programov, pri troch voľbách aj názov a pri dvoch zoznam odkazov alebo adresu, ktoré napísal človek; pri programe po štarte je označením jedno z troch miest a názov položky. Na výzvu pošle aj obsah programu. Skrytá časť vracia priebeh a výsledky.
@@ -363,10 +365,40 @@ Denník (`dennik-<počítač>-<čas>.txt`) je v `%LOCALAPPDATA%\Zora\logy` a kó
 
 **Pády, ktoré denník nezachytí:** keď program ukončí Windows alebo iný program, ostane denník bez konca. Dôvod potom môže byť v prehliadači udalostí, správa z neho preberie posledných päť pádov `Zora.exe`, iba názov, verziu, kód a cestu bez mena.
 
+**Čo prežije výpadok prúdu:** každý riadok dostane Windows hneď, takže pád programu mu neuškodí. Na disk sa zápis vynúti pri páde a konci, pri hláseniach o skrytej časti, tesne pred prvou zmenou behu a pred reštartom. Robí to vlastné vlákno; kým disk nestíha, okno píše do pamäte a nečaká. Beh naň čaká najviac sekundu.
+
+## Dohľad
+
+Dohľad je na skúšanie vývojovej verzie: keď sa niečo na počítači pokazí, zo súboru `dohlad-<počítač>-<čas>.txt` sa má dať zistiť, čo sa stalo, aj keď ZORA spadne, zamrzne alebo sa počítač reštartuje. **Vydaná verzia ho nespustí nikdy** a jeho prepínač nepozná; rozhoduje o tom značka vydania v programe, nie nastavenie.
+
+Okno aj beh bez otázok ho spustia ako prvé, ešte pred načítaním okna (`Zora.exe --dohlad <číslo procesu>`). Beží, kým žije ktorýkoľvek proces ZORY, potom sám skončí, spravidla do troch sekúnd. V relácii je najviac jeden. Píše na tie isté miesta a s rovnakými pravidlami ako denník. Rozhoduje `crates/zora-watch`, Windows číta `crates/zora-win/src/watch`.
+
+**Čo v súbore je:** hlavička a vybrané polia udalostí Windows (System, Application, Setup, kontrola aplikácií, antivírus, balíky aplikácií, aktualizácie, zásady, Obchod, SMB), rozdiely snímok stavu (služby, miesta volieb, politiky, programy, programy po štarte, aplikácie konta, úlohy), nové a skončené procesy (názov, názov rodiča, trvanie, kód), spotreba ZORY a či jej okno odpovedá. Pri každej zmene je odvodené, či pochádza od ZORY, od inštalátora, ktorý spustila, alebo od niekoho iného.
+
+**Čo v ňom nie je:** príkazový riadok, heslo, hodnoty registra mimo katalógu (iba názov, druh a dĺžka), súkromné hodnoty z katalógu, adresy, cesty v sieti, mená kont a počítača, označenia kont (SID), názvy okien a text udalosti od Windows. Z neho sa berú iba pole po poli vymenované údaje; príkaz novej služby medzi nimi nie je.
+
+| Kto a čo skúsi | Čo tomu bráni |
+|---|---|
+| Spustí `Zora.exe --dohlad` sám, aby cez ňu niečo získal | Dohľad prijme iba číslo svojho rodiča, a ten musí bežať z toho istého súboru a byť starší; proces si hneď otvorí, takže číslo medzitým nedostane iný. Inak skončí a nezapíše nič. Aj tak by nezískal nič: Dohľad má práva toho, kto ho spustil, iba číta a píše jediný súbor v priečinku ZORY. |
+| Dostane ho k právam správcu | S nimi, pod kontom SYSTEM a pod iným kontom, než je pri obrazovke, sa Dohľad nespustí a skončí aj vtedy, keď ho tak spustí niekto iný. So skrytou časťou nehovorí, jej kanál nepozná a nič od nej nedostane. |
+| Podstrčí knižnicu vedľa programu | Pri štarte platia tie isté ochrany ako pri okne: knižnice iba zo `System32`, odmietnutý priečinok `.local`. Okno ani WebView2 sa v ňom nenačíta, od okna nič nezdedí. |
+| Pomenuje proces, službu, program alebo úlohu tak, aby v súbore napodobnil riadok alebo doň dostal niečo cudzie | Texty sa čistia rovnako ako v denníku a navyše sa v nich nahradia adresy, označenia kont, hodnoty za slovami ako „heslo“ a všetko, čo v príkaze nasleduje za programom. Dlhé sa skrátia. |
+| Zaplaví ho udalosťami alebo procesmi | Rovnaký riadok sa za minútu zapíše päťkrát, potom sa iba počíta; z jedného zdroja je ich za minútu najviac 200. Súbor má najviac 5 MB, časť z nich je vyhradená na dôležité riadky a koniec. Uchová sa 10 súborov. |
+| Zmení si uloženú snímku v `dohlad-stav` | Je to súbor konta, preto sa mu neverí: pevný tvar, strop 4 MB, texty sa čistia znova. Dostane sa z neho iba do porovnania „medzi behmi“. |
+| Obsadí jeho miesto v relácii | Dohľad sa potom nespustí a denník to povie. ZORE to neprekáža. |
+
+**Čo sa zaručiť nedá:**
+- Kto zmenu naozaj urobil, sa bez práv správcu zistiť nedá. Značka je odvodená z miesta, z času a zo záznamu na vrátenie. Zmena, ktorú urobí niekto iný práve počas inštalátora, vyzerá ako jeho.
+- Mená, ktoré ZORA nepozná, napríklad v názve programu, úlohy alebo politiky, ostanú. Pozná mená všetkých kont, ktoré majú v počítači priečinok.
+- Denník `Security`, úlohy iných kont, zápisy na disk a do registra počas behu a procesy kratšie než sekunda Dohľad nevidí.
+- Dohľad beží z toho istého súboru, takže kým neskončí, `Zora.exe` sa nedá vymeniť a USB kľúč s ním bezpečne odobrať.
+- `Start-Process -Wait` čaká aj naň, beh bez otázok sa preto vo vývojovej verzii vráti o niekoľko sekúnd neskôr.
+
 ## Čo po ZORE ostane
 
 - `%LOCALAPPDATA%\Zora`: záznam na vrátenie (`<číslo>.json`, zmizne po vrátení), priečinky `logy` a `profily`, zámok, prázdny súbor `dennik-vypnuty`, ak si denník vypol, a priečinok `WebView2` so súbormi prehliadača, ktorý kreslí okno. Beží v súkromnom režime, takže texty z okna si neukladá.
 - `%LOCALAPPDATA%\Zora\pred-a-po`: posledné porovnanie pred a po, necelý kilobajt čísel a časov. Vráteniu neprekáža a vrátením nezmizne.
+- Vo vývojovej verzii `%LOCALAPPDATA%\Zora\dohlad-stav`: posledná snímka Dohľadu a po ktorý záznam prečítal denníky udalostí, okolo dvesto kilobajtov. Sú v ňom názvy služieb, programov, úloh a politík, nie hodnoty. Zmaže ho „Zmazať denníky“.
 - Ak ZORA odobrala aplikácie: `%LOCALAPPDATA%\Zora\aplikacie.json` s menami ich balíkov. Zmizne po vrátení.
 - Ak si pripojil sieťový disk: údaje k serveru v Správcovi poverení s poznámkou „ZORA“ a `HKCU\Network\<písmeno>`. Oboje zmizne po vrátení. Prieskumník si môže disk poznačiť aj sám.
 - `HKLM\SOFTWARE\Zora`: záznam na vrátenie zmien počítača. Po vrátení ostane iba prázdny kľúč, po behu bez otázok s právami správcu aj hodnota `PoslednyBeh` a po páde skrytej časti `PoslednaChyba`. Keď skrytú časť niečo ukončí hneď po začatí behu, ostane po nej prázdny záznam; pri vracaní sa preskočí.

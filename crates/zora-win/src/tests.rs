@@ -45,6 +45,7 @@ mod restore_point;
 mod signature;
 mod smb1;
 mod startup;
+mod watch;
 
 const PERMISSION: &str = "ZORA_ALLOW_SYSTEM_CHANGES";
 

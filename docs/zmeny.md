@@ -139,3 +139,7 @@
 - Odkazy a stránku, ktoré v prehliadači určil niekto iný, ZORA ukáže a nechá tak. Odkazy nahradí iba na výslovné želanie a „Vrátiť zmeny“ ich obnoví. Do súboru `initial_preferences`, ktorý už je, iba doplní svoje a potom vráti presne pôvodný obsah.
 - Odkazy aj domovská stránka sa ukladajú do profilu a platia aj v behu bez otázok; staršie profily platia ďalej. V zázname, denníku ani správe adresy ani názvy odkazov nie sú.
 - Skúška otvorí skutočný Chrome, Edge aj Firefox a overí, že odkazy a stránku naozaj vidno a po vrátení už nie.
+- Vývojová verzia má Dohľad: samostatný proces bez okna a bez práv správcu, ktorý od spustenia ZORY zapisuje udalosti Windows, zmeny stavu počítača a procesy do súboru `dohlad-…` v priečinku `logy`. Pri každej zmene povie, či ju urobila ZORA, inštalátor, ktorý spustila, alebo niekto iný, a osobitne to, čo ZORA ohlásila a na počítači to nie je. Vydaná verzia ho nemá.
+- Ďalšie spustenie Dohľadu dočíta, čo sa stalo medzitým: udalosti od poslednej, reštart a rozdiel oproti uloženej snímke. V počítači sa kvôli tomu po štarte nespúšťa nič.
+- Okno v hlavičke a v Nastaveniach povie, že Dohľad beží. „Zmazať denníky“ zmaže aj jeho súbory.
+- Podrobný denník si dôležité riadky, stav pred prvou zmenou a pred reštartom vynúti na disk, takže ostanú aj po výpadku prúdu; okno na pomalý disk nečaká. V hlavičke má čas od štartu Windows, podľa ktorého sa spojí s Dohľadom.

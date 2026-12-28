@@ -53,11 +53,13 @@ Beh vrátiš na danom počítači v okne cez „Vrátiť zmeny“, aj ten s prá
 2. Keď sa okno neotvorí alebo ostane prázdne, stlač Win + R a napíš cestu k programu, medzeru a `--sprava`, teda `<cesta>\Zora.exe --sprava`. Správa vznikne bez okna a okienko povie, kde je.
 3. Keď nejde ani to, pošli celý priečinok `logy`.
 
+Vývojová verzia má navyše Dohľad: kým ZORA beží, zapisuje do súboru `dohlad-…` v tom istom priečinku, čo sa deje vo Windows a čo z toho je od ZORY. Iba číta, beží bez práv správcu a vo vydanej verzii nie je.
+
 ZORA si píše podrobný denník: čo si v okne stlačil, čo robila ona, ako dlho a čo zlyhalo. Heslo, texty z polí, meno konta, názov počítača ani cesty v sieti v ňom nie sú. Uchová posledných 10 denníkov. V „Nastaveniach“ sa dá vypnúť aj zmazať; vypnutie sa uloží aj do profilu. Záznam o tom, čo ZORA na počítači zmenila, vzniká vždy.
 
 ## Čo má vedieť
 
-- Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí.
+- Jeden súbor `Zora.exe`, nič sa neinštaluje a po skončení nič nebeží na pozadí. Iba vo vývojovej verzii po zatvorení ešte niekoľko sekúnd dopisuje Dohľad.
 - Každé nastavenie prejde štyrmi krokmi: **zisti → ukáž → nastav → over**. Pôvodný stav sa uloží, aby sa dal vrátiť.
 - Okno beží bez práv správcu. Tie dostane iba skrytá časť, ktorá mení nastavenia počítača a prijíma len voľby zo zabudovaného katalógu, k niektorým z nich overený názov, odkazy alebo adresu, a programy po štarte, ktoré si v počítači sama nájde. Ako je to chránené, opisuje [model hrozieb](docs/bezpecnost.md).
 - Voľby na jednom mieste: názvy, časové pásmo, napájanie, nepotrebné služby, súkromie a reklamy, Štart a panel úloh, plocha a Prieskumník, zvuky a klávesnica, prehliadače, aplikácie na pozadí a programy po štarte. Čo Microsoft sľubuje iba pre niektoré edície, to má napísané v popise alebo sa na ostatných ukáže ako „Netýka sa“.
@@ -107,6 +109,7 @@ cargo xtask all           súkromie a katalóg
 | `crates/zora-win` | jediné miesto s volaniami Windows |
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |
+| `crates/zora-watch` | Dohľad vývojovej verzie a spoločný zápis do priečinka `logy` |
 | `crates/zora-cli` | textový režim, zatiaľ iba ako vývojový program |
 | `app/` | okno (Tauri, čisté HTML, CSS a JavaScript); v `app/ui` je spoločný základ `style.css`, jeden súbor CSS pre každý vzhľad, ponuka Profil, návrh pre počítač, programy po štarte, Upratovanie a Nastavenia |
 | `nastroje/` | verejné kľúče a skripty, ktorými vlastník podpíše vydanie, pozri [docs/vydanie.md](docs/vydanie.md) |
