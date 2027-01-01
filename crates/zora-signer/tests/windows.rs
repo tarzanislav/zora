@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
 use zora_core::release::{Architecture, LIST, Release, SIGNATURE, SITE, Version, newer};
 use zora_core::signed::{Digest, Keys, Refusal, SIGNATURE_SIZE};
@@ -404,7 +405,9 @@ fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
         refused(sign(&main, "9.8.7\n"), "obnova-klucov");
         assert!(nothing());
         fs::rename(&hidden, secret).unwrap();
+        let start = Instant::now();
         sign(&main, "9.8.7\n").unwrap();
+        let signing = start.elapsed();
         signed.changes_are_refused();
         refused(sign(&main, "9.8.7\n"), "odznova");
 
@@ -427,7 +430,9 @@ fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
         }
         refused(run("over-vydanie.ps1", &["-Prve"], ""), "-Prve");
         old("9.8.6", &keys_file(pair(main_key), pair(POINT)));
+        let start = Instant::now();
         let text = verify().unwrap();
+        let verified = start.elapsed();
         assert!(
             text.contains("V PORIADKU") && text.contains("9.8.6"),
             "{text}"
@@ -504,7 +509,9 @@ fn release_signed_by_the_scripts_is_accepted_and_nothing_else() {
         fs::remove_file(&own_keys).unwrap();
         verify().unwrap_err();
         sign(&backup, "9.8.7\n").unwrap_err();
-        message("Podpis vydania", &format!("{program_shell}: prešlo"));
+        let times =
+            format!("{program_shell}: prešlo, podpísanie {signing:.1?}, overenie {verified:.1?}");
+        message("Podpis vydania", &times);
 
         // Vytiahnutý kľúč skript nezhodí, povie, čo s tým.
         fs::write(&own_keys, &keys).unwrap();

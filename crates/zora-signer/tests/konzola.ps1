@@ -63,7 +63,7 @@ function Pockaj([string] $Slovo) {
         if ($vidno.Contains($Slovo)) { return $vidno }
         Start-Sleep -Milliseconds 200
     }
-    throw "v okne nie je „$Slovo“: $($vidno -replace '\s+', ' ')"
+    throw "v okne nie je slovo $Slovo, je tam: $($vidno -replace '\s+', ' ')"
 }
 
 $pisane = "Skuska $(Get-Random -Minimum 100000 -Maximum 999999) pismen"

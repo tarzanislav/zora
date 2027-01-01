@@ -69,91 +69,115 @@ function PlatiP384([string] $Kluc, [byte[]] $Bajty, [string] $Podpis) {
 
 # ---- Vlastné overenie SLH-DSA-SHA2-128s (FIPS 205) ----
 # Podpis je náhoda (16 B), 14 listov s cestou k vrcholu (les FORS) a 7 vrstiev: 35 reťazí a cesta v strome
-# s 512 listami. Overenie z nich stokrát po sebe počíta SHA-256 a na konci musí vyjsť verejný kľúč.
+# s 512 listami. Overenie z nich dvetisíckrát počíta SHA-256 a na konci musí vyjsť verejný kľúč. V samotnom
+# PowerShelli by to trvalo priveľmi dlho, preto je výpočet v C#, ktorý Windows preloží na mieste.
+Add-Type -TypeDefinition @'
+using System;
+using System.Security.Cryptography;
 
-$Sha256 = [Security.Cryptography.SHA256]::Create()
+public static class ZoraSlhDsa {
+    static readonly SHA256 Sha = SHA256.Create();
 
-function Spoj {
-    $vsetko = New-Object IO.MemoryStream
-    foreach ($cast in $args) { $vsetko.Write($cast, 0, $cast.Length) }
-    , $vsetko.ToArray()
-}
-
-function Kus([byte[]] $Z, [int] $Od, [int] $Dlzka) {
-    $kus = New-Object byte[] $Dlzka
-    [Array]::Copy($Z, $Od, $kus, 0, $Dlzka)
-    , $kus
-}
-
-# Adresa výpočtu: vrstva, strom, druh a tri čísla podľa druhu.
-function Adresa([int] $Vrstva, [uint64] $Strom, [int] $Druh, [int] $Prve, [int] $Druhe, [int] $Tretie) {
-    , (Bajty ('{0:x2}{1:x16}{2:x2}{3:x8}{4:x8}{5:x8}' -f $Vrstva, $Strom, $Druh, $Prve, $Druhe, $Tretie))
-}
-
-# Začiatok odtlačku zo semena doplneného nulami, adresy a údajov. Semeno nastaví PlatiSlhdsa.
-function Uzol([byte[]] $Adresa, [byte[]] $Udaje) {
-    $vstup = New-Object byte[] (86 + $Udaje.Length)
-    [Array]::Copy($semeno, 0, $vstup, 0, 16)
-    [Array]::Copy($Adresa, 0, $vstup, 64, 22)
-    [Array]::Copy($Udaje, 0, $vstup, 86, $Udaje.Length)
-    , (Kus $Sha256.ComputeHash($vstup) 0 16)
-}
-
-# Vrchol stromu z listu a susedov na ceste k nemu; susedia sú v podpise za sebou od miesta $Od.
-function Vrchol([byte[]] $List, [int] $Index, [int] $Od, [int] $Vyska, [int] $Vrstva, [uint64] $Strom, [int] $Druh, [int] $Prve) {
-    $uzol = $List
-    for ($v = 1; $v -le $Vyska; $v++) {
-        $sused = Kus $podpisane ($Od + 16 * ($v - 1)) 16
-        if ($Index % 2) { $obaja = Spoj $sused $uzol } else { $obaja = Spoj $uzol $sused }
-        $Index = $Index -shr 1
-        $uzol = Uzol (Adresa $Vrstva $Strom $Druh $Prve $v $Index) $obaja
+    static byte[] Spoj(params byte[][] casti) {
+        int dlzka = 0;
+        foreach (byte[] cast in casti) dlzka += cast.Length;
+        byte[] vsetko = new byte[dlzka];
+        int od = 0;
+        foreach (byte[] cast in casti) { cast.CopyTo(vsetko, od); od += cast.Length; }
+        return vsetko;
     }
-    , $uzol
-}
 
-function PlatiSlhdsa([string] $Kluc, [byte[]] $Bajty, [byte[]] $podpisane) {
-    $verejny = Bajty $Kluc
-    $semeno = Kus $verejny 0 16
-    $nahoda = Kus $podpisane 0 16
-    $ucel = [Text.Encoding]::ASCII.GetBytes($Ucel)
-    $vnutri = $Sha256.ComputeHash((Spoj $nahoda $verejny ([byte[]] (0, $ucel.Length)) $ucel $Bajty))
-    # Číslice odtlačku: 42 na listy lesa, 14 na strom (54 bitov) a 4 na list (9 bitov).
-    $cisla = Hex $Sha256.ComputeHash((Spoj $nahoda $semeno $vnutri ([byte[]] (0, 0, 0, 0))))
-    $strom = [Convert]::ToUInt64($cisla.Substring(42, 14), 16) -band [uint64] 18014398509481983
-    $list = [Convert]::ToInt32($cisla.Substring(56, 4), 16) -band 511
-
-    $vrcholy = New-Object byte[] 224
-    for ($i = 0; $i -lt 14; $i++) {
-        $index = $i * 4096 + [Convert]::ToInt32($cisla.Substring(3 * $i, 3), 16)
-        $od = 16 + 208 * $i
-        $uzol = Uzol (Adresa 0 $strom 3 $list 0 $index) (Kus $podpisane $od 16)
-        $uzol = Vrchol $uzol $index ($od + 16) 12 0 $strom 3 $list
-        [Array]::Copy($uzol, 0, $vrcholy, 16 * $i, 16)
+    static byte[] Kus(byte[] z, int od, int dlzka) {
+        byte[] kus = new byte[dlzka];
+        Array.Copy(z, od, kus, 0, dlzka);
+        return kus;
     }
-    $uzol = Uzol (Adresa 0 $strom 4 $list 0 0) $vrcholy
 
-    for ($vrstva = 0; $vrstva -lt 7; $vrstva++) {
-        # Číslice podpisovaného uzla a ich kontrolný súčet hovoria, koľko krokov každej reťaze chýba.
-        $cislice = @((Hex $uzol).ToCharArray() | ForEach-Object { [Convert]::ToInt32([string] $_, 16) })
-        $sucet = 480 - ($cislice | Measure-Object -Sum).Sum
-        $cislice += @(('{0:x3}' -f [int] $sucet).ToCharArray() | ForEach-Object { [Convert]::ToInt32([string] $_, 16) })
-        $od = 2928 + 704 * $vrstva
-        $konce = New-Object byte[] 560
-        for ($i = 0; $i -lt 35; $i++) {
-            $uzol = Kus $podpisane ($od + 16 * $i) 16
-            $adresa = Adresa $vrstva $strom 0 $list $i 0
-            for ($krok = $cislice[$i]; $krok -lt 15; $krok++) {
-                $adresa[21] = $krok
-                $uzol = Uzol $adresa $uzol
-            }
-            [Array]::Copy($uzol, 0, $konce, 16 * $i, 16)
+    static void Zapis(byte[] kam, int od, int dlzka, ulong cislo) {
+        for (int i = od + dlzka - 1; i >= od; i--) { kam[i] = (byte)(cislo & 255); cislo >>= 8; }
+    }
+
+    static ulong Cislo(byte[] z, int od, int dlzka) {
+        ulong cislo = 0;
+        for (int i = od; i < od + dlzka; i++) cislo = cislo * 256 + z[i];
+        return cislo;
+    }
+
+    // Adresa výpočtu: vrstva, strom, druh a tri čísla podľa druhu.
+    static byte[] Adresa(int vrstva, ulong strom, int druh, ulong prve, int druhe, ulong tretie) {
+        byte[] adresa = new byte[22];
+        adresa[0] = (byte)vrstva;
+        Zapis(adresa, 1, 8, strom);
+        adresa[9] = (byte)druh;
+        Zapis(adresa, 10, 4, prve);
+        Zapis(adresa, 14, 4, (ulong)druhe);
+        Zapis(adresa, 18, 4, tretie);
+        return adresa;
+    }
+
+    static byte[] Uzol(byte[] semeno, byte[] adresa, byte[] udaje) {
+        return Kus(Sha.ComputeHash(Spoj(semeno, new byte[48], adresa, udaje)), 0, 16);
+    }
+
+    // Vrchol stromu z listu a susedov na ceste k nemu; susedia sú v podpise za sebou.
+    static byte[] Vrchol(byte[] semeno, byte[] uzol, ulong index, byte[] podpis, int od, int vyska, int vrstva, ulong strom, int druh, ulong prve) {
+        for (int v = 1; v <= vyska; v++, od += 16) {
+            byte[] sused = Kus(podpis, od, 16);
+            byte[] obaja = index % 2 == 1 ? Spoj(sused, uzol) : Spoj(uzol, sused);
+            index /= 2;
+            uzol = Uzol(semeno, Adresa(vrstva, strom, druh, prve, v, index), obaja);
         }
-        $uzol = Uzol (Adresa $vrstva $strom 1 $list 0 0) $konce
-        $uzol = Vrchol $uzol $list ($od + 560) 9 $vrstva $strom 2 0
-        $list = [int] ($strom -band [uint64] 511)
-        $strom = $strom -shr 9
+        return uzol;
     }
-    (Hex $uzol) -ceq $Kluc.Substring(32)
+
+    public static bool Plati(byte[] verejny, byte[] ucel, byte[] sprava, byte[] podpis) {
+        if (verejny.Length != 32 || podpis.Length != 7856) return false;
+        byte[] semeno = Kus(verejny, 0, 16), nahoda = Kus(podpis, 0, 16);
+        byte[] vnutri = Sha.ComputeHash(Spoj(nahoda, verejny, new byte[] { 0, (byte)ucel.Length }, ucel, sprava));
+        byte[] odtlacok = Sha.ComputeHash(Spoj(nahoda, semeno, vnutri, new byte[4]));
+        ulong strom = Cislo(odtlacok, 21, 7) % (1UL << 54), list = Cislo(odtlacok, 28, 2) % 512;
+
+        byte[] vrcholy = new byte[14 * 16];
+        int od = 16;
+        for (int i = 0; i < 14; i++, od += 208) {
+            // Dvanásť bitov odtlačku od miesta 12 i.
+            ulong index = Cislo(odtlacok, 12 * i / 8, 2);
+            index = (ulong)i * 4096 + (i % 2 == 0 ? index / 16 : index % 4096);
+            byte[] koren = Uzol(semeno, Adresa(0, strom, 3, list, 0, index), Kus(podpis, od, 16));
+            Vrchol(semeno, koren, index, podpis, od + 16, 12, 0, strom, 3, list).CopyTo(vrcholy, 16 * i);
+        }
+        byte[] uzol = Uzol(semeno, Adresa(0, strom, 4, list, 0, 0), vrcholy);
+
+        for (int vrstva = 0; vrstva < 7; vrstva++, od += 704) {
+            // Číslice podpisovaného uzla a ich kontrolný súčet hovoria, koľko krokov každej reťaze chýba.
+            int[] cislice = new int[35];
+            int sucet = 0;
+            for (int i = 0; i < 32; i++) {
+                cislice[i] = i % 2 == 0 ? uzol[i / 2] / 16 : uzol[i / 2] % 16;
+                sucet += 15 - cislice[i];
+            }
+            cislice[32] = sucet / 256;
+            cislice[33] = sucet / 16 % 16;
+            cislice[34] = sucet % 16;
+            byte[] konce = new byte[35 * 16];
+            for (int i = 0; i < 35; i++) {
+                byte[] clanok = Kus(podpis, od + 16 * i, 16);
+                for (int krok = cislice[i]; krok < 15; krok++)
+                    clanok = Uzol(semeno, Adresa(vrstva, strom, 0, list, i, (ulong)krok), clanok);
+                clanok.CopyTo(konce, 16 * i);
+            }
+            uzol = Uzol(semeno, Adresa(vrstva, strom, 1, list, 0, 0), konce);
+            uzol = Vrchol(semeno, uzol, list, podpis, od + 560, 9, vrstva, strom, 2, 0);
+            list = strom % 512;
+            strom /= 512;
+        }
+        return BitConverter.ToString(uzol) == BitConverter.ToString(verejny, 16);
+    }
+}
+'@
+
+function PlatiSlhdsa([string] $Kluc, [byte[]] $Bajty, [byte[]] $Podpis) {
+    [ZoraSlhDsa]::Plati((Bajty $Kluc), [Text.Encoding]::ASCII.GetBytes($Ucel), $Bajty, $Podpis)
 }
 
 # ---- Overenie vydania ----
