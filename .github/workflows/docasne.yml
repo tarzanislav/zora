@@ -21,7 +21,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install && cargo test -p zora-win --locked --no-run
       - name: Po každej skúške zvlášť
         shell: pwsh
         run: |
@@ -48,33 +47,10 @@ jobs:
             $prazdny = $h.Elapsed.TotalSeconds
             'CAS {0,6:n1} s, prazdny {1,5:n1} s, {2}, po: {3}' -f $spolu, $prazdny, ($vnutri -join ' '), $Po
           }
-          $exe = (Get-ChildItem target\debug\deps\zora_win-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
-          $pamat = $env:PSModuleAnalysisCachePath
-          "CAS premenna: [$pamat]"
-          function Pamat { Get-Item $pamat -ErrorAction SilentlyContinue | ForEach-Object { 'CAS   pamat {0} bajtov, {1:HH:mm:ss}' -f $_.Length, $_.LastWriteTime } }
-          Zmeraj 'zaciatok'; Zmeraj 'zaciatok druhy raz'; Pamat
-          Copy-Item $pamat "$priecinok\zaloha"
-          Push-Location crates\zora-win
-          # A: iba pomocny skript skusky v PowerShelli 7, ZORA sa nespusti
-          $null = pwsh -NoProfile -NonInteractive -File src\tests\stav.ps1
-          Zmeraj 'A iba stav.ps1'; Pamat
-          $null = pwsh -NoProfile -NonInteractive -File src\tests\stav.ps1
-          Zmeraj 'A iba stav.ps1 druhy raz'; Pamat
-          Copy-Item "$priecinok\zaloha" $pamat -Force
-          Zmeraj 'A po obnoveni pamate'; Pamat
-          # B: cela skuska katalogu, jej PowerShell 7 ma vlastnu pamat; zostane iba vplyv ZORY
-          $env:PSModuleAnalysisCachePath = "$priecinok\ina-pamat"
-          $v = & $exe --ignored --exact tests::whole_catalog_is_set_and_reverted_exactly --test-threads=1 2>&1 | Select-String 'test result'
-          $env:PSModuleAnalysisCachePath = $pamat
-          Zmeraj "B katalog, oddelena pamat [$v]"; Pamat
-          Zmeraj 'B druhy raz'; Pamat
-          # C: to iste so spolocnou pamatou
-          $v = & $exe --ignored --exact tests::whole_catalog_is_set_and_reverted_exactly --test-threads=1 2>&1 | Select-String 'test result'
-          Zmeraj "C katalog, spolocna pamat [$v]"; Pamat
-          Zmeraj 'C druhy raz'; Pamat
-          Copy-Item "$priecinok\zaloha" $pamat -Force
-          Zmeraj 'C po obnoveni pamate'; Pamat
-          # D: bez premennej, ako na beznom pocitaci
-          $env:PSModuleAnalysisCachePath = $null
-          Zmeraj 'D bez premennej'; Zmeraj 'D druhy raz'
-          Pop-Location
+          'CAS pasmo: ' + (tzutil /g)
+          Zmeraj 'zaciatok'; Zmeraj 'zaciatok druhy raz'
+          foreach ($pasmo in 'Central Europe Standard Time', 'Central Europe Standard Time_dstoff', 'UTC', 'Central Europe Standard Time_dstoff', 'Central Europe Standard Time', 'UTC') {
+            tzutil /s $pasmo
+            'CAS pasmo: ' + (tzutil /g)
+            1..3 | ForEach-Object { Zmeraj "$pasmo $_" }
+          }
