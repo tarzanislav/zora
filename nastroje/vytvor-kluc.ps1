@@ -1,68 +1,95 @@
 ﻿#Requires -Version 5.1
 <#
-Vytvorí podpisový kľúč ZORY a jeho verejnú časť zapíše do súboru moje-kluce.txt. Súkromná časť vznikne
-v zariadení a nedá sa z neho skopírovať, skript ju nevidí. Na PIN sa pýta Windows. Nič sa nesťahuje ani
-neposiela.
+Vytvorí dvojicu podpisových kľúčov ZORY a jej verejnú časť zapíše do súboru moje-kluce.txt.
 
-  vytvor-kluc.ps1 -Ktory hlavny                   v hardvérovom kľúči zasunutom do počítača
-  vytvor-kluc.ps1 -Ktory hlavny -Kde certifikat   kľúč aj s certifikátom ZORA-hlavny už vytvoril program od výrobcu
-  vytvor-kluc.ps1 -Ktory hlavny -Kde pocitac      dočasne v čipe TPM tohto počítača
+  Kľúč P-384 vznikne v hardvérovom kľúči a nedá sa z neho skopírovať, skript ho nevidí. Na PIN sa pýta
+  Windows.
+  Kľúč SLH-DSA hardvérové kľúče nepoznajú. Vytvorí ho Zora-podpis.exe v súbore v priečinku
+  ZORA-podpis\kluce, zašifrovanom pre tvoje konto na tomto počítači. Záložná dvojica použije ten istý.
 
-Druhé spustenie nič nevytvorí, iba znova ukáže odtlačok toho istého kľúča.
+Nič sa nesťahuje ani neposiela.
+
+  vytvor-kluc.ps1 -Ktory hlavny                   P-384 v hardvérovom kľúči zasunutom do počítača
+  vytvor-kluc.ps1 -Ktory hlavny -Kde certifikat   P-384 aj s certifikátom ZORA-hlavny už vytvoril program od výrobcu
+  vytvor-kluc.ps1 -Ktory hlavny -Kde subor        aj P-384 iba v súbore, kým nemáš hardvérový kľúč
+  vytvor-kluc.ps1 -Ktory hlavny -NovySlhdsa       k dvojici vytvorí nový kľúč SLH-DSA
+
+Druhé spustenie nič nevytvorí, iba znova ukáže odtlačok tej istej dvojice.
 #>
 param(
     [Parameter(Mandatory = $true)] [ValidateSet('hlavny', 'zalozny')] [string] $Ktory,
-    [ValidateSet('kluc', 'certifikat', 'pocitac')] [string] $Kde = 'kluc'
+    [ValidateSet('kluc', 'certifikat', 'subor')] [string] $Kde = 'kluc',
+    [switch] $NovySlhdsa
 )
 . (Join-Path $PSScriptRoot 'spolocne.ps1')
 
-function Vytvor {
-    $poskytovatel = [Security.Cryptography.CngProvider]::new($Uloziska[$Kde])
-    $opacny = @{ hlavny = 'zalozny'; zalozny = 'hlavny' }[$Ktory]
+$opacny = @{ hlavny = 'zalozny'; zalozny = 'hlavny' }[$Ktory]
+
+function VytvorVZariadeni {
+    $poskytovatel = [Security.Cryptography.CngProvider]::new($Karta)
     try {
         $jeTu, $jeOpacny = $Ktory, $opacny | ForEach-Object { [Security.Cryptography.CngKey]::Exists("ZORA-$_", $poskytovatel) }
     } catch {
         throw "Zariadenie na kľúč neodpovedá. Zasuň ho a skús to znova. $($_.Exception.Message)"
     }
     if ($jeOpacny) { throw "Na tomto zariadení už je $opacny kľúč. Keby sa stratilo, prídeš o oba, preto použi druhé zariadenie." }
-    if ($jeTu) { return 'Kľúč tu už je, nový nevytváram.' }
+    if ($jeTu) { return 'Kľúč P-384 tu už je, nový nevytváram.' }
     $parametre = [Security.Cryptography.CngKeyCreationParameters]::new()
     $parametre.Provider = $poskytovatel
-    if ($Kde -eq 'pocitac') {
-        Write-Warning 'Kľúč bude iba v tomto počítači. Zanikne s preinštalovaním Windows, výmenou dosky alebo vymazaním TPM. Je to dočasné riešenie, čím skôr prejdi na hardvérový kľúč.'
-        # Bez PIN-u by v tomto konte mohol podpisovať každý program.
-        $parametre.UIPolicy = [Security.Cryptography.CngUIPolicy]::new('ForceHighProtection', 'ZORA', 'Podpis vydania ZORY')
-    }
-    $null = Read-Host "Vytvorím $Ktory kľúč. Pokračuj klávesom Enter, zrušíš to cez Ctrl+C"
+    $null = Read-Host "Vytvorím $Ktory kľúč P-384. Pokračuj klávesom Enter, zrušíš to cez Ctrl+C"
     try {
-        $null = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, "ZORA-$Ktory", $parametre)
+        $null = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP384, "ZORA-$Ktory", $parametre)
     } catch {
-        if ($Kde -eq 'kluc') { Write-Warning "Windows v tomto zariadení kľúč nevytvoril. Vytvor ho programom od výrobcu, aj s certifikátom ZORA-$Ktory, a pridaj -Kde certifikat." }
+        Write-Warning "Windows v tomto zariadení kľúč nevytvoril. Vytvor ho programom od výrobcu, aj s certifikátom ZORA-$Ktory, a pridaj -Kde certifikat."
         throw
     }
 }
 
-if ($Kde -ne 'certifikat') { Vytvor }
-$kluc = (OtvorKluc $Ktory $Kde).Key
-if ($Kde -eq 'certifikat' -and $kluc.Provider.Provider -ne $Uloziska.kluc) {
-    Write-Warning "Tento kľúč nie je v hardvérovom kľúči. Uložený je tu: $($kluc.Provider.Provider)"
+function KlucZoZariadenia {
+    $kluc = (OtvorKluc $Ktory $Kde).Key
+    if ($kluc.Provider.Provider -ne $Karta) {
+        Write-Warning "Tento kľúč nie je v hardvérovom kľúči. Uložený je tu: $($kluc.Provider.Provider)"
+        # Z hardvérového kľúča sa kopírovať nedá nikdy, pri ostatných to treba overiť.
+        if ($kluc.ExportPolicy -ne 'None') { throw 'Kľúč by sa dal skopírovať, nepoužívaj ho.' }
+    }
+    VerejnyKluc $kluc
 }
-# Z hardvérového kľúča sa kopírovať nedá nikdy, pri ostatných to treba overiť.
-if ($kluc.Provider.Provider -ne $Uloziska.kluc -and $kluc.ExportPolicy -ne 'None') { throw 'Kľúč by sa dal skopírovať, nepoužívaj ho.' }
 
-# Vlastníkova kópia mimo repozitára. Podľa nej skripty spoznajú kľúč, ktorý do programu podstrčil niekto iný.
-$verejny = VerejnyKluc $kluc
-$riadky = @(if (Test-Path -LiteralPath $MojeKluce) { [IO.File]::ReadAllLines($MojeKluce) })
-$stary = @($riadky | Where-Object { $_ -clike "${Ktory}: *" })
-if ($stary -and $stary[0] -cne "${Ktory}: $verejny") {
-    Write-Warning "V súbore $MojeKluce je iný $Ktory kľúč. Nahraď ho, iba keď sa starý stratil, pokazil alebo ho má niekto cudzí."
-    if ((Read-Host "Ak ho chceš nahradiť, napíš $Ktory") -cne $Ktory) { throw 'Nič sa nenahradilo.' }
+function KlucVSubore {
+    $verejny = $stare["$Ktory-p384"]
+    if ($verejny -and (Test-Path -LiteralPath (Join-Path $Tajne "p384-$($verejny.Substring(178)).kluc"))) { return $verejny }
+    Write-Warning 'Kľúč P-384 bude iba v súbore. Kto ovládne tento počítač, vie vydanie podpísať. Je to náhradné riešenie, čím skôr prejdi na hardvérový kľúč.'
+    $null = Read-Host "Vytvorím $Ktory kľúč P-384 v súbore. Pokračuj klávesom Enter, zrušíš to cez Ctrl+C"
+    SpustiNastroj 'kluc', 'p384', $Tajne
 }
-$riadky = @(@($riadky | Where-Object { $_ -cnotlike "${Ktory}: *" }) + "${Ktory}: $verejny" | Sort-Object)
+
+function KlucSlhdsa {
+    if (-not $NovySlhdsa) {
+        foreach ($meno in $Ktory, $opacny) { if ($stare["$meno-slhdsa"]) { return $stare["$meno-slhdsa"] } }
+    }
+    SpustiNastroj 'kluc', 'slhdsa', $Tajne
+}
+
+OverNastroj
+# Vlastníkova kópia mimo repozitára. Podľa nej skripty spoznajú kľúč, ktorý do programu podstrčil niekto iný.
+$stare = if (Test-Path -LiteralPath $MojeKluce) { CitajRiadky ([IO.File]::ReadAllText($MojeKluce)) } else { @{} }
+
+if ($Kde -eq 'kluc') { VytvorVZariadeni }
+$p384 = if ($Kde -eq 'subor') { KlucVSubore } else { KlucZoZariadenia }
+if ($stare["$opacny-p384"] -ceq $p384) { throw 'Hlavný a záložný kľúč P-384 musia byť dva rôzne.' }
+if (($stare["$Ktory-p384"] -and $stare["$Ktory-p384"] -cne $p384) -or ($stare["$Ktory-slhdsa"] -and $NovySlhdsa)) {
+    Write-Warning "V súbore $MojeKluce je iná $Ktory dvojica. Nahraď ju, iba keď sa starý kľúč stratil, pokazil alebo ho má niekto cudzí."
+    if ((Read-Host "Ak ju chceš nahradiť, napíš $Ktory") -cne $Ktory) { throw 'Nič sa nenahradilo.' }
+}
+$slhdsa = KlucSlhdsa
+$stare["$Ktory-p384"] = $p384
+$stare["$Ktory-slhdsa"] = $slhdsa
+$riadky = @($stare.Keys | Sort-Object | ForEach-Object { "${_}: $($stare[$_])" })
 [IO.File]::WriteAllLines($MojeKluce, [string[]] $riadky)
 
 ''
-"Odtlačok kľúča $Ktory, opíš si ho na papier:"
-OdtlacokKluca $verejny
-"Verejný kľúč je zapísaný v súbore $MojeKluce. Tajný nie je."
-if ($riadky.Count -eq 2) { 'Máš oba kľúče. Obidva riadky z tohto súboru patria do súboru nastroje/verejne-kluce.txt v repozitári.' }
+"Odtlačok dvojice $Ktory, opíš si ho na papier:"
+OdtlacokDvojice "$p384`n$slhdsa"
+"Verejné kľúče sú zapísané v súbore $MojeKluce. Tajné nie sú."
+if ($riadky.Count -eq 4) { 'Máš obe dvojice. Všetky štyri riadky z tohto súboru patria do súboru nastroje/verejne-kluce.txt v repozitári.' }
+'Tajné kľúče v súboroch teraz hneď zazálohuj skriptom zaloha-klucov.ps1.'

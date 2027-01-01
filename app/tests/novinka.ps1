@@ -28,7 +28,7 @@ $nova = '9.0.0'
 
 # ---- vydanie ----
 
-function Skript([string] $meno, [string[]] $parametre, [string] $odpoved) {
+function Skript([string] $meno, [string[]] $parametre, [string[]] $odpoved) {
     $vypis = $odpoved | & (Get-Command pwsh).Source -NoProfile -ExecutionPolicy Bypass -File "$moje\nastroje\$meno" @parametre 2>&1 | Out-String
     Over ($LASTEXITCODE -eq 0) "${meno}: $vypis"
     $vypis
@@ -106,13 +106,17 @@ try {
     foreach ($priecinok in $profil, $moje) { if (Test-Path $priecinok) { Remove-Item $priecinok -Recurse -Force } }
     New-Item -ItemType Directory $vedla, $stranka, "$moje\nastroje" | Out-Null
 
-    # Kľúče vytvoria skripty vlastníka; hardvérový kľúč zastúpi kľúč, ktorý má Windows na disku.
+    # Kľúče vytvoria skripty a nástroj vlastníka; hardvérový kľúč zastúpi kľúč, ktorý má Windows na disku.
+    cargo build --release --locked --manifest-path "$koren\Cargo.toml" -p zora-signer
+    Over ($LASTEXITCODE -eq 0) 'nástroj vlastníka sa nezostavil'
+    Copy-Item "$koren\target\release\Zora-podpis.exe" "$moje\nastroje"
+    $nastroj = (Get-FileHash "$moje\nastroje\Zora-podpis.exe").Hash
     foreach ($skript in Get-ChildItem "$koren\nastroje\*.ps1") {
         $obsah = [IO.File]::ReadAllText($skript.FullName).Replace('Microsoft Smart Card Key Storage Provider', 'Microsoft Software Key Storage Provider')
         [IO.File]::WriteAllText("$moje\nastroje\$($skript.Name)", $obsah, [Text.UTF8Encoding]::new($true))
     }
-    $null = New-SelfSignedCertificate -Subject 'CN=ZORA-zalozny' -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm ECDSA_nistP256 -CurveExport CurveName -Type Custom -KeyUsage DigitalSignature -KeyExportPolicy NonExportable
-    $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'hlavny') ''
+    $null = New-SelfSignedCertificate -Subject 'CN=ZORA-zalozny' -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm ECDSA_nistP384 -CurveExport CurveName -Type Custom -KeyUsage DigitalSignature -KeyExportPolicy NonExportable
+    $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'hlavny') ($nastroj, '')
     $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'zalozny', '-Kde', 'certifikat') ''
     [IO.File]::WriteAllText($suborKlucov, [IO.File]::ReadAllText("$moje\moje-kluce.txt").Replace("`r", ''))
 

@@ -106,6 +106,22 @@ jobs:
         run: |
           cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
             | sed -E -f .github/anotacie.sed
+      # Kľúče sú skúšobné, vzniknú v behu a na konci sa zmažú. Hardvérový kľúč zastúpi úložisko Windows.
+      - name: Nástroj a skripty vlastníka
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: |
+          cargo test -p zora-signer --locked -- --ignored --nocapture --test-threads=1 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      # Bez OpenSSL 3.5 to skúška povie a platí iba uložený podpis od OpenSSL v crates/zora-sign/tests.
+      - name: Nezávislý rozhodca OpenSSL
+        run: |
+          cargo test -p zora-sign --locked --test rozhodca -- --ignored --nocapture 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      - name: Čas overenia podpisu
+        run: |
+          cargo test --release -p zora-sign --locked --lib cas_ -- --nocapture --test-threads=1 \
+            | sed -nE 's/^test [^ ]+ \.\.\. (.*(ECDSA|SLH-DSA).*)$/::notice title=Čas podpisu::\1/p'
       - name: Zostavenie a ochrany hotového programu
         uses: ./.github/actions/zostavenie
       # Vydanie sa tu nezostavuje. Tá istá kontrola ako v ňom iba povie, čo mu ešte chýba.
@@ -171,11 +187,13 @@ jobs:
       - name: Bez povolenia sa nič nezmení
         run: |
           vypis="$RUNNER_TEMP/odmietnute.txt"
-          cargo test -p zora-win --locked -- --ignored > "$vypis" 2>&1 || true
-          if ! grep -q "test result: FAILED. 0 passed" "$vypis"; then
-            echo "::error::skúšky, ktoré menia Windows, sa bez povolenia neodmietli"
-            exit 1
-          fi
+          for balik in zora-win zora-signer; do
+            cargo test -p "$balik" --locked -- --ignored > "$vypis" 2>&1 || true
+            if ! grep -q "test result: FAILED. 0 passed" "$vypis"; then
+              echo "::error::skúšky v balíku $balik, ktoré menia Windows, sa bez povolenia neodmietli"
+              exit 1
+            fi
+          done
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa tieto skúšky odmietnu spustiť.
       - name: Skúšky, ktoré menia Windows
         env:
@@ -183,6 +201,22 @@ jobs:
         run: |
           cargo test -p zora-win --locked -- --ignored --nocapture --test-threads=1 2>&1 \
             | sed -E -f .github/anotacie.sed
+      # Kľúče sú skúšobné, vzniknú v behu a na konci sa zmažú. Hardvérový kľúč zastúpi úložisko Windows.
+      - name: Nástroj a skripty vlastníka
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: |
+          cargo test -p zora-signer --locked -- --ignored --nocapture --test-threads=1 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      # Bez OpenSSL 3.5 to skúška povie a platí iba uložený podpis od OpenSSL v crates/zora-sign/tests.
+      - name: Nezávislý rozhodca OpenSSL
+        run: |
+          cargo test -p zora-sign --locked --test rozhodca -- --ignored --nocapture 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      - name: Čas overenia podpisu
+        run: |
+          cargo test --release -p zora-sign --locked --lib cas_ -- --nocapture --test-threads=1 \
+            | sed -nE 's/^test [^ ]+ \.\.\. (.*(ECDSA|SLH-DSA).*)$/::notice title=Čas podpisu::\1/p'
       - name: Zostavenie
         run: cargo build --release --locked -p zora-app 2>&1 | sed -E -f .github/anotacie.sed
       - name: Okno ukazuje voľby a bez potvrdenia nič nemení

@@ -1,29 +1,32 @@
 ﻿# Spoločné časti skriptov na podpis vydania. Samé o sebe nič nerobia.
-# Bajty sa zapisujú malými šestnástkovými číslicami. Verejný kľúč je X a Y, podpis r a s za sebou.
+# Bajty sa zapisujú malými šestnástkovými číslicami. Vydanie má dva podpisy naraz, ECDSA P-384
+# a SLH-DSA-SHA2-128s, a platí iba s oboma.
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Core
 
-# Priečinok vlastníka v jeho profile, mimo repozitára: skripty, jeho dva verejné kľúče, posledné
-# zverejnené vydanie a v priečinku „vydanie“ to nové.
+# Priečinok vlastníka v jeho profile, mimo repozitára: skripty a nástroj, jeho verejné kľúče, tajné kľúče
+# v súboroch, posledné zverejnené vydanie a v priečinku „vydanie“ to nové.
 $Moje = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'ZORA-podpis'
 $MojeKluce = Join-Path $Moje 'moje-kluce.txt'
 $Predosle = Join-Path $Moje 'Zora.exe'
 $Nove = Join-Path $Moje 'vydanie\Zora.exe'
 $Zoznam = Join-Path $Moje 'vydanie\zora-vydanie.json'
-$Podpisy = Join-Path $Moje 'vydanie\zora-vydanie.podpis'
+$SuborPodpisu = Join-Path $Moje 'vydanie\zora-vydanie.podpis'
+$Tajne = Join-Path $Moje 'kluce'
+$Nastroj = Join-Path $Moje 'nastroje\Zora-podpis.exe'
+$MojNastroj = Join-Path $Moje 'moj-nastroj.txt'
 
 # Súbory stiahnuté z GitHubu môže zmeniť každý, kto zapíše do repozitára, aj tento skript.
 if ($PSScriptRoot -ne (Join-Path $Moje 'nastroje')) {
     throw "Spúšťaj iba vlastnú kópiu skriptov z priečinka $(Join-Path $Moje 'nastroje')."
 }
 
-# Kde je súkromný kľúč. Názvy patria časti Windows, ktorá kľúče spravuje. Kľúč, ktorý vytvoril program
-# od výrobcu, nájde Windows podľa certifikátu.
-$Uloziska = @{
-    kluc    = 'Microsoft Smart Card Key Storage Provider'
-    pocitac = 'Microsoft Platform Crypto Provider'
-}
+# Hardvérový kľúč. Názov patrí časti Windows, ktorá s ním pracuje.
+$Karta = 'Microsoft Smart Card Key Storage Provider'
+
+# Účel podpisu. Podpis na iný účel ZORA neprijme.
+$Ucel = 'ZORA vydanie v1'
 
 function Hex([byte[]] $Bajty) { ([BitConverter]::ToString($Bajty) -replace '-').ToLowerInvariant() }
 
@@ -38,13 +41,26 @@ function Odtlacok([byte[]] $Bajty) {
     try { Hex ($sha.ComputeHash($Bajty)) } finally { $sha.Dispose() }
 }
 
-# Názov kľúča a kľúč. Kým nie sú nastavené oba, ďalej sa nejde.
-function CitajKluce([string] $Text) {
-    $kluce = [ordered]@{}
+# Verejné kľúče podľa označenia riadka, napríklad „hlavny-p384“.
+function CitajRiadky([string] $Text) {
+    $riadky = @{}
     foreach ($riadok in $Text -split "\r?\n") {
-        if ($riadok -cmatch '^(hlavny|zalozny):\s*([0-9a-f]{128})\s*$') { $kluce[$Matches[1]] = $Matches[2] }
+        if ($riadok -cmatch '^((?:hlavny|zalozny)-p384):\s*(04[0-9a-f]{192})\s*$' -or $riadok -cmatch '^((?:hlavny|zalozny)-slhdsa):\s*([0-9a-f]{64})\s*$') {
+            $riadky[$Matches[1]] = $Matches[2]
+        }
     }
-    if ($kluce.Count -ne 2) { throw 'Chýba hlavný alebo záložný kľúč.' }
+    $riadky
+}
+
+# Hlavná a záložná dvojica, oba kľúče pod sebou. Kým nie sú nastavené obe, ďalej sa nejde.
+function CitajKluce([string] $Text) {
+    $riadky = CitajRiadky $Text
+    $kluce = [ordered]@{}
+    foreach ($meno in 'hlavny', 'zalozny') {
+        $p384, $slhdsa = $riadky["$meno-p384"], $riadky["$meno-slhdsa"]
+        if (-not $p384 -or -not $slhdsa) { throw "Chýba dvojica kľúčov $meno." }
+        $kluce[$meno] = "$p384`n$slhdsa"
+    }
     $kluce
 }
 
@@ -53,8 +69,33 @@ function CitajMojeKluce {
     CitajKluce ([IO.File]::ReadAllText($MojeKluce))
 }
 
-# Odtlačok kľúča po štvoriciach, aby sa dal porovnať s tým na papieri.
-function OdtlacokKluca([string] $Kluc) { (Odtlacok (Bajty $Kluc)) -replace '(.{4})(?=.)', '$1 ' }
+# Odtlačok dvojice po štvoriciach, aby sa dal porovnať s tým na papieri.
+function OdtlacokDvojice([string] $Dvojica) { (Odtlacok ([Text.Encoding]::ASCII.GetBytes($Dvojica))) -replace '(.{4})(?=.)', '$1 ' }
+
+# Zora-podpis.exe dostane tajný kľúč do rúk. Vlastník ho preto raz schváli podľa odtlačku z GitHubu
+# a odvtedy sa spustí iba ten istý súbor.
+function OverNastroj {
+    if (-not (Test-Path -LiteralPath $Nastroj)) { throw "Chýba $Nastroj. Kde ho vziať, je v návode na vydanie." }
+    $odtlacok = Odtlacok ([IO.File]::ReadAllBytes($Nastroj))
+    if (Test-Path -LiteralPath $MojNastroj) {
+        if ([IO.File]::ReadAllText($MojNastroj).Trim() -ceq $odtlacok) { return }
+        throw "Zora-podpis.exe je iný než ten, ktorý si schválil. Ak si ho nemenil ty, nič nepodpisuj. Ak áno, zmaž $MojNastroj a schváľ nový."
+    }
+    'Zora-podpis.exe ešte nie je schválený. Jeho odtlačok nájdi na GitHube pri úlohe „Podpisový nástroj“.'
+    $napisany = ((Read-Host 'Napíš alebo vlož aspoň prvých 16 znakov odtlačku') -replace '\s').ToLowerInvariant()
+    if ($napisany.Length -lt 16 -or -not $odtlacok.StartsWith($napisany, [StringComparison]::Ordinal)) {
+        throw 'Odtlačok nesedí. Nástroj nepoužívaj a stiahni ho znova.'
+    }
+    [IO.File]::WriteAllText($MojNastroj, $odtlacok)
+    'Nástroj je schválený.'
+}
+
+# Spustí nástroj a vráti, čo vypísal. Dôvod chyby a otázku na heslo ukáže nástroj sám.
+function SpustiNastroj([string[]] $Parametre) {
+    $vypis = & $Nastroj @Parametre
+    if ($LASTEXITCODE -ne 0) { throw 'Zora-podpis.exe skončil chybou, dôvod je nad touto správou.' }
+    $vypis
+}
 
 # Prečíta Zora.exe bez spustenia: verziu, commit a zabudované kľúče. Iný program a zostavu, ktorá nie je
 # zo značky vydania, odmietne.
@@ -91,16 +132,16 @@ function CitajProgram([string] $Subor) {
     }
 }
 
-# Nové vydanie smie veriť iba dvom kľúčom vlastníka. Oba odtlačky ukáže, pri rozdiele sa zastaví.
+# Nové vydanie smie veriť iba dvom dvojiciam vlastníka. Oba odtlačky ukáže, pri rozdiele sa zastaví.
 function PorovnajKluce($Program, $Kluce) {
-    'Zora.exe verí týmto kľúčom:'
-    foreach ($meno in $Kluce.Keys) { "  $($meno.PadRight(8)) $(OdtlacokKluca $Program.Kluce[$meno])" }
+    'Zora.exe verí týmto dvojiciam kľúčov:'
+    foreach ($meno in $Kluce.Keys) { "  $($meno.PadRight(8)) $(OdtlacokDvojice $Program.Kluce[$meno])" }
     foreach ($meno in $Kluce.Keys) {
         if ($Program.Kluce[$meno] -cne $Kluce[$meno]) {
-            throw "Kľúč $meno v Zora.exe nie je ten tvoj z $MojeKluce. Ak si ho nemenil, niekto ho podstrčil do repozitára. Nepodpisuj a nezverejňuj to."
+            throw "Dvojica $meno v Zora.exe nie je tá tvoja z $MojeKluce. Ak si ju nemenil, niekto ju podstrčil do repozitára. Nepodpisuj a nezverejňuj to."
         }
     }
-    'Oba sú tvoje.'
+    'Obe sú tvoje.'
 }
 
 # Presné znenie zoznamu. Iné, hoci s rovnakým významom, sa neuzná.
@@ -131,36 +172,18 @@ function CitajZoznam($Program) {
     , $bajty
 }
 
-# Podpisy zoznamu týmito kľúčmi: názov kľúča a podpis. Či platia, tu ešte nie je isté. Súbor sa číta
-# rovnako prísne ako v ZORE (parse_signatures), prekáža aj značka kódovania na začiatku.
-function CitajPodpisy($Kluce) {
-    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Podpisy))
-    foreach ($riadok in ($text -replace "\r?\n\z") -split "\r?\n") {
-        if (-not ($riadok -cmatch '\A([0-9a-f]{64}) ([0-9a-f]{128})\z')) { throw "$Podpisy je poškodený." }
-        $kto, $podpis = $Matches[1..2]
-        foreach ($meno in $Kluce.Keys) {
-            if ((Odtlacok (Bajty $Kluce[$meno])) -ceq $kto) { [pscustomobject]@{ Meno = $meno; Podpis = $podpis } }
-        }
-    }
+# Podpisované bajty: účel, koniec riadka a zoznam.
+function Sprava([byte[]] $Bajty) {
+    , [byte[]] ([Text.Encoding]::ASCII.GetBytes("$Ucel`n") + $Bajty)
 }
 
-# Verejný kľúč pre Windows. Pred ním je hlavička: ECDSA P-256 a dĺžka súradnice 32. Bod inej krivky
-# Windows odmietne.
-function PreWindows([string] $Kluc) {
-    [Security.Cryptography.CngKey]::Import((Bajty "4543533120000000$Kluc"), [Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
-}
-
-function PlatiPodlaWindows([string] $Kluc, [string] $Sprava, [string] $Podpis) {
-    $verejny = PreWindows $Kluc
-    $ecdsa = New-Object Security.Cryptography.ECDsaCng $verejny
-    try { $ecdsa.VerifyHash((Bajty $Sprava), (Bajty $Podpis)) } finally { $ecdsa.Dispose(); $verejny.Dispose() }
-}
-
+# Verejný kľúč P-384 tak, ako je v súbore kľúčov. Kľúč inej krivky sa nepoužije.
 function VerejnyKluc($Kluc) {
     $verejny = Hex ($Kluc.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob) | Select-Object -Skip 8)
-    if ($verejny.Length -ne 128) { throw 'Nie je to kľúč P-256.' }
-    (PreWindows $verejny).Dispose()
-    $verejny
+    if ($verejny.Length -ne 192) { throw 'Nie je to kľúč P-384.' }
+    # Hlavička pre Windows: ECDSA P-384 a dĺžka súradnice 48. Bod inej krivky tu neprejde.
+    [Security.Cryptography.CngKey]::Import((Bajty "4543533330000000$verejny"), [Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob).Dispose()
+    "04$verejny"
 }
 
 # Certifikát, ktorý v programe od výrobcu dostal názov ZORA-hlavny alebo ZORA-zalozny. Ostatné certifikáty
@@ -172,13 +195,13 @@ function MojCertifikat([string] $Ktory) {
     $najdene[0]
 }
 
-# Otvorí súkromný kľúč a vráti, čím sa podpisuje. PIN si vypýta Windows.
+# Otvorí kľúč P-384 v zariadení a vráti, čím sa podpisuje. PIN si vypýta Windows.
 function OtvorKluc([string] $Ktory, [string] $Kde) {
     try {
         $kluc = if ($Kde -eq 'certifikat') {
             [Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey((MojCertifikat $Ktory))
         } else {
-            $poskytovatel = [Security.Cryptography.CngProvider]::new($Uloziska[$Kde])
+            $poskytovatel = [Security.Cryptography.CngProvider]::new($Karta)
             [Security.Cryptography.ECDsaCng]::new([Security.Cryptography.CngKey]::Open("ZORA-$Ktory", $poskytovatel))
         }
         if ($null -eq $kluc) { throw 'Certifikát nemá kľúč na podpis.' }

@@ -1,47 +1,50 @@
 ﻿#Requires -Version 5.1
 <#
-Podpíše vyskúšané vydanie. K Zora.exe v priečinku ZORA-podpis\vydanie pridá zora-vydanie.json
-a zora-vydanie.podpis. Na PIN sa pýta Windows, skript ho nevidí. Nič sa nesťahuje ani neposiela.
+Podpíše vyskúšané vydanie oboma podpismi naraz. K Zora.exe v priečinku ZORA-podpis\vydanie pridá
+zora-vydanie.json a zora-vydanie.podpis. Na PIN sa pýta Windows, skript ho nevidí. Nič sa nesťahuje ani
+neposiela.
 
   podpis-vydanie.ps1 -Ktory hlavny
 
--Kde je to isté ako pri vytvor-kluc.ps1. Druhým kľúčom sa podpisuje rovnako, podpis k prvému pribudne.
+-Kde je to isté ako pri vytvor-kluc.ps1. Vydanie podpisuje jedna dvojica, hlavná alebo záložná.
 #>
 param(
     [Parameter(Mandatory = $true)] [ValidateSet('hlavny', 'zalozny')] [string] $Ktory,
-    [ValidateSet('kluc', 'certifikat', 'pocitac')] [string] $Kde = 'kluc'
+    [ValidateSet('kluc', 'certifikat', 'subor')] [string] $Kde = 'kluc'
 )
 . (Join-Path $PSScriptRoot 'spolocne.ps1')
 
+OverNastroj
 $kluce = CitajMojeKluce
 $program = CitajProgram $Nove
 PorovnajKluce $program $kluce
-
-if (Test-Path -LiteralPath $Zoznam) {
-    # Zoznam, ktorý nepodpísal prvý kľúč, mohol podstrčiť hocikto.
-    $bajty = CitajZoznam $program
-    $podpisane = @(CitajPodpisy $kluce | Where-Object { PlatiPodlaWindows $kluce[$_.Meno] (Odtlacok $bajty) $_.Podpis })
-    if (-not $podpisane) { throw "$Zoznam nie je podpísaný. Zmaž ho aj s $Podpisy a skús to znova." }
-    if ($podpisane.Meno -contains $Ktory) { throw "Kľúč $Ktory už toto vydanie podpísal." }
-} else {
-    if (Test-Path -LiteralPath $Podpisy) { throw "Zmaž $Podpisy, zoznam k nemu chýba." }
-    $dnes = [DateTime]::UtcNow.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
-    $bajty = [Text.Encoding]::UTF8.GetBytes((TextZoznamu $program $dnes))
+foreach ($subor in $Zoznam, $SuborPodpisu) {
+    if (Test-Path -LiteralPath $subor) { throw "$subor tu už je. Ak chceš vydanie podpísať odznova, zmaž zoznam aj podpis." }
 }
+$dnes = [DateTime]::UtcNow.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
+$bajty = [Text.Encoding]::UTF8.GetBytes((TextZoznamu $program $dnes))
 
 ''
-"Zora.exe je z commitu $($program.Commit). Kľúč $Ktory podpíše toto:"
+"Zora.exe je z commitu $($program.Commit). Dvojica $Ktory podpíše toto:"
 [Text.Encoding]::UTF8.GetString($bajty)
 'Podpíš iba ten súbor, ktorý si sám vyskúšal, a iba keď má značka na GitHube ten istý commit.'
 if ((Read-Host 'Na súhlas napíš číslo verzie') -cne $program.Verzia) { throw 'Nič sa nepodpísalo.' }
 
-$podpisovac = OtvorKluc $Ktory $Kde
-if ((VerejnyKluc $podpisovac.Key) -cne $kluce[$Ktory]) { throw "V zariadení je iný kľúč, než je $Ktory v súbore $MojeKluce." }
-$sprava = Odtlacok $bajty
-$podpis = Hex ($podpisovac.SignHash((Bajty $sprava)))
-if (-not (PlatiPodlaWindows $kluce[$Ktory] $sprava $podpis)) { throw 'Podpis sa nepodaril, súbory ostali bez zmeny.' }
-
-[IO.File]::AppendAllText($Podpisy, "$(Odtlacok (Bajty $kluce[$Ktory])) $podpis`n")
+# Podpis P-384 urobí zariadenie, druhý podpis a zloženie oboch nástroj. Kľúč v súbore použije nástroj sám.
+$parametre = 'podpis', $MojeKluce, $Ktory, $Tajne, $Zoznam, $SuborPodpisu
+if ($Kde -ne 'subor') {
+    $podpisovac = OtvorKluc $Ktory $Kde
+    if ((VerejnyKluc $podpisovac.Key) -cne ($kluce[$Ktory] -split "`n")[0]) { throw "V zariadení je iný kľúč, než je $Ktory v súbore $MojeKluce." }
+    $sha = [Security.Cryptography.SHA384]::Create()
+    $parametre += Hex ($podpisovac.SignHash($sha.ComputeHash((Sprava $bajty))))
+}
 [IO.File]::WriteAllBytes($Zoznam, $bajty)
+try {
+    SpustiNastroj $parametre
+} catch {
+    Remove-Item -LiteralPath $Zoznam
+    if (Test-Path -LiteralPath $SuborPodpisu) { Remove-Item -LiteralPath $SuborPodpisu }
+    throw
+}
 ''
-'Podpísané. Teraz to over skriptom over-vydanie.ps1.'
+'Podpísané oboma podpismi. Teraz to over skriptom over-vydanie.ps1.'
