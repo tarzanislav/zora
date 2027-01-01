@@ -1,0 +1,62 @@
+# Dočasné: po ktorej skúške sa PowerShell začne spúšťať pomaly. Do hlavnej vetvy nepôjde.
+name: Dočasné meranie
+
+on:
+  push:
+    branches: ['skuska/pomaly-powershell']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  ZORA_ALLOW_SYSTEM_CHANGES: "1"
+
+jobs:
+  meranie:
+    name: Meranie
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && cargo test -p zora-win --locked --no-run
+      - name: Po každej skúške zvlášť
+        shell: pwsh
+        run: |
+          $env:PSModulePath = $null
+          $priecinok = New-Item -ItemType Directory -Force "$env:USERPROFILE\meranie"
+          $skript = "$priecinok\kroky.ps1"
+          @'
+          $h = [Diagnostics.Stopwatch]::StartNew()
+          $a = $h.Elapsed.TotalSeconds
+          Add-Type -AssemblyName System.Core
+          $b = $h.Elapsed.TotalSeconds
+          $null = Join-Path 'C:\Windows' 'x'
+          $c = $h.Elapsed.TotalSeconds
+          $null = Test-Path 'C:\Windows'
+          $d = $h.Elapsed.TotalSeconds
+          'vnutri {0:n1} {1:n1} {2:n1} {3:n1}' -f $a, $b, $c, $d
+          '@ | Set-Content -Encoding utf8BOM $skript
+          function Zmeraj([string] $Po) {
+            $h = [Diagnostics.Stopwatch]::StartNew()
+            $vnutri = powershell -NoProfile -ExecutionPolicy Bypass -File $skript
+            $spolu = $h.Elapsed.TotalSeconds
+            $h.Restart()
+            $null = powershell -NoProfile -Command '1'
+            $prazdny = $h.Elapsed.TotalSeconds
+            'CAS {0,6:n1} s, prazdny {1,5:n1} s, {2}, po: {3}' -f $spolu, $prazdny, ($vnutri -join ' '), $Po
+          }
+          $exe = (Get-ChildItem target\debug\deps\zora_win-*.exe | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+          Zmeraj 'zaciatok'
+          Zmeraj 'zaciatok druhy raz'
+          $skusky = & $exe --ignored --list | Where-Object { $_ -match ': test$' } | ForEach-Object { $_ -replace ': test$' }
+          Push-Location crates\zora-win
+          foreach ($s in $skusky) {
+            $v = & $exe --ignored --exact $s --test-threads=1 2>&1 | Select-String 'test result'
+            Zmeraj "$s [$v]"
+          }
+          Pop-Location
+          'DISKY'; Get-PSDrive -PSProvider FileSystem | Format-Table Name, Root, DisplayRoot | Out-String
+          'SIET'; net use
