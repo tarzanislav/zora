@@ -3,7 +3,7 @@
 //! disky a údaje k nim, programy po štarte, aplikácie na pozadí, bod
 //! obnovenia, súčasť SMB 1, počiatočné nastavenia prehliadačov, prehľad počítača, reštart, stiahnutie,
 //! inštalácia a zoznam programov, balíky aplikácií konta, práva, spojenie s druhou časťou programu,
-//! overenie podpisu vydania aj podpísaného balíka a čítanie pre Dohľad.
+//! odtlačky súborov, overenie podpísaného balíka a čítanie pre Dohľad.
 //!
 //! Volajú sa iba zdokumentované funkcie Windows. Spustiť vie ZORA samu seba a s právami správcu
 //! overený inštalátor alebo odinštalátor ([`launch`]). Prieskumníka vie požiadať, aby ukázal súbor, ten
@@ -31,6 +31,8 @@ mod facts;
 pub mod files;
 pub mod hash;
 pub mod installed;
+#[cfg(feature = "kluce")]
+pub mod keys;
 pub mod launch;
 mod library;
 pub mod measure;
@@ -51,7 +53,6 @@ pub mod security;
 mod service;
 pub mod shell;
 pub mod shutdown;
-pub mod signature;
 mod smb1;
 mod sounds;
 pub mod startup;

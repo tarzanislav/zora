@@ -11,6 +11,7 @@ publish.workspace = true
 
 [dependencies]
 zora-core.workspace = true
+zora-sign.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 zora-win.workspace = true

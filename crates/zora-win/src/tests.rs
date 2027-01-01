@@ -37,12 +37,14 @@ use crate::registry::Key;
 mod computer;
 mod connection;
 mod drive;
+mod hash;
+#[cfg(feature = "kluce")]
+mod keys;
 mod measure;
 mod package;
 mod packages;
 mod programs;
 mod restore_point;
-mod signature;
 mod smb1;
 mod startup;
 mod watch;

@@ -23,8 +23,8 @@ Použitie: cargo xtask <kontrola>
   verify-exe <cesta>  ochrany zostaveného súboru Zora.exe a jeho pečiatka: verzia, commit, značka vydania,
                       adresa vydaní a verejné kľúče
   all [cesta]         všetko naraz; Zora.exe iba vtedy, keď je uvedená cesta
-  release <značka>    pred zostavením vydania: značka, kľúče a ich zmena, zoznam zmien a vzorky (iba Windows)
-  signed <priečinok>  podpísané vydanie tak, ako ho overí nová aj predošlá ZORA (iba Windows)
+  release <značka>    pred zostavením vydania: značka, kľúče a ich zmena, zoznam zmien a vzorky
+  signed <priečinok>  podpísané vydanie tak, ako ho overí nová aj predošlá ZORA
 
 Súkromný zoznam zakázaných slov (jedno na riadok) sa použije, keď je cesta k nemu v premennej
 prostredia ZORA_FORBIDDEN_WORDS. Slová zo zoznamu sa nikdy nevypíšu.";

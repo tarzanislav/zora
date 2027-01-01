@@ -4,9 +4,9 @@
 //! surovými bajtmi, potom JSON, druh a verzia formátu. Rovnako sa číta zoznam verzií
 //! ([`crate::release`]) aj každý ďalší druh, stačí mu vlastný [`Content`].
 //!
-//! Súbor s podpisom má na riadku odtlačok verejného kľúča, medzeru a podpis. Odtlačok je SHA-256
-//! kľúča. Stačí jeden platný podpis; riadky cudzích kľúčov sa preskočia, lebo nová verzia môže
-//! priniesť kľúč, ktorý staršia ešte nepozná.
+//! Podpis tvoria dva podpisy tých istých bajtov, ECDSA P-384 a SLH-DSA-SHA2-128s. Platí, iba keď sedia
+//! oba a oba patria jednej dvojici kľúčov. Súbor podpisu má jediný možný tvar a pevnú dĺžku; opisuje ho
+//! [`dvojpodpis`].
 
 use std::fmt;
 use std::io::Read;
@@ -14,13 +14,16 @@ use std::io::Read;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
+use zora_sign::dvojpodpis::{self, VerejneKluce};
+use zora_sign::{Odtlacok, sha2};
+
 use crate::system::SystemError;
 
 /// Najväčší zoznam v bajtoch.
 pub const MAX_LIST: usize = 16 * 1024;
 
-/// Najväčší súbor s podpismi v bajtoch, asi desať riadkov.
-pub const MAX_SIGNATURES: usize = 2 * 1024;
+/// Presná dĺžka súboru podpisu v bajtoch.
+pub const SIGNATURE_SIZE: usize = dvojpodpis::TEXT_B;
 
 /// Podporovaná verzia formátu.
 const FORMAT: u32 = 1;
@@ -30,32 +33,20 @@ const FORMAT: u32 = 1;
 #[serde(try_from = "String")]
 pub struct Digest(pub [u8; 32]);
 
-/// Verejný kľúč ECDSA P-256: súradnice X a Y za sebou.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PublicKey(pub [u8; 64]);
-
-/// Podpis ECDSA P-256: čísla r a s za sebou.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Signature(pub [u8; 64]);
-
-/// Výpočty, ktoré robí Windows. Vďaka rozhraniu sa dá rozhodovanie skúšať všade.
-pub trait Crypto {
+/// Odtlačok súboru počíta Windows, ktorý na to využije procesor. Vďaka rozhraniu sa dá rozhodovanie
+/// skúšať všade.
+pub trait Digests {
     /// Prečíta údaje do konca po častiach a vráti ich veľkosť a odtlačok.
     fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError>;
-
-    /// Či je to podpis odtlačku `message` týmto kľúčom.
-    fn verify(
-        &self,
-        key: &PublicKey,
-        message: &Digest,
-        signature: &Signature,
-    ) -> Result<bool, SystemError>;
 }
 
 /// Obsah podpísaného zoznamu. Neznáme pole musí odmietnuť (`deny_unknown_fields`).
 pub trait Content: DeserializeOwned {
     /// Hodnota poľa `druh`. Zoznam iného druhu sa neprijme, ani keď je podpísaný.
     const KIND: &'static str;
+
+    /// Účel, na ktorý je podpis. Podpis na iný účel tu neplatí.
+    const CONTEXT: &'static str;
 
     /// Pravidlá, ktoré nevyjadria typy. Chyba je dôvod pre človeka.
     fn check(&self) -> Result<(), &'static str>;
@@ -68,7 +59,7 @@ pub enum Refusal {
     NoKeys,
     /// Zoznam alebo podpis je dlhší, než smie byť.
     TooLong,
-    /// Chýba platný podpis známym kľúčom.
+    /// Chýba platný podpis známou dvojicou kľúčov.
     BadSignature,
     /// Podpísaný je iný druh zoznamu.
     WrongKind,
@@ -111,54 +102,122 @@ impl fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-/// Kľúče, ktorým program verí. Prázdne znamená, že nie sú nastavené a neplatí žiadny podpis.
+/// Dvojica verejných kľúčov, zapísaná malými šestnástkovými číslicami.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Keys(Vec<PublicKey>);
+pub struct Pair {
+    /// Bod krivky P-384 bez skrátenia, 194 číslic od `04`.
+    pub p384: String,
+    /// Kľúč SLH-DSA, 64 číslic.
+    pub slhdsa: String,
+}
+
+impl Pair {
+    fn new(p384: &str, slhdsa: &str) -> Result<Self, &'static str> {
+        if !is_hex(p384, 194) || !p384.starts_with("04") {
+            return Err("kľúč P-384 musí mať 194 malých šestnástkových číslic a začínať sa 04");
+        }
+        if !is_hex(slhdsa, 64) {
+            return Err("kľúč SLH-DSA musí mať 64 malých šestnástkových číslic");
+        }
+        let pair = Self {
+            p384: p384.to_owned(),
+            slhdsa: slhdsa.to_owned(),
+        };
+        if dvojpodpis::su_skusobne(&pair.keys()) {
+            return Err("je to verejný skúšobný kľúč, podpisovať ním vie každý");
+        }
+        Ok(pair)
+    }
+
+    fn keys(&self) -> VerejneKluce<'_> {
+        VerejneKluce {
+            p384: &self.p384,
+            slhdsa: &self.slhdsa,
+        }
+    }
+
+    /// Nájde preklep, ktorý tvar neprezradí: kľúč P-384 mimo krivky.
+    pub fn check(&self) -> Result<(), String> {
+        dvojpodpis::skontroluj_kluce(&self.keys()).map_err(|error| error.to_string())
+    }
+
+    /// Odtlačok oboch kľúčov naraz, na porovnanie s tým, čo má vlastník na papieri.
+    pub fn fingerprint(&self) -> Digest {
+        let digest = sha2::Sha256::z(format!("{}\n{}", self.p384, self.slhdsa).as_bytes());
+        let mut bytes = [0; 32];
+        bytes.copy_from_slice(&digest);
+        Digest(bytes)
+    }
+
+    fn signed(&self, context: &str, list: &[u8], signature: &str) -> bool {
+        dvojpodpis::over(&self.keys(), context, list, signature).is_ok()
+    }
+}
+
+/// Kľúče, ktorým program verí: hlavná a záložná dvojica. Prázdne znamená, že nie sú nastavené a neplatí
+/// žiadny podpis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Keys(Vec<Pair>);
 
 impl Keys {
-    /// Prečíta súbor `nastroje/verejne-kluce.txt`. Nastavené musia byť oba kľúče, alebo žiadny.
+    /// Prečíta súbor `nastroje/verejne-kluce.txt`. Nastavené musia byť obe dvojice, alebo žiadna.
     pub fn parse(text: &str) -> Result<Self, &'static str> {
         let lines = text.lines().map(str::trim);
         let mut lines = lines.filter(|line| !line.is_empty() && !line.starts_with('#'));
         let mut value = |name| Some(lines.next()?.strip_prefix(name)?.trim());
-        let (Some(main), Some(backup)) = (value("hlavny:"), value("zalozny:")) else {
-            return Err("čakám riadok „hlavny:“ a po ňom „zalozny:“");
+        let (Some(main), Some(main_second), Some(backup), Some(backup_second)) = (
+            value("hlavny-p384:"),
+            value("hlavny-slhdsa:"),
+            value("zalozny-p384:"),
+            value("zalozny-slhdsa:"),
+        ) else {
+            return Err(
+                "čakám riadky „hlavny-p384:“, „hlavny-slhdsa:“, „zalozny-p384:“ a „zalozny-slhdsa:“ \
+                 v tomto poradí",
+            );
         };
         if lines.next().is_some() {
             return Err("za kľúčmi je riadok navyše");
         }
-        if main.is_empty() && backup.is_empty() {
+        let all = [main, main_second, backup, backup_second];
+        if all.iter().all(|key| key.is_empty()) {
             return Ok(Self(Vec::new()));
         }
-        let (Some(main), Some(backup)) = (hex(main), hex(backup)) else {
-            return Err("kľúč musí mať 128 malých šestnástkových číslic a nastavené musia byť oba");
-        };
-        if main == backup {
-            return Err("hlavný a záložný kľúč sú rovnaké");
+        if all.iter().any(|key| key.is_empty()) {
+            return Err("nastavené musia byť všetky štyri kľúče, alebo žiadny");
         }
-        Ok(Self(vec![PublicKey(main), PublicKey(backup)]))
+        // Spoločný kľúč P-384 by znamenal, že strata jedného zariadenia vezme obe dvojice.
+        if main == backup {
+            return Err("hlavný a záložný kľúč P-384 sú rovnaké");
+        }
+        Ok(Self(vec![
+            Pair::new(main, main_second)?,
+            Pair::new(backup, backup_second)?,
+        ]))
     }
 
-    /// Nastavené kľúče.
-    pub fn as_slice(&self) -> &[PublicKey] {
+    /// Nastavené dvojice, hlavná prvá.
+    pub fn as_slice(&self) -> &[Pair] {
         &self.0
+    }
+
+    /// Dvojica, ktorá tento zoznam podpísala. Oba podpisy musia patriť jej; polovica z každej nestačí.
+    pub fn signer<T: Content>(&self, list: &[u8], signature: &[u8]) -> Option<&Pair> {
+        let signature = std::str::from_utf8(signature).ok()?;
+        let mut pairs = self.0.iter();
+        pairs.find(|pair| pair.signed(T::CONTEXT, list, signature))
     }
 }
 
 /// Overí podpis a prečíta zoznam.
-pub fn open<T: Content>(
-    crypto: &dyn Crypto,
-    keys: &Keys,
-    list: &[u8],
-    signatures: &[u8],
-) -> Result<T, Refusal> {
+pub fn open<T: Content>(keys: &Keys, list: &[u8], signature: &[u8]) -> Result<T, Refusal> {
     if keys.0.is_empty() {
         return Err(Refusal::NoKeys);
     }
-    if list.len() > MAX_LIST || signatures.len() > MAX_SIGNATURES {
+    if list.len() > MAX_LIST || signature.len() > SIGNATURE_SIZE {
         return Err(Refusal::TooLong);
     }
-    if !is_signed(crypto, keys, list, signatures)? {
+    if keys.signer::<T>(list, signature).is_none() {
         return Err(Refusal::BadSignature);
     }
 
@@ -184,58 +243,26 @@ pub fn open<T: Content>(
     }
 }
 
-fn is_signed(
-    crypto: &dyn Crypto,
-    keys: &Keys,
-    list: &[u8],
-    signatures: &[u8],
-) -> Result<bool, SystemError> {
-    let Some(signatures) = parse_signatures(signatures) else {
-        return Ok(false);
-    };
-    let (_, message) = crypto.sha256(&mut &*list)?;
-    for key in &keys.0 {
-        let (_, fingerprint) = crypto.sha256(&mut key.0.as_slice())?;
-        for (signer, signature) in &signatures {
-            if *signer == fingerprint && crypto.verify(key, &message, signature)? {
-                return Ok(true);
-            }
-        }
-    }
-    Ok(false)
-}
-
-/// Pri jedinom riadku iného tvaru neplatí celý súbor.
-fn parse_signatures(bytes: &[u8]) -> Option<Vec<(Digest, Signature)>> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    let line = |line: &str| {
-        let (signer, signature) = line.split_once(' ')?;
-        Some((Digest(hex(signer)?), Signature(hex(signature)?)))
-    };
-    text.lines().map(line).collect()
-}
-
-/// Presne `N` bajtov zapísaných malými šestnástkovými číslicami.
-fn hex<const N: usize>(text: &str) -> Option<[u8; N]> {
-    let digits = text.as_bytes();
-    let is_digit = |b: &u8| b.is_ascii_digit() || (b'a'..=b'f').contains(b);
-    if digits.len() != 2 * N || !digits.iter().all(is_digit) {
-        return None;
-    }
-    let mut bytes = [0; N];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(2 * index..2 * index + 2)?, 16).ok()?;
-    }
-    Some(bytes)
+/// Presne `length` malých šestnástkových číslic.
+fn is_hex(text: &str, length: usize) -> bool {
+    let is_digit = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    text.len() == length && text.bytes().all(is_digit)
 }
 
 impl TryFrom<String> for Digest {
     type Error = &'static str;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        hex(&text)
-            .map(Self)
-            .ok_or("odtlačok musí mať 64 malých šestnástkových číslic")
+        let wrong = "odtlačok musí mať 64 malých šestnástkových číslic";
+        if !is_hex(&text, 64) {
+            return Err(wrong);
+        }
+        let mut bytes = [0; 32];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            let digits = &text[2 * index..2 * index + 2];
+            *byte = u8::from_str_radix(digits, 16).map_err(|_| wrong)?;
+        }
+        Ok(Self(bytes))
     }
 }
 

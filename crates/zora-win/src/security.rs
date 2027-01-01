@@ -197,9 +197,8 @@ pub(crate) fn known_folder(id: &GUID) -> Result<PathBuf, SystemError> {
     text
 }
 
-/// Náhodných 256 bitov zo systémového generátora ako 64 šestnástkových číslic.
-pub fn random_key() -> Result<String, SystemError> {
-    let mut bytes = [0_u8; 32];
+/// Naplní pamäť náhodnými bajtmi zo systémového generátora.
+pub fn random(bytes: &mut [u8]) -> Result<(), SystemError> {
     // SAFETY: `bytes` má presne uvedenú dĺžku; pri tejto voľbe má byť prvý ukazovateľ nulový.
     let status = unsafe {
         BCryptGenRandom(
@@ -214,5 +213,12 @@ pub fn random_key() -> Result<String, SystemError> {
             "Windows nevytvoril náhodné číslo".to_owned(),
         ));
     }
+    Ok(())
+}
+
+/// Náhodných 256 bitov zo systémového generátora ako 64 šestnástkových číslic.
+pub fn random_key() -> Result<String, SystemError> {
+    let mut bytes = [0_u8; 32];
+    random(&mut bytes)?;
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
