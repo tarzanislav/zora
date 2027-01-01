@@ -28,7 +28,7 @@ $nova = '9.0.0'
 
 # ---- vydanie ----
 
-function Skript([string] $meno, [string[]] $parametre, [string] $odpoved) {
+function Skript([string] $meno, [string[]] $parametre, [string[]] $odpoved) {
     $vypis = $odpoved | & (Get-Command pwsh).Source -NoProfile -ExecutionPolicy Bypass -File "$moje\nastroje\$meno" @parametre 2>&1 | Out-String
     Over ($LASTEXITCODE -eq 0) "${meno}: $vypis"
     $vypis
@@ -46,6 +46,7 @@ function Vydanie([string] $ktora) {
     New-Item -ItemType Directory "$moje\vydanie" -Force | Out-Null
     Get-ChildItem "$moje\vydanie" | Remove-Item
     [IO.File]::WriteAllBytes("$moje\vydanie\Zora.exe", $latin.GetBytes($text.Remove($od, $do - $od).Insert($od, "`0" * ($do - $od)) + $peciatka))
+    [IO.File]::WriteAllText("$moje\vydanie\SHA256SUMS.txt", "$((Get-FileHash "$moje\vydanie\Zora.exe").Hash.ToLowerInvariant()) *Zora.exe`n")
     $null = Skript 'podpis-vydanie.ps1' ('-Ktory', 'hlavny') $ktora
     $vypis = Skript 'over-vydanie.ps1' @('-Prve') ''
     Over ($vypis.Contains('V PORIADKU')) $vypis
@@ -106,14 +107,17 @@ try {
     foreach ($priecinok in $profil, $moje) { if (Test-Path $priecinok) { Remove-Item $priecinok -Recurse -Force } }
     New-Item -ItemType Directory $vedla, $stranka, "$moje\nastroje" | Out-Null
 
-    # Kľúče vytvoria skripty vlastníka; hardvérový kľúč zastúpi kľúč, ktorý má Windows na disku.
-    foreach ($skript in Get-ChildItem "$koren\nastroje\*.ps1") {
-        $obsah = [IO.File]::ReadAllText($skript.FullName).Replace('Microsoft Smart Card Key Storage Provider', 'Microsoft Software Key Storage Provider')
-        [IO.File]::WriteAllText("$moje\nastroje\$($skript.Name)", $obsah, [Text.UTF8Encoding]::new($true))
+    # Dvojice pripravia skripty a nástroj vlastníka; hardvérový kľúč zastúpi kľúč, ktorý má Windows na disku.
+    cargo build --release --locked --manifest-path "$koren\Cargo.toml" -p zora-signer
+    Over ($LASTEXITCODE -eq 0) 'nástroj vlastníka sa nezostavil'
+    Copy-Item "$koren\target\release\Zora-podpis.exe" "$moje\nastroje"
+    $nastroj = (Get-FileHash "$moje\nastroje\Zora-podpis.exe").Hash
+    Copy-Item "$koren\nastroje\*.ps1" "$moje\nastroje"
+    foreach ($ktory in 'hlavny', 'zalozny') {
+        $null = New-SelfSignedCertificate -Subject "CN=ZORA-$ktory" -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm ECDSA_nistP384 -CurveExport CurveName -Type Custom -KeyUsage DigitalSignature -KeyExportPolicy NonExportable
     }
-    $null = New-SelfSignedCertificate -Subject 'CN=ZORA-zalozny' -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm ECDSA_nistP256 -CurveExport CurveName -Type Custom -KeyUsage DigitalSignature -KeyExportPolicy NonExportable
-    $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'hlavny') ''
-    $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'zalozny', '-Kde', 'certifikat') ''
+    $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'hlavny') $nastroj
+    $null = Skript 'vytvor-kluc.ps1' ('-Ktory', 'zalozny') ''
     [IO.File]::WriteAllText($suborKlucov, [IO.File]::ReadAllText("$moje\moje-kluce.txt").Replace("`r", ''))
 
     $env:ZORA_COMMIT = git -C $koren rev-parse HEAD

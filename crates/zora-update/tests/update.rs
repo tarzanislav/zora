@@ -6,13 +6,13 @@ use std::path::PathBuf;
 
 use zora_core::programs::Day;
 use zora_core::release::{Architecture, Version};
-use zora_core::signed::{Keys, PublicKey};
+use zora_core::signed::Keys;
 use zora_update::{Answer, Memory, Updater, address};
 
 #[path = "parts/net.rs"]
 mod net;
 
-use net::toy::{line, new_key, text};
+use net::signer::{Signer, keys_file, pair};
 use net::{Net, PROGRAM, list};
 
 const TODAY: Day = Day(20_810);
@@ -44,7 +44,7 @@ impl Drop for Folder {
 /// ZORA 0.1.0 a stránka jej vydaní.
 struct Bench {
     net: Net,
-    key: PublicKey,
+    signer: &'static Signer,
     keys: Keys,
     data: Folder,
     beside: Folder,
@@ -53,11 +53,11 @@ struct Bench {
 
 impl Bench {
     fn new(name: &str) -> Self {
-        let (key, backup) = (new_key(), new_key());
-        let keys = format!("hlavny: {}\nzalozny: {}", text(&key.0), text(&backup.0));
+        let (signer, backup) = pair();
+        let keys = keys_file(signer.public(), backup.public());
         Self {
             net: Net::default(),
-            key,
+            signer,
             keys: Keys::parse(&keys).unwrap(),
             data: Folder::new(&format!("{name}-konto")),
             beside: Folder::new(&format!("{name}-program")),
@@ -76,7 +76,7 @@ impl Bench {
     }
 
     fn release(&self, version: &str) {
-        self.net.release(&self.key, version);
+        self.net.release(self.signer, version);
     }
 
     /// Koľkokrát sa ZORA od poslednej otázky pripojila.
@@ -122,7 +122,8 @@ fn address_is_fixed() {
 fn without_keys_zora_never_connects() {
     let mut bench = Bench::new("kluce");
     bench.release("0.2.0");
-    bench.keys = Keys::parse("hlavny:\nzalozny:\n").unwrap();
+    let empty = || (String::new(), String::new());
+    bench.keys = Keys::parse(&keys_file(empty(), empty())).unwrap();
     assert_eq!(bench.look(TODAY), NOTHING);
     assert!(bench.look_now().is_err());
     assert!(bench.fetch().is_err());
@@ -233,8 +234,8 @@ fn same_and_older_version_is_nothing_new() {
 fn list_with_a_wrong_signature_is_not_believed() {
     let bench = Bench::new("podpis");
     let good = list("0.2.0");
-    let foreign = line(&new_key(), good.as_bytes());
-    let ours = line(&bench.key, good.as_bytes());
+    let foreign = Signer::new().sign(good.as_bytes());
+    let ours = bench.signer.sign(good.as_bytes());
     let changed = good.replace("0.2.0", "0.2.1");
     let long = " ".repeat(20_000);
     for (list, signature) in [
@@ -281,7 +282,7 @@ fn list_this_zora_cannot_use_is_for_the_person() {
         list("0.2.0").replace(r#""format": 1"#, r#""format": 2, "nove": []"#),
         list("0.2.0").replace("x64", "arm64"),
     ] {
-        bench.net.publish(&bench.key, &list);
+        bench.net.publish(bench.signer, &list);
         assert_eq!(bench.look_now(), Ok(Answer::ByHand), "{list}");
         assert!(bench.fetch().is_err());
     }

@@ -1,6 +1,8 @@
-# Verejné kľúče, podľa ktorých ZORA spozná svoje vydanie. Patria sem oba riadky zo súboru
+# Verejné kľúče, podľa ktorých ZORA spozná svoje vydanie. Patria sem štyri riadky zo súboru
 # moje-kluce.txt, ktorý vlastníkovi zapíše vytvor-kluc.ps1.
-# Kľúč je 128 šestnástkových číslic za dvojbodkou. Kým chýbajú, overenie vždy zlyhá a vydať sa nedá.
-# Súkromný kľúč sem nepatrí nikdy.
-hlavny:
-zalozny:
+# Kľúč P-384 má za dvojbodkou 194 šestnástkových číslic, kľúč SLH-DSA 64. Kým chýbajú, overenie vždy
+# zlyhá a vydať sa nedá. Tajný kľúč sem nepatrí nikdy.
+hlavny-p384:
+hlavny-slhdsa:
+zalozny-p384:
+zalozny-slhdsa:

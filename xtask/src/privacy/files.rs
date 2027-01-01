@@ -7,6 +7,7 @@ const ALLOWED_JSON: &[&str] = &[
     "app/tauri.conf.json",
     "app/capabilities/*.json",
     "crates/zora-core/tests/vzorky/*/*.json",
+    "crates/zora-sign/tests/*/*.json",
 ];
 const ICONS: &str = "app/icons/";
 const UI: &str = "app/ui/";
@@ -14,7 +15,9 @@ const UI: &str = "app/ui/";
 const IMAGES: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "bmp", "webp", "ico", "icns", "tif", "tiff", "heic", "avif", "pdf",
 ];
-const KEYS: &[&str] = &["key", "pem", "pfx", "p12", "snk", "kdbx", "rdp"];
+const KEYS: &[&str] = &[
+    "key", "pem", "pfx", "p12", "snk", "kdbx", "rdp", "kluc", "zaloha",
+];
 const PROGRAMS: &[&str] = &["exe", "dll", "msi", "zip", "7z", "rar", "iso"];
 
 /// Vráti dôvod, prečo súbor do repozitára nepatrí.
@@ -86,6 +89,8 @@ mod tests {
             "docs/logs/a.txt",
             "podpis.key",
             "podpis.pfx",
+            "slhdsa-0123456789abcdef.kluc",
+            "ZORA-podpis/zora-kluce-2027-01-01.zaloha",
             ".env",
             "app/.env.local",
             "Zora.exe",

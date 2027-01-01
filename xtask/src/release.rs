@@ -3,13 +3,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
+use std::io::Read;
 use std::path::Path;
 
 use zora_core::catalog::embedded;
 use zora_core::record::Record;
-use zora_core::release::{LIST, Release, SIGNATURES, SITE, Version};
-use zora_core::signed::{Crypto, Digest, Keys, Signature, open};
+use zora_core::release::{LIST, Release, SIGNATURE, SITE, Version};
+use zora_core::signed::{Digest, Digests, Keys, open};
 use zora_core::stamp::Stamp;
+use zora_core::system::SystemError;
+use zora_sign::{Odtlacok, sha2};
 
 use crate::Outcome;
 use crate::privacy::git;
@@ -18,6 +21,9 @@ use crate::report::{Finding, notice, warning};
 const KEYS: &str = "nastroje/verejne-kluce.txt";
 const CHANGES: &str = "docs/zmeny.md";
 const SAMPLES: &str = "crates/zora-core/tests/vzorky";
+
+/// Dvojice kľúčov v poradí, v akom sú v súbore.
+const NAMES: [&str; 2] = ["hlavná", "záložná"];
 
 /// Verzia z `Cargo.toml`, spoločná pre celý projekt.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -35,17 +41,15 @@ pub fn before_build(root: &Path, tag: &str) -> Result<Outcome, String> {
         samples.get(VERSION),
         &settings.collect(),
     );
-    let crypto = crypto()?;
-    let nothing = (Digest([0; 32]), Signature([0; 64]));
-    for (name, key) in ["hlavný", "záložný"].iter().zip(keys.as_slice()) {
+    for (name, pair) in NAMES.iter().zip(keys.as_slice()) {
         // Preklep v kľúči by sa inak ukázal, až keď ho bude treba.
-        if let Err(error) = crypto.verify(key, &nothing.0, &nothing.1) {
-            findings.push(Finding::in_file(KEYS, format!("{name} kľúč: {error}")));
+        if let Err(error) = pair.check() {
+            findings.push(Finding::in_file(KEYS, format!("{name} dvojica: {error}")));
         }
-        let (_, fingerprint) = crypto
-            .sha256(&mut key.0.as_slice())
-            .map_err(|error| error.to_string())?;
-        notice(&format!("release: {name} kľúč má odtlačok {fingerprint}"));
+        let fingerprint = pair.fingerprint();
+        notice(&format!(
+            "release: {name} dvojica kľúčov má odtlačok {fingerprint}"
+        ));
     }
     if let Some(before) = previous(root, project_version()?)? {
         findings.extend(changed_keys(&before, &keys));
@@ -79,20 +83,21 @@ fn previous(root: &Path, now: Version) -> Result<Option<Previous>, String> {
     Ok(Some(Previous { version, keys }))
 }
 
-/// Zmenu kľúčov ohlási. Bez jediného spoločného by nové vydanie neprijala žiadna staršia ZORA.
+/// Zmenu kľúčov ohlási. Bez jedinej spoločnej dvojice by nové vydanie neprijala žiadna staršia ZORA.
 fn changed_keys(before: &Previous, keys: &Keys) -> Option<Finding> {
     let Previous { version, keys: old } = before;
-    for (name, key) in ["hlavný", "záložný"].iter().zip(old.as_slice()) {
-        if !keys.as_slice().contains(key) {
+    for (name, pair) in NAMES.iter().zip(old.as_slice()) {
+        if !keys.as_slice().contains(pair) {
             warning(&format!(
-                "release: {name} kľúč zo ZORY {version} v tomto vydaní nie je. Ak si ho nemenil, niekto ti \
-                 zmenil {KEYS}"
+                "release: {name} dvojica kľúčov zo ZORY {version} v tomto vydaní nie je. Ak si ju nemenil, \
+                 niekto ti zmenil {KEYS}"
             ));
         }
     }
-    let common = |key| keys.as_slice().contains(key);
+    let common = |pair| keys.as_slice().contains(pair);
     (!old.as_slice().iter().any(common)).then(|| {
-        let message = format!("so ZOROU {version} nie je spoločný ani jeden kľúč, neprijala by ho");
+        let message =
+            format!("so ZOROU {version} nie je spoločná ani jedna dvojica kľúčov, neprijala by ho");
         Finding::in_file(KEYS, message)
     })
 }
@@ -205,7 +210,7 @@ pub fn signed(root: &Path, folder: &Path) -> Result<Outcome, String> {
     let keys = read(root, KEYS)?;
     let commit = git(root, &["rev-list", "-n", "1", &format!("v{VERSION}")])?;
     let previous = previous(root, project_version()?)?;
-    check_signed(folder, &keys, commit.trim(), previous.as_ref(), &*crypto()?)
+    check_signed(folder, &keys, commit.trim(), previous.as_ref())
 }
 
 fn check_signed(
@@ -213,11 +218,10 @@ fn check_signed(
     keys: &str,
     commit: &str,
     previous: Option<&Previous>,
-    crypto: &dyn Crypto,
 ) -> Result<Outcome, String> {
     let bytes = |name| fs::read(folder.join(name)).map_err(|error| format!("{name}: {error}"));
-    let (list, signatures) = (bytes(LIST)?, bytes(SIGNATURES)?);
-    let accept = |keys: &Keys| open::<Release>(crypto, keys, &list, &signatures);
+    let (list, signature) = (bytes(LIST)?, bytes(SIGNATURE)?);
+    let accept = |keys: &Keys| open::<Release>(keys, &list, &signature);
     let release = accept(&Keys::parse(keys)?).map_err(|refusal| format!("{LIST}: {refusal}"))?;
     let mut findings = Vec::new();
     if let Some(Previous { version, keys }) = previous
@@ -228,7 +232,7 @@ fn check_signed(
     }
     for file in &release.files {
         let program = bytes(&file.name)?;
-        if let Err(refusal) = file.check(crypto, program.as_slice()) {
+        if let Err(refusal) = file.check(&Plain, program.as_slice()) {
             findings.push(Finding::general(format!("{}: {refusal}", file.name)));
         }
         let stamp = Stamp::find(&program)?;
@@ -246,31 +250,32 @@ fn read(root: &Path, file: &str) -> Result<String, String> {
     fs::read_to_string(root.join(file)).map_err(|error| format!("{file}: {error}"))
 }
 
-#[cfg(windows)]
-fn crypto() -> Result<Box<dyn Crypto>, String> {
-    Ok(Box::new(zora_win::signature::Cng))
-}
+/// Odtlačky počítané bez Windows, takže sa vydanie dá overiť na každom systéme.
+struct Plain;
 
-#[cfg(not(windows))]
-fn crypto() -> Result<Box<dyn Crypto>, String> {
-    Err("podpis a kľúče vie overiť iba Windows".to_owned())
+impl Digests for Plain {
+    fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError> {
+        let mut bytes = Vec::new();
+        data.read_to_end(&mut bytes)
+            .map_err(|error| SystemError::Other(error.to_string()))?;
+        let mut digest = [0; 32];
+        digest.copy_from_slice(&sha2::Sha256::z(&bytes));
+        Ok((bytes.len() as u64, Digest(digest)))
+    }
 }
 
 #[cfg(test)]
+#[path = "../../crates/zora-core/tests/parts/signer.rs"]
+#[allow(dead_code)]
+mod signer;
+
+#[cfg(test)]
 mod tests {
-    use std::io::Read;
-
-    use zora_core::signed::PublicKey;
-    use zora_core::system::SystemError;
-
+    use super::signer::{Signer, digest, keys_file, text};
     use super::*;
 
     fn keys() -> String {
-        format!(
-            "hlavny: {}\nzalozny: {}\n",
-            "a".repeat(128),
-            "b".repeat(128)
-        )
+        pair('a', 'b')
     }
 
     fn found(tag: &str, keys: &str, changes: &str, samples: Option<&[&str]>) -> Vec<String> {
@@ -291,7 +296,7 @@ mod tests {
         let all: Option<&[&str]> = Some(&["a", "b", "stara"]);
         assert_eq!(found(&tag, &keys(), &changes, all), [""; 0]);
 
-        let unset = "hlavny:\nzalozny:\n";
+        let unset = &unset();
         assert_eq!(found(&tag, unset, &changes, all), [KEYS]);
         for tag in [VERSION, "v9.9.9", "", &format!("{tag}-beta")] {
             assert_eq!(found(tag, &keys(), &changes, all), ["Cargo.toml"]);
@@ -340,10 +345,15 @@ mod tests {
         assert_eq!(count(&other, &keys(), "abc", "v1"), 1);
     }
 
-    /// Kľúče zo samých číslic `main` a `backup`.
+    /// Dvojice zo samých číslic `main` a `backup`. Podpísať sa nimi nedá.
     fn pair(main: char, backup: char) -> String {
-        let key = |digit: char| digit.to_string().repeat(128);
-        format!("hlavny: {}\nzalozny: {}\n", key(main), key(backup))
+        let key = |digit: char, length| digit.to_string().repeat(length);
+        let pair = |digit| (format!("04{}", key(digit, 192)), key(digit, 64));
+        keys_file(pair(main), pair(backup))
+    }
+
+    fn unset() -> String {
+        keys_file(Default::default(), Default::default())
     }
 
     fn before(main: char, backup: char) -> Previous {
@@ -354,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn one_key_may_change_but_never_both() {
+    fn one_pair_may_change_but_never_both() {
         let changed = |main, backup| {
             let keys = Keys::parse(&pair(main, backup)).unwrap();
             changed_keys(&before('a', 'b'), &keys).is_some()
@@ -396,25 +406,12 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// Každý podpis platí a odtlačok je prvý bajt. Skutočný výpočet skúša `zora-win`.
-    struct Agreeable;
-
-    impl Crypto for Agreeable {
-        fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError> {
-            let mut bytes = Vec::new();
-            data.read_to_end(&mut bytes).unwrap();
-            Ok((bytes.len() as u64, Digest([bytes[0]; 32])))
-        }
-
-        fn verify(&self, _: &PublicKey, _: &Digest, _: &Signature) -> Result<bool, SystemError> {
-            Ok(true)
-        }
-    }
-
     #[test]
     fn signed_folder_must_hold_the_listed_program() {
         let folder = std::env::temp_dir().join(format!("zora-vydanie-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
+        let (main, backup) = (Signer::new(), Signer::new());
+        let keys = || keys_file(main.public(), backup.public());
         let program = |tag: &str| {
             format!(
                 "MZ ZORA-PECIATKA\nverzia: {VERSION}\ncommit: abc\nvydanie: {tag}\nadresa: {SITE}\n\
@@ -422,47 +419,53 @@ mod tests {
                 keys()
             )
         };
-        let list = |version: &str, size: usize| {
+        let list = |version: &str, program: &str, size: usize| {
             format!(
                 r#"{{ "format": 1, "druh": "zora-vydanie", "vydane": "2027-01-01",
                 "verzia": "{version}", "subory": [ {{ "nazov": "Zora.exe", "architektura": "x64",
                 "velkost": {size}, "sha256": "{}" }} ] }}"#,
-                "4d".repeat(32)
+                text(&digest(program.as_bytes()))
             )
         };
-        // odtlačok kľúča zo samých „a“ je pri tomto výpočte bajt aa
-        let line = format!("{} {}\n", "aa".repeat(32), "0".repeat(128));
-        fs::write(folder.join(SIGNATURES), line).unwrap();
         let count = |program: &str, list: String, keys: &str, before: Option<&Previous>| {
+            fs::write(folder.join(SIGNATURE), main.sign(list.as_bytes())).unwrap();
             fs::write(folder.join("Zora.exe"), program).unwrap();
             fs::write(folder.join(LIST), list).unwrap();
-            check_signed(&folder, keys, "abc", before, &Agreeable)
-                .map(|outcome| outcome.findings.len())
+            check_signed(&folder, keys, "abc", before).map(|outcome| outcome.findings.len())
+        };
+        let before = |keys: String| Previous {
+            version: Version([0, 0, 0]),
+            keys: Keys::parse(&keys).unwrap(),
         };
         let good = program(&format!("v{VERSION}"));
-        let right = || list(VERSION, good.len());
+        let right = || list(VERSION, &good, good.len());
         assert_eq!(count(&good, right(), &keys(), None), Ok(0));
-        assert_eq!(count(&good, list(VERSION, 1), &keys(), None), Ok(1));
-        assert_eq!(
-            count(&good, list("9.9.9", good.len()), &keys(), None),
-            Ok(1)
-        );
-        assert!(count(&good, right(), "hlavny:\nzalozny:\n", None).is_err());
-        // Predošlá ZORA ho musí prijať tiež: pozná podpísaný kľúč, alebo nie.
-        assert_eq!(
-            count(&good, right(), &keys(), Some(&before('a', 'c'))),
-            Ok(0)
-        );
-        assert_eq!(
-            count(&good, right(), &keys(), Some(&before('c', 'b'))),
-            Ok(1)
-        );
+        let shorter = list(VERSION, &good, good.len() - 1);
+        assert_eq!(count(&good, shorter, &keys(), None), Ok(1));
+        let other = list(VERSION, "MZ", good.len());
+        assert_eq!(count(&good, other, &keys(), None), Ok(1));
+        let version = list("9.9.9", &good, good.len());
+        assert_eq!(count(&good, version, &keys(), None), Ok(1));
+        assert!(count(&good, right(), &unset(), None).is_err());
+        assert!(count(&good, right(), &pair('a', 'b'), None).is_err());
+        // Predošlá ZORA ho musí prijať tiež: pozná dvojicu, ktorá podpísala, alebo nie.
+        let stranger = Signer::new();
+        let knows = before(keys_file(stranger.public(), main.public()));
+        assert_eq!(count(&good, right(), &keys(), Some(&knows)), Ok(0));
+        let (p384, _) = main.public();
+        let half = (p384, stranger.public().1);
+        for keys_before in [
+            keys_file(stranger.public(), backup.public()),
+            // Pozná z nej iba polovicu.
+            keys_file(half, backup.public()),
+        ] {
+            let before = before(keys_before);
+            assert_eq!(count(&good, right(), &keys(), Some(&before)), Ok(1));
+        }
         // Vývojová zostava, hoci riadne podpísaná.
         let built = program("");
-        assert_eq!(
-            count(&built, list(VERSION, built.len()), &keys(), None),
-            Ok(1)
-        );
+        let development = list(VERSION, &built, built.len());
+        assert_eq!(count(&built, development, &keys(), None), Ok(1));
         fs::remove_dir_all(&folder).unwrap();
     }
 

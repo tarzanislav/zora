@@ -8,6 +8,20 @@ use windows_sys::Win32::Security::Cryptography::{
     BCRYPT_HASH_HANDLE, BCRYPT_SHA256_ALG_HANDLE, BCryptCreateHash, BCryptDestroyHash,
     BCryptFinishHash, BCryptHashData,
 };
+use zora_core::signed::{Digest, Digests};
+use zora_core::system::SystemError;
+
+/// Odtlačky, ktoré počíta Windows.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Cng;
+
+impl Digests for Cng {
+    fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError> {
+        let (size, digest) = digest(data)
+            .map_err(|error| SystemError::Other(format!("odtlačok sa nedá spočítať: {error}")))?;
+        Ok((size, Digest(digest)))
+    }
+}
 
 /// Rozpočítaný odtlačok; uvoľní sa sám.
 struct Hash(BCRYPT_HASH_HANDLE);
@@ -33,7 +47,7 @@ pub fn sha256(mut content: impl Read) -> io::Result<String> {
 }
 
 /// Prečíta údaje do konca po častiach a vráti ich veľkosť a odtlačok.
-pub(crate) fn digest(content: &mut dyn Read) -> io::Result<(u64, [u8; 32])> {
+fn digest(content: &mut dyn Read) -> io::Result<(u64, [u8; 32])> {
     let mut hash: BCRYPT_HASH_HANDLE = ptr::null_mut();
     // SAFETY: prvý údaj je stála značka algoritmu, `hash` je miesto na výsledok; nulové ukazovatele
     // znamenajú, že pamäť pridelí Windows a kľúč tento odtlačok nemá.

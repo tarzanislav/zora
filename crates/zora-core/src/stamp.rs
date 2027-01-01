@@ -1,11 +1,35 @@
 //! Pečiatka v programe: verzia, commit, značka vydania, adresa vydaní a kľúče, ktorým verí. V hotovom
 //! `Zora.exe` je ako obyčajný text, takže ju pred podpisom prečíta aj nástroj, ktorý program nespúšťa.
 
+use zora_sign::dvojpodpis::SKUSOBNE_KLUCE;
+
 use crate::release::{SITE, Version};
 use crate::signed::Keys;
 
 /// Súbor s verejnými kľúčmi. Je jediný a zabuduje sa celý.
 const KEYS: &str = include_str!("../../../nastroje/verejne-kluce.txt");
+
+// Tajná časť skúšobných kľúčov je zverejnená. Program, ktorý by im veril, sa nezostaví.
+const _: () = assert!(
+    !contains(KEYS, SKUSOBNE_KLUCE.p384) && !contains(KEYS, SKUSOBNE_KLUCE.slhdsa),
+    "v nastroje/verejne-kluce.txt je verejný skúšobný kľúč"
+);
+
+const fn contains(text: &str, part: &str) -> bool {
+    let (text, part) = (text.as_bytes(), part.as_bytes());
+    let mut start = 0;
+    while start + part.len() <= text.len() {
+        let mut same = 0;
+        while same < part.len() && text[start + same].eq_ignore_ascii_case(&part[same]) {
+            same += 1;
+        }
+        if same == part.len() {
+            return true;
+        }
+        start += 1;
+    }
+    false
+}
 
 /// Commit, z ktorého sa zostavuje. Pozná ho iba zostava na GitHube, inde je prázdny.
 const COMMIT: &str = match option_env!("ZORA_COMMIT") {
@@ -142,7 +166,28 @@ mod tests {
         assert_eq!(stamp.tag, TAG);
         assert_eq!(stamp.site, SITE);
         assert_eq!(stamp.keys, KEYS);
-        embedded_keys().unwrap();
+        // Kľúč s preklepom má správny tvar, neprijal by však nič.
+        for pair in embedded_keys().unwrap().as_slice() {
+            pair.check().unwrap();
+        }
+    }
+
+    #[test]
+    fn public_test_key_would_stop_the_build() {
+        let file = |p384: &str, slhdsa: &str| {
+            format!("# x\nhlavny-p384: {p384}\nhlavny-slhdsa: {slhdsa}\n")
+        };
+        let (p384, slhdsa) = (SKUSOBNE_KLUCE.p384, SKUSOBNE_KLUCE.slhdsa);
+        for (text, part) in [
+            (file(p384, ""), p384),
+            (file("", slhdsa), slhdsa),
+            (file("", &slhdsa.to_uppercase()), slhdsa),
+            (p384.to_owned(), p384),
+        ] {
+            assert!(contains(&text, part), "{text}");
+        }
+        assert!(!contains(&file(&p384[1..], &slhdsa[1..]), p384));
+        assert!(!contains("", slhdsa));
     }
 
     #[test]

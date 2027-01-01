@@ -33,6 +33,7 @@ zora-win.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+zora-sign.workspace = true
 
 [build-dependencies]
 tauri-build.workspace = true

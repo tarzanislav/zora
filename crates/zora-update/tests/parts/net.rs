@@ -6,14 +6,14 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-use zora_core::signed::{Crypto, Digest, PublicKey, Signature};
+use zora_core::signed::{Digest, Digests};
 use zora_core::system::SystemError;
 use zora_update::{GoOn, World};
 
-#[path = "../../../zora-core/tests/parts/toy.rs"]
-pub mod toy;
+#[path = "../../../zora-core/tests/parts/signer.rs"]
+pub mod signer;
 
-use toy::{Toy, line, mix, text};
+use signer::{Plain, Signer, digest, text};
 
 /// Obsah vydaného programu.
 pub const PROGRAM: &[u8] = b"obsah novej ZORY";
@@ -30,13 +30,9 @@ pub struct Net {
     pub swapped: Cell<bool>,
 }
 
-impl Crypto for Net {
+impl Digests for Net {
     fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError> {
-        Toy.sha256(data)
-    }
-
-    fn verify(&self, key: &PublicKey, m: &Digest, s: &Signature) -> Result<bool, SystemError> {
-        Toy.verify(key, m, s)
+        Plain.sha256(data)
     }
 }
 
@@ -46,16 +42,16 @@ impl Net {
         files.insert(path.to_owned(), content.to_owned());
     }
 
-    /// Zverejní zoznam podpísaný týmto kľúčom.
-    pub fn publish(&self, key: &PublicKey, list: &str) {
+    /// Zverejní zoznam podpísaný touto dvojicou.
+    pub fn publish(&self, signer: &Signer, list: &str) {
         self.put("latest/download/zora-vydanie.json", list.as_bytes());
-        let signature = line(key, list.as_bytes());
+        let signature = signer.sign(list.as_bytes());
         self.put("latest/download/zora-vydanie.podpis", signature.as_bytes());
     }
 
     /// Zverejní celé vydanie.
-    pub fn release(&self, key: &PublicKey, version: &str) {
-        self.publish(key, &list(version));
+    pub fn release(&self, signer: &Signer, version: &str) {
+        self.publish(signer, &list(version));
         self.put(&format!("download/v{version}/Zora.exe"), PROGRAM);
     }
 
@@ -118,6 +114,6 @@ pub fn list(version: &str) -> String {
         r#"{{ "format": 1, "druh": "zora-vydanie", "vydane": "2026-12-23", "verzia": "{version}",
         "subory": [ {{ "nazov": "Zora.exe", "architektura": "x64", "velkost": {}, "sha256": "{}" }} ] }}"#,
         PROGRAM.len(),
-        text(&mix(PROGRAM))
+        text(&digest(PROGRAM))
     )
 }

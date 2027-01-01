@@ -11,6 +11,7 @@
 !/app/tauri.conf.json
 !/app/capabilities/*.json
 !/crates/zora-core/tests/vzorky/*/*.json
+!/crates/zora-sign/tests/*/*.json
 
 # Záznamy z behov
 *.log
@@ -40,6 +41,8 @@ logs/
 *.p12
 *.snk
 *.kdbx
+*.kluc
+*.zaloha
 
 # Editory a systém
 .idea/

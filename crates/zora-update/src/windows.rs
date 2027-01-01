@@ -5,10 +5,10 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use zora_core::signed::{Crypto, Digest, PublicKey, Signature};
+use zora_core::signed::{Digest, Digests};
 use zora_core::system::SystemError;
 use zora_win::diagnostics::keep_own;
-use zora_win::signature::Cng;
+use zora_win::hash::Cng;
 use zora_win::{download, files};
 
 use crate::{GoOn, World, address};
@@ -25,18 +25,9 @@ fn place(path: &str) -> Result<(&'static str, String), String> {
     Ok((host, format!("{start}/{path}")))
 }
 
-impl Crypto for ThisWorld {
+impl Digests for ThisWorld {
     fn sha256(&self, data: &mut dyn Read) -> Result<(u64, Digest), SystemError> {
         Cng.sha256(data)
-    }
-
-    fn verify(
-        &self,
-        key: &PublicKey,
-        message: &Digest,
-        signature: &Signature,
-    ) -> Result<bool, SystemError> {
-        Cng.verify(key, message, signature)
     }
 }
 

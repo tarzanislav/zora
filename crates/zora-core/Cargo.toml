@@ -17,6 +17,7 @@ skusobny-server = []
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+zora-sign.workspace = true
 
 [lints]
 workspace = true

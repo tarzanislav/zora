@@ -16,6 +16,7 @@ publish = false
 [workspace.dependencies]
 zora-core = { path = "crates/zora-core" }
 zora-helper = { path = "crates/zora-helper" }
+zora-sign = { path = "crates/zora-sign" }
 zora-update = { path = "crates/zora-update" }
 zora-watch = { path = "crates/zora-watch" }
 zora-win = { path = "crates/zora-win" }
@@ -40,3 +41,7 @@ lto = true
 strip = true
 # Pretečenie čísla má program zastaviť, nie potichu pokračovať so zlou hodnotou.
 overflow-checks = true
+
+# Podpis SLH-DSA je státisíce odtlačkov. Bez optimalizácie by skúšky trvali minúty.
+[profile.dev.package.zora-sign]
+opt-level = 3

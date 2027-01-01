@@ -3700,6 +3700,7 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "zora-core",
+ "zora-sign",
  "zora-win",
 ]
 
@@ -3802,6 +3803,7 @@ dependencies = [
  "tauri-build",
  "zora-core",
  "zora-helper",
+ "zora-sign",
  "zora-update",
  "zora-watch",
  "zora-win",
@@ -3822,6 +3824,7 @@ version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+ "zora-sign",
 ]
 
 [[package]]
@@ -3835,12 +3838,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "zora-sign"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "zora-signer"
+version = "0.0.1"
+dependencies = [
+ "zora-core",
+ "zora-sign",
+ "zora-win",
+]
+
+[[package]]
 name = "zora-update"
 version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
  "zora-core",
+ "zora-sign",
  "zora-win",
 ]
 

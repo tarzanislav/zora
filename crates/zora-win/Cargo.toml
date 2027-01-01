@@ -9,6 +9,10 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+# Iba pre nástroj vlastníka (crates/zora-signer): zaobchádzanie s tajnými kľúčmi. Zora.exe ju nemá.
+[features]
+kluce = []
+
 [target.'cfg(windows)'.dependencies]
 zora-core.workspace = true
 # Iba to, na čo iné rozhranie nie je: odobratie a vrátenie balíkov aplikácií (src/packages.rs), WMI pre

@@ -17,9 +17,9 @@ use std::path::{Path, PathBuf};
 
 use zora_core::programs::Day;
 use zora_core::release::{
-    Architecture, LIST, Release, ReleaseFile, SIGNATURES, SITE, Version, newer,
+    Architecture, LIST, Release, ReleaseFile, SIGNATURE, SITE, Version, newer,
 };
-use zora_core::signed::{Crypto, Keys, MAX_LIST, MAX_SIGNATURES, Refusal};
+use zora_core::signed::{Digests, Keys, MAX_LIST, Refusal, SIGNATURE_SIZE};
 
 pub use memory::Memory;
 
@@ -27,7 +27,7 @@ pub use memory::Memory;
 pub type GoOn<'a> = &'a dyn Fn() -> bool;
 
 /// Čo treba od siete a od Windows.
-pub trait World: Crypto {
+pub trait World: Digests {
     /// Stiahne z adresy vydaní malý súbor, najviac `max` bajtov.
     fn small(&self, path: &str, max: usize, go_on: GoOn<'_>) -> Result<Vec<u8>, String>;
 
@@ -111,15 +111,8 @@ impl Updater<'_> {
             self.world.small(&path, max, go_on)
         };
         let list = get(LIST, MAX_LIST)?;
-        let signatures = get(SIGNATURES, MAX_SIGNATURES)?;
-        let accepted = newer(
-            self.world,
-            self.keys,
-            &list,
-            &signatures,
-            self.running,
-            memory.seen,
-        );
+        let signature = get(SIGNATURE, SIGNATURE_SIZE)?;
+        let accepted = newer(self.keys, &list, &signature, self.running, memory.seen);
         let (answer, release) = match accepted {
             Ok(release) if self.file(&release).is_none() => (Answer::ByHand, None),
             Ok(release) => (Answer::New(release.version), Some(release)),

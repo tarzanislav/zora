@@ -6,7 +6,7 @@ use std::io::Read;
 use serde::{Deserialize, Serialize};
 
 use crate::programs::Day;
-use crate::signed::{Content, Crypto, Digest, Keys, Refusal, open};
+use crate::signed::{Content, Digest, Digests, Keys, Refusal, open};
 
 /// Kde sú vydania. Adresa je v programe napevno a je aj v jeho pečiatke, takže zostavu s inou
 /// prezradí `xtask verify-exe`.
@@ -20,8 +20,8 @@ pub const SITE: &str = "https://localhost/zora/releases";
 /// Názov zoznamu pri vydaní.
 pub const LIST: &str = "zora-vydanie.json";
 
-/// Názov súboru s podpismi zoznamu.
-pub const SIGNATURES: &str = "zora-vydanie.podpis";
+/// Názov súboru s podpisom zoznamu.
+pub const SIGNATURE: &str = "zora-vydanie.podpis";
 
 /// Podpísaný opis jedného vydania.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -70,6 +70,7 @@ pub enum Architecture {
 
 impl Content for Release {
     const KIND: &'static str = "zora-vydanie";
+    const CONTEXT: &'static str = "ZORA vydanie v1";
 
     fn check(&self) -> Result<(), &'static str> {
         if self.files.is_empty() {
@@ -101,14 +102,13 @@ fn is_program_name(name: &str) -> bool {
 /// Overí zoznam a prijme ho, iba keď je v ňom vyššia verzia než `running` a nie je nižšia než `seen`,
 /// najvyššia, akú ZORA doteraz v podpísanom zozname videla.
 pub fn newer(
-    crypto: &dyn Crypto,
     keys: &Keys,
     list: &[u8],
-    signatures: &[u8],
+    signature: &[u8],
     running: Version,
     seen: Option<Version>,
 ) -> Result<Release, Refusal> {
-    let release: Release = open(crypto, keys, list, signatures)?;
+    let release: Release = open(keys, list, signature)?;
     if release.version <= running {
         return Err(Refusal::NotNewer);
     }
@@ -120,9 +120,9 @@ pub fn newer(
 
 impl ReleaseFile {
     /// Overí obsah súboru. Z dlhšieho prečíta najviac o bajt viac, než má mať.
-    pub fn check(&self, crypto: &dyn Crypto, data: impl Read) -> Result<(), Refusal> {
+    pub fn check(&self, digests: &dyn Digests, data: impl Read) -> Result<(), Refusal> {
         let limit = self.size.saturating_add(1);
-        if crypto.sha256(&mut data.take(limit))? == (self.size, self.sha256) {
+        if digests.sha256(&mut data.take(limit))? == (self.size, self.sha256) {
             Ok(())
         } else {
             Err(Refusal::DifferentFile)

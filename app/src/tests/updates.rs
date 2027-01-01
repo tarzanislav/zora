@@ -3,13 +3,13 @@
 use tauri::ipc::Channel;
 use zora_core::programs::Day;
 use zora_core::release::Architecture;
-use zora_core::signed::{Keys, PublicKey};
+use zora_core::signed::Keys;
 use zora_update::Memory;
 
 use super::*;
 use crate::updates::{Forbidden, Look, look, state, waits};
 use net::Net;
-use net::toy::{new_key, text};
+use net::signer::{Signer, keys_file, pair};
 
 #[path = "../../../crates/zora-update/tests/parts/net.rs"]
 #[allow(dead_code)]
@@ -19,7 +19,7 @@ mod net;
 struct Window {
     bench: Bench,
     net: Net,
-    key: PublicKey,
+    signer: &'static Signer,
     keys: Keys,
     work: Work,
     forbidden: Forbidden,
@@ -27,12 +27,12 @@ struct Window {
 
 impl Window {
     fn new(name: &str) -> Self {
-        let (key, backup) = (new_key(), new_key());
-        let keys = format!("hlavny: {}\nzalozny: {}", text(&key.0), text(&backup.0));
+        let (signer, backup) = pair();
+        let keys = keys_file(signer.public(), backup.public());
         let window = Self {
             bench: Bench::new(name),
             net: Net::default(),
-            key,
+            signer,
             keys: Keys::parse(&keys).unwrap(),
             work: Work::default(),
             forbidden: Forbidden::default(),
@@ -53,7 +53,7 @@ impl Window {
             "arm64"
         };
         let list = net::list("9.0.0").replace("x64", processor);
-        self.net.publish(&self.key, &list);
+        self.net.publish(self.signer, &list);
     }
 
     fn look(&self, asked: bool) -> Result<Look, String> {
@@ -90,7 +90,7 @@ fn window_tells_about_the_new_version() {
     // Keď niet čo oznámiť, odpoveď dostane iba ten, kto sa pýtal.
     let running = env!("CARGO_PKG_VERSION");
     let list = net::list(running);
-    window.net.publish(&window.key, &list);
+    window.net.publish(window.signer, &list);
     Memory::change(&window.bench.data.0, |memory| memory.seen = None).unwrap();
     let look = window.look(true).unwrap();
     assert_eq!(
