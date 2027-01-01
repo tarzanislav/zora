@@ -449,6 +449,7 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 - Podpis nehovorí, že program nemá chybu. Commit a značku v programe napísala zostava na GitHube; kto by ju ovládol, napísal by hocijaké, preto vlastník skúša práve ten súbor, ktorý podpisuje. To isté platí pre `Zora-podpis.exe`: odtlačok a commit zastavia výmenu súboru aj nepreskúmanú zmenu v repozitári, nie však ovládnutú zostavu na GitHube ani chybu, ktorú kontrola prehliadla.
 - Ukradnutej dvojici verí staršia ZORA, kým ju človek nevymení; kto ňou podpíše zoznam s vysokým číslom verzie, zastaví tým, čo ho videli, aj ďalšie oznámenia.
+- Kým je hardvérový kľúč zasunutý a odomknutý PIN-om, cudzí program pod kontom vlastníka by ním vedel podpísať aj niečo iné. Bráni tomu dotyk pri každom podpise, ak ho zariadenie vie, a to, že sa kľúč po podpise hneď vyberie.
 - Kým je aj kľúč P-384 iba v súbore (náhradné riešenie bez hardvérového kľúča), vydanie podpíše každý, kto ovládne konto vlastníka.
 - DPAPI chráni súbor pred iným kontom a pred ukradnutým diskom, nie pred programom, ktorý beží pod kontom vlastníka. Kópie tajných hodnôt v registroch procesora a na zásobníku sa prepísať nedajú.
 - Kontroluje sa iba nadväznosť na predošlé vydanie. Kto preskočil vydanie, v ktorom sa menili kľúče, môže potrebovať ručné stiahnutie; pravidlo v [docs/vydanie.md](vydanie.md) tomu predchádza.

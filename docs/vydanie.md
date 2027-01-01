@@ -72,7 +72,7 @@ Značka spustí na GitHube úlohu „Vydanie“. Tá všetko skontroluje, zostav
 2. Vyskúšaj ho na skúšobnom počítači.
 3. Zasuň hlavný kľúč a spusti `powershell -ExecutionPolicy Bypass -File podpis-vydanie.ps1 -Ktory hlavny`.
 4. Skript sa zastaví a čaká na tvoje rozhodnutie. Porovnaj oba odtlačky s papierom a commit so značkou na GitHube. **Sedí všetko:** napíš číslo verzie. **Nesedí čokoľvek:** stlač iba Enter a nič sa nepodpíše.
-5. Zadaj PIN, ktorý si vypýta Windows.
+5. Zadaj PIN, ktorý si vypýta Windows, a keď skript skončí, hardvérový kľúč hneď vyber.
 6. Spusti `powershell -ExecutionPolicy Bypass -File over-vydanie.ps1`; iba pri úplne prvom vydaní pridaj na koniec `-Prve`. Trvá to niekoľko sekúnd.
 7. Skript má napísať „V PORIADKU“ a SHA-256 programu. Porovnaj ho so súborom `SHA256SUMS.txt`, ktorý ku konceptu pridal GitHub. Keď je rovnaký, pridaj ku konceptu súbory `zora-vydanie.json` a `zora-vydanie.podpis` a stlač „Publish release“. Pri čomkoľvek inom nič nezverejňuj.
 8. Skopíruj `Zora.exe` z priečinka `vydanie` do `ZORA-podpis`, starý prepíš.

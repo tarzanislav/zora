@@ -196,24 +196,6 @@ jobs:
               exit 1
             fi
           done
-      # Kľúče sú skúšobné, vzniknú v behu a na konci sa zmažú. Hardvérový kľúč zastúpi úložisko Windows.
-      # Ide pred skúškami, ktoré menia Windows: po nich sa na tom istom stroji každý PowerShell
-      # spúšťa dvadsať sekúnd (príčina zatiaľ nie je známa).
-      - name: Nástroj a skripty vlastníka
-        env:
-          ZORA_ALLOW_SYSTEM_CHANGES: "1"
-        run: |
-          cargo test -p zora-signer --locked -- --ignored --nocapture --test-threads=1 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      # Bez OpenSSL 3.5 to skúška povie a platí iba uložený podpis od OpenSSL v crates/zora-sign/tests.
-      - name: Nezávislý rozhodca OpenSSL
-        run: |
-          cargo test -p zora-sign --locked --test rozhodca -- --ignored --nocapture 2>&1 \
-            | sed -E -f .github/anotacie.sed
-      - name: Čas overenia podpisu
-        run: |
-          cargo test --release -p zora-sign --locked --lib cas_ -- --nocapture --test-threads=1 \
-            | sed -nE 's/^test [^ ]+ \.\.\. (.*(ECDSA|SLH-DSA).*)$/::notice title=Čas podpisu::\1/p'
       # Stroj je jednorazový, po skončení úlohy zanikne. Inde sa tieto skúšky odmietnu spustiť.
       - name: Skúšky, ktoré menia Windows
         env:
@@ -248,6 +230,35 @@ jobs:
         env:
           ZORA_ALLOW_SYSTEM_CHANGES: "1"
         run: ./app/tests/disk.ps1 -Zora target/release/Zora.exe -Cli target/debug/zora-cli.exe
+
+  # Zvlášť: skripty vlastníka sa tu spustia vyše stokrát a PowerShell na tomto stroji štartuje pomaly.
+  podpis:
+    name: Podpis vydania na Windows 11 (ARM)
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Kľúče sú skúšobné, vzniknú v behu a na konci sa zmažú. Hardvérový kľúč zastúpi úložisko Windows.
+      - name: Nástroj a skripty vlastníka
+        env:
+          ZORA_ALLOW_SYSTEM_CHANGES: "1"
+        run: |
+          cargo test -p zora-signer --locked -- --ignored --nocapture --test-threads=1 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      # Bez OpenSSL 3.5 to skúška povie a platí iba uložený podpis od OpenSSL v crates/zora-sign/tests.
+      - name: Nezávislý rozhodca OpenSSL
+        run: |
+          cargo test -p zora-sign --locked --test rozhodca -- --ignored --nocapture 2>&1 \
+            | sed -E -f .github/anotacie.sed
+      - name: Čas overenia podpisu
+        run: |
+          cargo test --release -p zora-sign --locked --lib cas_ -- --nocapture --test-threads=1 \
+            | sed -nE 's/^test [^ ]+ \.\.\. (.*(ECDSA|SLH-DSA).*)$/::notice title=Čas podpisu::\1/p'
 
   # Zvlášť, aby sa skúšky okna zmestili do svojho limitu. Poradie má dôvod, pozri poslednú skúšku.
   profil:
