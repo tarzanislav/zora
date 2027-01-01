@@ -124,7 +124,10 @@ fn run(command: &mut Command, input: &str) -> Result<String, String> {
 fn script(program: &str, name: &str, args: &[&str], input: &str) -> Result<String, String> {
     let path = home().join("nastroje").join(name);
     let path = path.to_str().unwrap();
-    shell(program, &[&["-File", path], args].concat(), input)
+    let start = Instant::now();
+    let result = shell(program, &[&["-File", path], args].concat(), input);
+    println!("{program} {name} {args:?}: {:.1?}", start.elapsed());
+    result
 }
 
 /// Skript sa zastavil a v dôvode je toto slovo. Bez medzier: PowerShell dlhú chybu zalomí kdekoľvek.

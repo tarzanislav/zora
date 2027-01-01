@@ -1,0 +1,40 @@
+name: Dočasné meranie skriptov
+
+on:
+  push:
+    branches: ['skuska/dvojpodpis']
+    paths: ['.github/workflows/docasne.yml', 'crates/zora-signer/**', 'nastroje/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docasne
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+  ZORA_ALLOW_SYSTEM_CHANGES: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  skripty:
+    name: Skripty
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && cargo test -p zora-signer --locked --no-run
+      - name: Konzola
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: cargo test -p zora-signer --locked --test windows password -- --ignored --nocapture
+      - name: Skripty
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: cargo test -p zora-signer --locked --test windows release -- --ignored --nocapture
