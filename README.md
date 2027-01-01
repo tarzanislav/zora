@@ -107,6 +107,8 @@ cargo xtask all           súkromie a katalóg
 | `catalog/` | katalóg nastavení, šablóny a zoznamy programov a aplikácií |
 | `crates/zora-core` | jadro nezávislé od systému: katalóg, šablóny a návrh, porovnanie pred a po, plán zmien, vykonanie, záznam a vrátenie |
 | `crates/zora-win` | jediné miesto s volaniami Windows |
+| `crates/zora-sign` | dva podpisy vydania; moduly sú bez zmeny prevzaté z vlastného projektu |
+| `crates/zora-signer` | `Zora-podpis.exe`, samostatný nástroj vlastníka na podpis vydania; `Zora.exe` ho nemá |
 | `crates/zora-helper` | rozdelenie práce medzi okno a skrytú časť s právami správcu, ich reč, záznamy a inštalácia programov |
 | `crates/zora-update` | zistenie a stiahnutie novej verzie (zatiaľ prázdne) |
 | `crates/zora-watch` | Dohľad vývojovej verzie a spoločný zápis do priečinka `logy` |

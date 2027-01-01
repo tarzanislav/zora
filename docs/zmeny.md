@@ -143,3 +143,5 @@
 - Ďalšie spustenie Dohľadu dočíta, čo sa stalo medzitým: udalosti od poslednej, reštart a rozdiel oproti uloženej snímke. V počítači sa kvôli tomu po štarte nespúšťa nič.
 - Okno v hlavičke a v Nastaveniach povie, že Dohľad beží. „Zmazať denníky“ zmaže aj jeho súbory.
 - Podrobný denník si dôležité riadky, stav pred prvou zmenou a pred reštartom vynúti na disk, takže ostanú aj po výpadku prúdu; okno na pomalý disk nečaká. V hlavičke má čas od štartu Windows, podľa ktorého sa spojí s Dohľadom.
+- Silnejší podpis vydania: každé má dva podpisy naraz, ECDSA P-384 a SLH-DSA-SHA2-128s, a ZORA ho prijme, iba keď sedia oba. Druhý z nich má odolať aj kvantovému počítaču. Overenie trvá niekoľko tisícin sekundy a v okne ho nepoznať.
+- Vlastník má na podpis samostatný nástroj `Zora-podpis.exe`: kľúč v súbore chránenom Windowsom, zálohu na USB pod heslom, jej obnovu a zloženie oboch podpisov. Skripty spustia iba nástroj, ktorý vlastník schválil podľa odtlačku, a hotové vydanie overia dvoma nezávislými výpočtami. Návod na vydanie hovorí aj to, čo robiť po strate kľúča alebo počítača.

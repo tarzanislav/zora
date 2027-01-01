@@ -423,22 +423,36 @@ Volania Windows sú iba v `crates/zora-win`, všade inde je `unsafe` zakázané.
 
 ## Podpísané vydanie
 
-- **Vydanie opisuje `zora-vydanie.json`**: druh zoznamu, deň, verzia a pri každom súbore procesor, veľkosť a SHA-256. V `zora-vydanie.podpis` je na riadku odtlačok verejného kľúča a podpis ECDSA P-256 zo surových bajtov zoznamu. Počíta ho Windows (CNG), rozhoduje `crates/zora-core/src/signed.rs` a `release.rs`.
-- **Overuje sa v pevnom poradí:** veľkosť (najviac 16 KB) → podpis → až potom JSON → druh → formát → verzia vyššia než tá, ktorá beží, a nie nižšia než najvyššia, akú už ZORA videla → veľkosť a odtlačok súboru. Neznáme, opakované alebo chýbajúce pole je chyba. Novší formát znamená „stiahni ručne“. Poradie zoznamov určuje verzia, hodiny vlastníka o ničom nerozhodujú.
-- **Dva kľúče**, hlavný a záložný, stačí podpis jedného. Verejné sú v `nastroje/verejne-kluce.txt` a zabudujú sa do programu. Kým nie sú nastavené oba, neplatí žiadny podpis a vydanie sa nedá zostaviť.
-- **Súkromné kľúče** má iba vlastník v dvoch zariadeniach. Nie sú na GitHube, v repozitári ani v skriptoch; skúšobný vznikne pri každej skúške nanovo na jednorazovom stroji.
-- **Pečiatka v programe** hovorí verziu, commit, značku vydania, adresu vydaní a oba kľúče. Značku dostane iba zostava z `vydanie.yml`. Vývojovú ani skúšobnú zostavu skript vlastníka nepodpíše a `xtask verify-exe` stráži, že bežný program nehľadá nové verzie inde než na stránke projektu.
+- **Vydanie opisuje `zora-vydanie.json`**: druh zoznamu, deň, verzia a pri každom súbore procesor, veľkosť a SHA-256. V `zora-vydanie.podpis` sú dva podpisy tých istých bajtov, ECDSA P-384 a SLH-DSA-SHA2-128s. Počíta ich `crates/zora-sign`, rozhoduje `crates/zora-core/src/signed.rs` a `release.rs`. SHA-256 samotného súboru počíta Windows (CNG).
+- **Platia iba oba naraz.** Podpis P-384 stojí na eliptickej krivke, SLH-DSA (FIPS 205) iba na odtlačku SHA-256, ktorý má odolať aj kvantovému počítaču. Kým drží aspoň jeden z nich, podpis sa bez kľúčov vyrobiť nedá. Cesta s jedným podpisom v kóde nie je.
+- **Podpisuje sa aj účel:** pred zoznamom je `ZORA vydanie v1` a koniec riadka. Podpis na iný účel, napríklad budúci `ZORA programy v1`, za vydanie neprejde.
+- **Súbor podpisu má jediný možný tvar:** tri riadky v danom poradí a presne 10 722 bajtov. Komentár, medzera, iné konce riadkov, veľké číslice, riadok navyše či iný zápis toho istého sú chyba.
+- **Overuje sa v pevnom poradí:** veľkosť (zoznam najviac 16 KB, podpis najviac svoju presnú dĺžku) → oba podpisy nad surovými bajtmi → až potom JSON → druh → formát → obsah → verzia vyššia než tá, ktorá beží, a nie nižšia než najvyššia, akú už ZORA videla → veľkosť a odtlačok súboru. Neznáme, opakované alebo chýbajúce pole je chyba. Novší formát znamená „stiahni ručne“. Poradie zoznamov určuje verzia, hodiny vlastníka o ničom nerozhodujú.
+- **Dve dvojice kľúčov**, hlavná a záložná. Platí podpis ktoroukoľvek celou dvojicou, nikdy nie polovica z jednej a polovica z druhej. Kľúč SLH-DSA smú mať spoločný, P-384 nie. Verejné sú v `nastroje/verejne-kluce.txt` a zabudujú sa do programu. Kým nie sú nastavené všetky, neplatí žiadny podpis a vydanie sa nedá zostaviť. S verejným skúšobným kľúčom, ktorého tajná časť je zverejnená, sa program nepreloží.
+- **Tajné kľúče** má iba vlastník: P-384 v dvoch hardvérových kľúčoch, SLH-DSA v súbore, ktorý Windows zašifroval pre jeho konto (DPAPI) a ktorý otvorí iba to konto. Záloha je na inom disku pod heslom (AES-256-GCM, kľúč cez PBKDF2-HMAC-SHA-256 s miliónom krokov, počíta ich Windows). Nič z toho nie je na GitHube, v repozitári ani v skriptoch; skúšobné kľúče vzniknú pri každej skúške nanovo.
+- **`Zora-podpis.exe`** (`crates/zora-signer`) je samostatný nástroj vlastníka, `Zora.exe` ho nemá a na ničom z neho nezávisí. Tajnú hodnotu nevypíše ani v chybe, na príkazovom riadku ju neprijme, po použití ju v pamäti prepíše, existujúci súbor neprepíše a do priečinka s repozitárom kľúč neuloží. Hotový podpis vydá, iba keď ho prijme kód ZORY.
+- **Pečiatka v programe** hovorí verziu, commit, značku vydania, adresu vydaní a verejné kľúče. Značku dostane iba zostava z `vydanie.yml`. Vývojovú ani skúšobnú zostavu skript vlastníka nepodpíše a `xtask verify-exe` stráži, že bežný program nehľadá nové verzie inde než na stránke projektu.
 - **Vydanie sa zostavuje iba zo značky** v hlavnej vetve, bez medzipamäte. Právo zapisovať má jediná úloha, v ktorej nie je kód z repozitára ani cudzia akcia, a výsledkom je koncept.
 
 | Kto a čo skúsi | Čo tomu bráni |
 |---|---|
 | Ovládne GitHub a zverejní vlastný program | ZORA ho bez podpisu vlastníka neprijme. Vlastník podpisuje iba súbor, ktorý sám vyskúšal; skript mu ukáže verziu a commit. |
-| Zapíše do repozitára a vymení jeden z verejných kľúčov, aby sa ním dalo podpísať až ďalšie vydanie | Skripty porovnajú oba kľúče v programe s vlastníkovou kópiou mimo repozitára a pri rozdiele sa zastavia. Zmenu oproti predošlej značke ohlási aj `xtask release`. |
-| Zmení v repozitári samotné skripty | Vlastník spúšťa svoju kópiu; spustené odinakiaľ sa samy zastavia. |
-| Omylom sa vymenia oba kľúče naraz | `over-vydanie.ps1` overí podpis aj kľúčmi z predošlého `Zora.exe` a `xtask` kľúčmi z predošlej značky. Vydanie, ktoré by staršie ZORY neprijali, neprejde. |
+| Zapíše do repozitára a vymení niektorý z verejných kľúčov, aby sa ním dalo podpísať až ďalšie vydanie | Skripty porovnajú všetky kľúče v programe s vlastníkovou kópiou mimo repozitára a pri rozdiele sa zastavia. Zmenu oproti predošlej značke ohlási aj `xtask release`. |
+| Zmení v repozitári samotné skripty alebo nástroj | Vlastník spúšťa svoju kópiu; skripty spustené odinakiaľ sa samy zastavia. Nástroj schváli raz podľa odtlačku a commitu, ktorý prešiel nezávislou kontrolou, a skripty potom iný nespustia. |
+| Zavírí počítač vlastníka | Druhý podpis by urobiť vedel, prvý nie: kľúč P-384 je v zariadení, ktoré pýta PIN, prípadne dotyk. Podvrhnúť by mohol iba to, čo vlastník práve podpisuje; preto sa vydanie pred zverejnením skúša na inom počítači. |
+| Ukradne počítač, súbor s kľúčom alebo zálohu | Bez hardvérového kľúča mu nestačia. Súbor na inom počítači ani v inom konte otvoriť nejde, záloha má heslo aspoň z 12 znakov. |
+| Ukradne hardvérový kľúč | Potrebuje aj PIN a súbor z počítača. |
+| Omylom sa vymenia obe dvojice naraz | `over-vydanie.ps1` zistí, či dvojicu, ktorá podpísala, pozná aj predošlé `Zora.exe`, a `xtask` overí podpis kľúčmi z predošlej značky. Vydanie, ktoré by predošlá ZORA neprijala, neprejde. |
 | Zverejní sa iný súbor než ten, ktorý sa podpísal | Úloha „Overenie vydania“ po zverejnení stiahne súbory z tej istej adresy ako ZORA a overí ich jej kódom. |
 
-**Čo to nezaručí:** podpis nehovorí, že program nemá chybu. Commit a značku v programe napísala zostava na GitHube; kto by ju ovládol, napísal by hocijaké, preto vlastník skúša práve ten súbor, ktorý podpisuje. Uniknutému kľúču verí staršia ZORA, kým ju človek nevymení; kto ním podpíše zoznam s vysokým číslom verzie, zastaví tým, čo ho videli, aj ďalšie oznámenia. Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
+**Čo to nezaručí:**
+
+- Podpis nehovorí, že program nemá chybu. Commit a značku v programe napísala zostava na GitHube; kto by ju ovládol, napísal by hocijaké, preto vlastník skúša práve ten súbor, ktorý podpisuje. To isté platí pre `Zora-podpis.exe`: odtlačok a commit zastavia výmenu súboru aj nepreskúmanú zmenu v repozitári, nie však ovládnutú zostavu na GitHube ani chybu, ktorú kontrola prehliadla.
+- Ukradnutej dvojici verí staršia ZORA, kým ju človek nevymení; kto ňou podpíše zoznam s vysokým číslom verzie, zastaví tým, čo ho videli, aj ďalšie oznámenia.
+- Kým je aj kľúč P-384 iba v súbore (náhradné riešenie bez hardvérového kľúča), vydanie podpíše každý, kto ovládne konto vlastníka.
+- DPAPI chráni súbor pred iným kontom a pred ukradnutým diskom, nie pred programom, ktorý beží pod kontom vlastníka. Kópie tajných hodnôt v registroch procesora a na zásobníku sa prepísať nedajú.
+- Kontroluje sa iba nadväznosť na predošlé vydanie. Kto preskočil vydanie, v ktorom sa menili kľúče, môže potrebovať ručné stiahnutie; pravidlo v [docs/vydanie.md](vydanie.md) tomu predchádza.
+- Kto môže prepísať `Zora.exe` na počítači, vymení aj kľúče v ňom.
 
 ## Nová verzia
 
@@ -453,8 +467,8 @@ Okno novú verziu iba oznámi, na požiadanie stiahne a overí. **Súbor vymení
 
 | Kto a čo skúsi | Čo tomu bráni |
 |---|---|
-| Ovládne GitHub alebo účet projektu | Bez kľúča vlastníka nevyrobí zoznam, ktorému ZORA uverí. Stránka „Čo je nové“ podpísaná nie je, tam vie napísať čokoľvek. |
-| Podvrhne odpoveď v sieti, pošle iný, skrátený alebo nekonečný súbor | Spojenie musí mať dôveryhodný certifikát. Zoznam má najviac 16 KB, podpisy 2 KB a každý z nich polminúty; program má presnú dĺžku a odtlačok z podpísaného zoznamu. |
+| Ovládne GitHub alebo účet projektu | Bez kľúčov vlastníka nevyrobí zoznam, ktorému ZORA uverí. Stránka „Čo je nové“ podpísaná nie je, tam vie napísať čokoľvek. |
+| Podvrhne odpoveď v sieti, pošle iný, skrátený alebo nekonečný súbor | Spojenie musí mať dôveryhodný certifikát. Zoznam má najviac 16 KB, podpis 10 722 bajtov a každý z nich polminúty; program má presnú dĺžku a odtlačok z podpísaného zoznamu. |
 | Podsunie starý, riadne podpísaný zoznam s verziou, ktorá má známu chybu | Verzia musí byť vyššia než tá, ktorá beží, a nie nižšia než najvyššia, akú už konto videlo. |
 | Zablokuje sieť alebo stále posiela posledný zoznam, ktorý ZORA pozná | Zabrániť sa tomu nedá. Výpadok ZORA nehlási, aby nevyrušovala; kedy sa jej to naposledy podarilo, je v Nastaveniach. |
 | Ovládne stránku okna | Vie spustiť zisťovanie, stiahnutie podpísanej verzie, vypnúť zisťovanie a otvoriť jednu pevnú adresu. Verziu, adresu ani priečinok neurčí. |
