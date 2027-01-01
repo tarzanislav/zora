@@ -37,7 +37,7 @@ Programu `Zora-podpis.exe` dávaš do rúk tajný kľúč, preto si najprv over,
 
 1. Otvor `ZORA-podpis\nastroje`, klikni pravým tlačidlom na prázdne miesto a vyber „Otvoriť v termináli“. Sem píš všetky príkazy z tohto návodu.
 2. Zasuň iba hlavný kľúč a spusti `powershell -ExecutionPolicy Bypass -File vytvor-kluc.ps1 -Ktory hlavny`.
-3. Skript sa prvý raz opýta na odtlačok nástroja. Napíš aspoň prvých 16 znakov z papiera. Keď nesedí, skript skončí; nástroj nepoužívaj a stiahni ho znova.
+3. Skript sa prvý raz opýta na odtlačok nástroja. Vlož celý zo stránky na GitHube, alebo napíš z papiera aspoň prvých 16 znakov. Keď nesedí, skript skončí; nástroj nepoužívaj a stiahni ho znova.
 4. Klávesom Enter potvrď vytvorenie kľúča a zadaj PIN, ktorý si vypýta Windows.
 5. Vymeň hlavný kľúč za záložný a spusti `powershell -ExecutionPolicy Bypass -File vytvor-kluc.ps1 -Ktory zalozny`.
 6. Oba odtlačky dvojíc, ktoré skript ukázal, si opíš na papier.
@@ -74,7 +74,7 @@ Značka spustí na GitHube úlohu „Vydanie“. Tá všetko skontroluje, zostav
 4. Skript sa zastaví a čaká na tvoje rozhodnutie. Porovnaj oba odtlačky s papierom a commit so značkou na GitHube. **Sedí všetko:** napíš číslo verzie. **Nesedí čokoľvek:** stlač iba Enter a nič sa nepodpíše.
 5. Zadaj PIN, ktorý si vypýta Windows.
 6. Spusti `powershell -ExecutionPolicy Bypass -File over-vydanie.ps1`; iba pri úplne prvom vydaní pridaj na koniec `-Prve`. Trvá to niekoľko sekúnd.
-7. Keď skript napíše „V PORIADKU“, pridaj ku konceptu súbory `zora-vydanie.json` a `zora-vydanie.podpis` a stlač „Publish release“. Pri čomkoľvek inom nič nezverejňuj.
+7. Skript má napísať „V PORIADKU“ a SHA-256 programu. Porovnaj ho so súborom `SHA256SUMS.txt`, ktorý ku konceptu pridal GitHub. Keď je rovnaký, pridaj ku konceptu súbory `zora-vydanie.json` a `zora-vydanie.podpis` a stlač „Publish release“. Pri čomkoľvek inom nič nezverejňuj.
 8. Skopíruj `Zora.exe` z priečinka `vydanie` do `ZORA-podpis`, starý prepíš.
 9. Na GitHube v časti „Actions“ počkaj, kým bude úloha „Overenie vydania“ zelená; keď je červená, vydanie zmaž a daj vedieť tomu, kto pripravuje kód.
 
