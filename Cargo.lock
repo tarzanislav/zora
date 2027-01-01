@@ -3835,6 +3835,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "zora-sign"
+version = "0.0.1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "zora-update"
 version = "0.0.1"
 dependencies = [

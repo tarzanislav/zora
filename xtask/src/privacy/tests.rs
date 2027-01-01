@@ -214,3 +214,20 @@ fn version_like_an_address_passes_only_where_it_belongs() {
     let private = good.replace(&version, &address());
     assert!(found(programs, &private).contains(&url), "{private}");
 }
+
+#[test]
+fn chapter_of_a_standard_passes_only_in_the_citing_files() {
+    let found = |file: &str, text: &str| {
+        let repo = Repo::new("cisla-kapitol");
+        repo.write(file, text);
+        repo.findings(&Words::default()).len()
+    };
+    let citing = "crates/zora-sign/src/p384.rs";
+    let chapter = ["3.2", ".2.1"].concat();
+    let good = format!("//! bod podľa SP 800-186, {chapter}; a {chapter}.\n");
+    assert_eq!(found(citing, &good), 0);
+    assert_eq!(found("crates/zora-sign/src/lib.rs", &good), 2);
+    for wrong in [&address(), &format!("1{chapter}"), &format!("{chapter}9")] {
+        assert_eq!(found(citing, &good.replacen(&chapter, wrong, 1)), 1);
+    }
+}
