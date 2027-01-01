@@ -30,11 +30,9 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install && cargo test -p zora-signer --locked --no-run
-      - name: Konzola
-        if: ${{ !cancelled() }}
-        timeout-minutes: 3
-        run: cargo test -p zora-signer --locked --test windows password -- --ignored --nocapture
+      - name: Zmeny Windows
+        run: cargo test -p zora-win --locked -- --ignored --test-threads=1
       - name: Skripty
         if: ${{ !cancelled() }}
-        timeout-minutes: 12
-        run: cargo test -p zora-signer --locked --test windows release -- --ignored --nocapture
+        timeout-minutes: 6
+        run: cargo test -p zora-signer --locked --test windows -- --ignored --nocapture --test-threads=1
